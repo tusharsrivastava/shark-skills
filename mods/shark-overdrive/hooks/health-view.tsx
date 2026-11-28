@@ -115,7 +115,8 @@ export function testsRow(el: El, I: Icons, gate: Gate | null, barCells: number):
   const bar = scoreBar(score, barCells)
   const colour = t === null ? MUTED : t.failed > 0 ? CORAL : GREEN
   const percent = score === null ? '  --' : `${String(score).padStart(3)}%`
-  const mark = t === null ? (gate === null ? '—' : gate.isOk ? I.ok : I.error) : t.failed > 0 ? `${t.failed}${I.error}` : I.ok
+  // Only the mark: a count next to the error icon read as "10" on screen; the header names the count.
+  const mark = t === null ? (gate === null ? '—' : gate.isOk ? I.ok : I.error) : t.failed > 0 ? I.error : I.ok
   return (
     <Text key="tests" wrap="truncate-end">
       <Text color={colour}>{`${I.gate} `}</Text>

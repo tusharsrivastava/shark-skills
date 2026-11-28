@@ -14,6 +14,7 @@ export const healthState = atom({ plugin: 'shark-overdrive', key: 'health' } as 
 
 const SCRIPT = 'skills/code-health/scripts/health.mjs'
 const EXIT_MISSING_ROWS = 3
+export const REVIEW_TIMEOUT_MS = 300_000
 
 let scriptPath: string | null | undefined // undefined: not looked for yet
 let running = false
@@ -128,7 +129,9 @@ export async function runHealth($: Engine, tree: string, onlyIfChanged: boolean)
     const root = await $.session.root()
     const scope = last.scope ?? 'session'
     const base = scope === 'session' ? await sessionBase($, scriptPath, root) : null
-    const ran = await $.process.run(diffArgv(scriptPath, scope, base), { cwd: root, timeoutMs: 60_000 })
+    // The first review of a session analyzes every changed file (minutes on a long session); the kit caches each
+    // file's result by content, so later reviews take seconds. Not awaited by the panel.
+    const ran = await $.process.run(diffArgv(scriptPath, scope, base), { cwd: root, timeoutMs: REVIEW_TIMEOUT_MS })
     await update($, healthState, () => ({ ...healthFrom(ran.exitCode, ran.stdout, tree, Date.now()), scope, base }))
   } catch (error) {
     await update($, healthState, prev => ({ ...EMPTY_HEALTH, status: 'not-verified' as const, notVerified: [String(error)], at: Date.now(), tree, scope: prev.scope }))

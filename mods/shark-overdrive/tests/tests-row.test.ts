@@ -2,6 +2,7 @@ import { describe, expect, test } from 'claude-code/testing'
 
 import type { Grades, RepoGrade } from '../types'
 import { healthModel } from '../hooks/health-view'
+import { REVIEW_TIMEOUT_MS } from '../hooks/health'
 import { capGrade, testCounts } from '../hooks/test-counts'
 
 // The tests row of the Code health block (owner, 2026-11-29): the pass and fail counts of the last test or gate
@@ -53,5 +54,12 @@ describe('healthModel with the last test run', () => {
     expect(healthModel(grades, { command: 'node --test', isOk: true, ms: 1, tests: { passed: 10, failed: 0 } }).headline).toBe('A+')
     expect(healthModel(grades, null).headline).toBe('A+')
     expect(healthModel(grades).cappedBy).toBe(null)
+  })
+})
+
+describe('the review timeout', () => {
+  // Seen 2026-11-29: the first session-scope review of a long session took minutes and was stopped at 60 s.
+  test('the review timeout leaves room for the first review of a long session', async () => {
+    expect(REVIEW_TIMEOUT_MS).toBe(300_000)
   })
 })
