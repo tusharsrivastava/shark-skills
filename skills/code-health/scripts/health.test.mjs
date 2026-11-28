@@ -11,6 +11,7 @@ const SCRIPT = fileURLToPath(new URL("./health.mjs", import.meta.url));
 const SAST = fileURLToPath(new URL("./testdata/fake-sast.mjs", import.meta.url));
 const LIZ = fileURLToPath(new URL("./testdata/fake-lizard.mjs", import.meta.url));
 const DEPCRUISE = fileURLToPath(new URL("./testdata/fake-depcruise.mjs", import.meta.url));
+const LINT_IMPORTS = fileURLToPath(new URL("./testdata/fake-lint-imports.mjs", import.meta.url));
 const dirs = [];
 after(() => dirs.forEach((d) => rmSync(d, { recursive: true, force: true })));
 
@@ -352,5 +353,27 @@ describe("arch:check with dependency-cruiser", () => {
     const r = main(["arch"], dir);
     assert.equal(r.code, 4);
     assert.match(r.text, /does not run on this Node version \(25\.8\.1\); it needs \^22\|\|\^24\|\|>=26/);
+  });
+});
+
+describe("arch:check with import-linter", () => {
+  // Seen 2026-11-29: doctor suggests `lint-imports` for a project with an import-linter config, but health.mjs read
+  // only SARIF, Lizard and dependency-cruiser JSON, so the row always failed: "exit 1, no SARIF or Lizard output".
+  const row = (env = "") => ({ "AGENTS.local.md": `## Commands\n\n| Key | Command | Limit or note |\n| --- | --- | --- |\n| \`arch:check\` | \`${env}node ${LINT_IMPORTS}\` | |\n` });
+  const PY = { "app/db/repo.py": "from app.web import views\nimport app.domain.model\n", "app/domain/model.py": "import app.web.views\n", "app/web/views.py": "x = 1\n" };
+  test("its report is read as architecture findings at the import lines", () => {
+    const dir = repo(PY);
+    write(dir, row());
+    const r = main(["arch"], dir);
+    assert.equal(r.code, 1, r.text);
+    assert.equal(r.findings.length, 5);
+    assert.ok(r.findings.every((f) => f.ruleId.startsWith("arch-")));
+  });
+  test("all contracts kept: the check passes", () => {
+    const dir = repo(PY);
+    write(dir, row("FAKE_LINT_IMPORTS_KEPT=1 "));
+    const r = main(["arch"], dir);
+    assert.equal(r.code, 0, r.text);
+    assert.equal(r.findings.length, 0);
   });
 });

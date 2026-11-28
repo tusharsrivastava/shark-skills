@@ -30,6 +30,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { depcruiseToSarif, isDepcruise } from "./depcruise2sarif.mjs";
+import { importLinterToSarif, isImportLinter } from "./importlinter2sarif.mjs";
 import { isLizard, lizardToSarif, parseLizard } from "./lizard2sarif.mjs";
 import { category, displayRule, fingerprint, flatten, functionsOf, hash, LEVELS, parseSarif, toSarif } from "./sarif.mjs";
 import { toolEnv } from "./toolenv.mjs";
@@ -141,6 +142,7 @@ function git(root, args, opts = {}) {
   return r.status === 0 ? r.stdout : null;
 }
 
+
 export function loadProject(cwd) {
   const top = git(cwd, ["rev-parse", "--show-toplevel"]);
   const root = top ? top.trim() : resolve(cwd);
@@ -184,6 +186,7 @@ function parseOutput({ text, cmd, status, stderr, budgets, cwd }) {
     };
   }
   if (isDepcruise(text)) return { log: depcruiseToSarif(JSON.parse(text), (f) => readSource(cwd, f)) };
+  if (isImportLinter(text)) return { log: importLinterToSarif(text, (f) => readSource(cwd, f)) };
   return { error: `\`${cmd.split(" ")[0]}\` ${failureOf(status, stderr)}` };
 }
 
