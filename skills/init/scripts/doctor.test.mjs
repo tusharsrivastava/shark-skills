@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { checkLocalFiles, cmpVersion, detectLanguages, doctor, format, main, PINS, versionOf } from "./doctor.mjs";
+import { checkLocalFiles, checkOverdrive, cmpVersion, detectLanguages, doctor, format, main, PINS, versionOf } from "./doctor.mjs";
 import { dataDir, debugpyEnv, recordDataDir, toolEnv } from "../../code-health/scripts/toolenv.mjs";
 
 const TD = fileURLToPath(new URL("../../code-health/scripts/testdata/", import.meta.url));
@@ -267,8 +267,8 @@ test("typst row: only with a shark-overdrive data folder, and never worse than w
   const env = { PATH: "/nonexistent" };
   assert.deepEqual(checkOverdrive({ env, data }), []);
   mkdirSync(join(plugins, "shark-overdrive-shark-skills"));
-  const rows = checkOverdrive({ env, data });
-  assert.equal(rows.length, 1);
+  const rows = checkOverdrive({ env, data, root: plugins });
+  assert.equal(rows.length, 2);
   assert.equal(rows[0].item, "typst");
   assert.equal(rows[0].status, "warn");
   assert.match(rows[0].fix.command, /install-tools\.sh.* typst$/);
@@ -327,5 +327,34 @@ describe("security analyzer for each main language", () => {
     assert.equal(sec(r, "rust").status, "warn");
     assert.match(sec(r, "rust").detail, /not checked/);
     assert.match(sec(r, "rust").detail, /rule-authoring\.md/);
+  });
+});
+
+describe("fullscreen TUI for the shark-overdrive side pane", () => {
+  // Owner, 2026-11-29: the side pane needs the fullscreen TUI; init turns it on for this project on this machine
+  // (.claude/settings.local.json) after the user says yes. Only ever a warn: the classic renderer still works.
+  const setup = (files = {}, env = {}) => {
+    const plugins = mkdtempSync(join(tmpdir(), "shark-data-"));
+    const data = join(plugins, "shark-shark-skills");
+    mkdirSync(data);
+    mkdirSync(join(plugins, "shark-overdrive-shark-skills"));
+    const root = tmp();
+    write(root, files);
+    return checkOverdrive({ env: { PATH: "/nonexistent", HOME: root, ...env }, data, root }).find((i) => i.item === "fullscreen TUI");
+  };
+  test("not set: warn, with the setting and the file to write it to", () => {
+    const r = setup();
+    assert.equal(r.status, "warn");
+    assert.match(r.fix.command, /"tui": "fullscreen".*\.claude\/settings\.local\.json/);
+  });
+  test("set in this project's local settings, project settings or user settings: ok", () => {
+    assert.equal(setup({ ".claude/settings.local.json": '{ "tui": "fullscreen" }' }).status, "ok");
+    assert.equal(setup({ ".claude/settings.json": '{ "tui": "fullscreen" }' }).status, "ok");
+    assert.equal(setup({ ".claude/settings.json": "{}" }, { CLAUDE_CODE_NO_FLICKER: "1" }).status, "ok");
+  });
+  test("forced classic by CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN: warn that names it", () => {
+    const r = setup({ ".claude/settings.local.json": '{ "tui": "fullscreen" }' }, { CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN: "1" });
+    assert.equal(r.status, "warn");
+    assert.match(r.detail, /CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN/);
   });
 });

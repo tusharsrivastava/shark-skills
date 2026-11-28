@@ -390,14 +390,43 @@ const ARCH_CONFIGS = [
  * installed (a `shark-overdrive*` plugin data folder next to shark's), and only ever `warn`: the reader falls back
  * to text without it, and the portable kit never needs it.
  */
-export function checkOverdrive({ env = process.env, data = dataDir(env) } = {}) {
+export function checkOverdrive({ env = process.env, data = dataDir(env), root = process.cwd() } = {}) {
   const parent = resolve(data, "..");
   const hasOverdrive = existsSync(parent) && readdirSync(parent).some((n) => n.startsWith("shark-overdrive"));
   if (!hasOverdrive) return [];
+  return [checkTypst(env, data), checkFullscreen(root, env)];
+}
+
+function checkTypst(env, data) {
   const r = run("typst", ["--version"], { env: toolEnv(env, data) });
   const v = versionOf(r.out);
-  if (!r.ok || !v) return [item("overdrive", "typst", "warn", "typst not found: the shark-overdrive reader draws documents as text", toolFix("typst", data))];
-  return [item("overdrive", "typst", v === PINS.typst ? "ok" : "warn", v === PINS.typst ? `typst ${v}` : `typst ${v}; shark tested ${PINS.typst}`)];
+  if (!r.ok || !v) return item("overdrive", "typst", "warn", "typst not found: the shark-overdrive reader draws documents as text", toolFix("typst", data));
+  return item("overdrive", "typst", v === PINS.typst ? "ok" : "warn", v === PINS.typst ? `typst ${v}` : `typst ${v}; shark tested ${PINS.typst}`);
+}
+
+/** The `tui` value of a settings file, or null (no file, not JSON, no key). */
+function tuiIn(file) {
+  try {
+    return JSON.parse(readFileSync(file, "utf8")).tui ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The fullscreen TUI (`"tui": "fullscreen"`, a research preview of Claude Code): the shark-overdrive side pane and
+ * reader are drawn for it. Only ever a warn: the classic renderer still works. init writes it to this project's
+ * .claude/settings.local.json after the user says yes (`/tui fullscreen` sets it for every project).
+ */
+function checkFullscreen(root, env) {
+  const name = "fullscreen TUI";
+  if (env.CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN) return item("overdrive", name, "warn", "CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN forces the classic renderer: the side pane draws, but scrolling and the dock work best in fullscreen");
+  const user = join(env.CLAUDE_CONFIG_DIR || join(env.HOME ?? "", ".claude"), "settings.json");
+  const files = [join(root, ".claude", "settings.local.json"), join(root, ".claude", "settings.json"), user];
+  if (env.CLAUDE_CODE_NO_FLICKER === "1" || files.some((f) => tuiIn(f) === "fullscreen")) return item("overdrive", name, "ok", "the fullscreen TUI is on");
+  return item("overdrive", name, "warn", "the side pane and the reader are made for the fullscreen TUI (a research preview; not under iTerm2 tmux -CC)", {
+    kind: "edit", command: 'Add "tui": "fullscreen" to .claude/settings.local.json (this project, this machine), or run /tui fullscreen; /tui default undoes it', scope: "project",
+  });
 }
 
 function checkSecretsSection(text) {
@@ -461,7 +490,7 @@ export function doctor(root, opts = {}) {
   const checks = [...checkDebugger(root, langs, o), ...checkCodeHealth(root, langs, { ...o, files })];
   // install-tools.sh needs python3 with venv only for Lizard and debugpy.
   const needsVenv = checks.some((i) => i.fix?.command.includes("install-tools.sh") && / (lizard|debugpy)$/.test(i.fix.command));
-  const items = [...(needsVenv ? [checkPythonVenv(env)] : []), ...checks, ...checkOverdrive(o), ...checkGuards(root, files)];
+  const items = [...(needsVenv ? [checkPythonVenv(env)] : []), ...checks, ...checkOverdrive({ ...o, root }), ...checkGuards(root, files)];
   const count = (s) => items.filter((i) => i.status === s).length;
   return {
     root,
