@@ -16,6 +16,7 @@ const NERD = {
   error: '\u{f057}',
   off: '\u{f1e6}',
   clock: '\u{f017}',
+  since: '\u{f1da}', // history: the session range of the health review
   tools: '\u{f0ad}',
   gate: '\u{f0c3}',
   changed: '\u{f044}',
@@ -46,6 +47,7 @@ const PLAIN: Record<keyof typeof NERD, string> = {
   error: '✗',
   off: '○',
   clock: '◷',
+  since: '↺',
   tools: '⚒',
   gate: '⚑',
   changed: '±',

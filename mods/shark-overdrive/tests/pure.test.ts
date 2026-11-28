@@ -98,7 +98,8 @@ describe('layoutOf', () => {
 
   test('health before any grade keeps its content height; waiting takes the rest', async () => {
     const l = layoutOf({ ...base, hasGrades: false })
-    expect([l.heightOf('waiting'), l.heightOf('health')]).toEqual([44, undefined])
+    // 60 - 3 header - 7 session - 8 health (frame, header, rule, line, live line, rule, footer) = 42.
+    expect([l.heightOf('waiting'), l.heightOf('health')]).toEqual([42, undefined])
   })
 
   test('mini and inline: no frames, no fixed heights', async () => {

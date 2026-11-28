@@ -86,7 +86,12 @@ export function panel(el: El, spec: PanelSpec, frame: PanelFrame): RenderChildre
     >
       {header(el, spec)}
       {rule(el, 'rule', frame.width)}
-      {spec.area}
+      {footer === null ? spec.area : (
+        <Box key="area" flexDirection="column" flexGrow={1}>
+          {spec.area}
+        </Box>
+      )}
+      {footer === null ? null : rule(el, 'rule-footer', frame.width)}
       {footer}
     </Box>
   )

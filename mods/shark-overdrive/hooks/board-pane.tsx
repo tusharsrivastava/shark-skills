@@ -397,7 +397,7 @@ export type LayoutInput = {
   bodyRows: number
 }
 const HEADER_ROWS = 3 // sentence, legend, line
-const UNGRADED_HEALTH_ROWS = 6 // frame, header, rule, one line, live line
+const UNGRADED_HEALTH_ROWS = 8 // frame, header, rule, one line, live line, rule, footer
 
 export function layoutOf(d: LayoutInput) {
   const isDock = d.placement === 'dock' && d.layout !== 'mini'

@@ -2,7 +2,7 @@ import type { RenderChildren } from 'claude-code'
 
 import type { GradeDimension, Grades, Health, RepoGrade } from '../types'
 import { gradeTone, scoreBar } from './grades'
-import { nextScope, scopeWords, type Scope } from './health'
+import { nextScope, scopeLook, type Scope } from './health'
 import { ago, fit } from './format'
 import type { Icons } from './icons'
 import { ACCENT, AMBER, CORAL, GREEN, MUTED, SEPARATOR } from './palette'
@@ -92,28 +92,31 @@ export function dimensionRow(el: El, I: Icons, d: GradeDimension, i: number, bar
 /** The range the last review covered: the session only when it had the session's base. */
 export const reviewedScope = (h: Health): Scope => ((h.scope ?? 'session') === 'session' && typeof h.base === 'string' ? 'session' : 'live')
 
-/** The live line: new issues in the reviewed range, `v` to switch the range, and up to 3 of them as buttons. */
-export function liveLines(el: El, I: Icons, health: Health, width: number, onFix: (f: Finding) => () => void, onScope: () => void): RenderChildren {
-  const { Box, Text, Button } = el
+/** The live line's text: the result of the last review; the range it covers is in the footer. */
+export function liveText(health: Health, I: Pick<Icons, 'ok' | 'warn' | 'error'> & Partial<Icons>): string {
   const errors = health.findings.filter(f => f.level === 'error').length
-  const words = scopeWords(reviewedScope(health))
-  const text = {
-    unknown: `${I.clock} not reviewed yet`,
-    running: `${I.running} reviewing your changes`,
-    clean: `${I.ok} no new issues ${words}`,
-    findings: errors > 0 ? `${I.error} ${errors} blocking · ${health.findings.length} new ${words}` : `${I.warn} ${health.findings.length} new ${words}`,
+  const n = health.findings.length
+  return {
+    unknown: `${I.clock ?? ''} not reviewed yet`,
+    running: `${I.running ?? ''} reviewing your changes`,
+    clean: `${I.ok} no new issues`,
+    findings: errors > 0 ? `${I.error} ${errors} blocking · ${n} new` : `${I.warn} ${n} new`,
     'not-set-up': '',
     'not-verified': `${I.warn} not verified: ${health.notVerified.join('; ')}`,
-    'no-shark': `${I.off} shark is not loaded in this session`,
+    'no-shark': `${I.off ?? ''} shark is not loaded in this session`,
   }[health.status]
+}
+
+/** The live line: new issues in the reviewed range, and up to 3 of them as buttons. */
+export function liveLines(el: El, I: Icons, health: Health, width: number, onFix: (f: Finding) => () => void): RenderChildren {
+  const { Box, Text, Button } = el
+  const errors = health.findings.filter(f => f.level === 'error').length
+  const text = liveText(health, I)
   if (text === '') return null
   const colour = health.status === 'findings' ? (errors > 0 ? CORAL : AMBER) : health.status === 'clean' ? GREEN : MUTED
   return (
     <Box key="live" flexDirection="column">
-      <Box flexDirection="row" justifyContent="space-between">
-        <Text color={colour} wrap="truncate-end">{`${I.live} ${text}`}</Text>
-        <Button key="scope" hotkey="v" plain dimColor label={nextScope(health.scope ?? 'session')} onPress={onScope} />
-      </Box>
+      <Text color={colour} wrap="truncate-end">{`${I.live} ${text}`}</Text>
       {health.findings.slice(0, 3).map((f, i) => (
         <Box key={`h-${i}`} flexDirection="row">
           <Text color={f.level === 'error' ? CORAL : AMBER}>{`  ${f.level === 'error' ? I.error : I.warn} `}</Text>
@@ -213,19 +216,17 @@ function healthArea(el: El, I: Icons, d: HealthData): RenderChildren {
     <Box flexDirection="column">
       {m.isMulti ? tabRow(el, d.grades, m.tab) : null}
       {m.isOverview ? overviewTable(el, d.grades) : repoBody(el, I, m, d.grades, barCells)}
-      {m.isRootTab ? liveLines(el, I, d.health, d.width, d.onFix, d.onScope) : null}
+      {m.isRootTab ? liveLines(el, I, d.health, d.width, d.onFix) : null}
     </Box>
   )
 }
 
-/** The header keys: age, tabs (workspace), details or set up, rescan. */
+/** The header keys: tabs (workspace), details or set up, rescan. */
 function healthKeys(el: El, I: Icons, d: HealthData): RenderChildren {
   const { Box, Text, Button } = el
   const m = d.model
-  const age = d.grades.running !== null ? 'grading…' : Number.isFinite(m.gradedAt) ? ago(m.gradedAt) : 'not graded'
   return (
     <Box flexDirection="row" gap={1}>
-      {m.notSetUp ? null : <Text dimColor>{`${I.clock} ${age}`}</Text>}
       {m.isMulti ? <Button key="tab" hotkey="t" plain dimColor label="tab" onPress={d.onTab} /> : null}
       {m.isMulti ? <Button key="overview" hotkey="o" plain dimColor label="all" onPress={d.onOverview} /> : null}
       {m.notSetUp ? (
@@ -234,6 +235,30 @@ function healthKeys(el: El, I: Icons, d: HealthData): RenderChildren {
         <Button key="details" hotkey="d" plain dimColor label="details" onPress={d.onDetails} />
       )}
       <Button key="rescan" hotkey="h" plain dimColor label="rescan" onPress={d.onRescan} />
+    </Box>
+  )
+}
+
+/**
+ * The footer: the range the live line covers, with its icon and the `v` key that switches it, and the age of the
+ * grade at the right. None before the project is set up.
+ */
+function healthFooter(el: El, I: Icons, d: HealthData): RenderChildren {
+  const { Box, Text, Button } = el
+  const m = d.model
+  if (m.notSetUp) return undefined
+  const look = scopeLook(reviewedScope(d.health))
+  const age = d.grades.running !== null ? 'grading…' : Number.isFinite(m.gradedAt) ? ago(m.gradedAt) : 'not graded'
+  return (
+    <Box key="footer" flexDirection="row" justifyContent="space-between">
+      <Box flexDirection="row" gap={1}>
+        <Text wrap="truncate-end">
+          <Text color={ACCENT}>{`${I[look.icon]} ${look.name}`}</Text>
+          <Text dimColor>{` · ${look.words}`}</Text>
+        </Text>
+        <Button key="scope" hotkey="v" plain dimColor label={nextScope(d.health.scope ?? 'session')} onPress={d.onScope} />
+      </Box>
+      <Text dimColor>{`${I.clock} ${age}`}</Text>
     </Box>
   )
 }
@@ -249,5 +274,6 @@ export function healthPanel(el: El, I: Icons, d: HealthData): PanelSpec {
     hasContent: m.hasGrades && !m.notSetUp,
     keys: healthKeys(el, I, d),
     area: healthArea(el, I, d),
+    footer: healthFooter(el, I, d),
   }
 }

@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'claude-code/testing'
 
-import { diffArgv, healthFrom, nextScope, reviewHookOf, scopeWords } from '../hooks/health'
-import { reviewedScope } from '../hooks/health-view'
+import { diffArgv, healthFrom, nextScope, reviewHookOf, scopeLook } from '../hooks/health'
+import { liveText, reviewedScope } from '../hooks/health-view'
 
 // What the Health block makes of each answer of `health.mjs diff --json`.
 
@@ -53,9 +53,9 @@ describe('review scope', () => {
     expect(reviewHookOf('/k/skills/code-health/scripts/health.mjs')).toBe('/k/hooks/health-review.mjs')
   })
 
-  test('each scope names its range in the block', async () => {
-    expect(scopeWords('session')).toBe('since the session started')
-    expect(scopeWords('live')).toBe('in your uncommitted changes')
+  test('each scope names its range in the footer, with its own icon', async () => {
+    expect(scopeLook('session')).toEqual({ icon: 'since', name: 'session', words: 'since the session start' })
+    expect(scopeLook('live')).toEqual({ icon: 'live', name: 'live', words: 'uncommitted only' })
     expect(nextScope('session')).toBe('live')
     expect(nextScope('live')).toBe('session')
   })
@@ -67,5 +67,16 @@ describe('reviewedScope', () => {
     expect(reviewedScope({ ...h, scope: 'session', base: 'abc123' })).toBe('session')
     expect(reviewedScope({ ...h, scope: 'session', base: null })).toBe('live')
     expect(reviewedScope({ ...h, scope: 'live', base: null })).toBe('live')
+  })
+})
+
+describe('liveText', () => {
+  // 2026-11-29: the range moved to the footer, so the live line says only the result and is not cut at 46 columns.
+  test('the result only: clean, new, blocking', async () => {
+    const h = { status: 'clean' as const, findings: [], notVerified: [], files: 0, at: 1, tree: '' }
+    const f = (level: 'error' | 'warning') => ({ ruleId: 'r', level, file: 'a.ts', line: 1, message: 'm' })
+    expect(liveText({ ...h }, { ok: '✓', warn: '!', error: 'x' })).toBe('✓ no new issues')
+    expect(liveText({ ...h, status: 'findings', findings: [f('warning'), f('warning')] }, { ok: '✓', warn: '!', error: 'x' })).toBe('! 2 new')
+    expect(liveText({ ...h, status: 'findings', findings: [f('error'), f('warning')] }, { ok: '✓', warn: '!', error: 'x' })).toBe('x 1 blocking · 2 new')
   })
 })

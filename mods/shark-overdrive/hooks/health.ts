@@ -58,7 +58,9 @@ async function findScript($: Engine): Promise<string | null> {
 
 export type Scope = 'session' | 'live'
 export const nextScope = (s: Scope): Scope => (s === 'session' ? 'live' : 'session')
-export const scopeWords = (s: Scope) => (s === 'session' ? 'since the session started' : 'in your uncommitted changes')
+/** The footer's look of a range: its icon (an Icons key), its name and what it covers. */
+export const scopeLook = (s: Scope) =>
+  s === 'session' ? ({ icon: 'since', name: 'session', words: 'since the session start' } as const) : ({ icon: 'live', name: 'live', words: 'uncommitted only' } as const)
 export const reviewHookOf = (healthScript: string) => healthScript.replace(/skills\/code-health\/scripts\/health\.mjs$/, 'hooks/health-review.mjs')
 
 /** The review command: with the session's base for `session`, else (live, or no recorded base) the working tree. */
