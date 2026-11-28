@@ -311,7 +311,7 @@ function writeJson(p, obj) {
 }
 
 /** The format of the cached analyses. Change it when the function keys or the fingerprints change. */
-const CACHE_FORMAT = "2";
+const CACHE_FORMAT = "3"; // 3: the key holds the path, and the working copy is cached too
 
 /**
  * Function keys: file + name + order among the functions of the same name in that file. `source` is the text of the
@@ -360,6 +360,41 @@ function rulesStamp(root) {
 const EMPTY = { findings: [], functions: [], errors: [], failed: false };
 
 /**
+ * The cache file of one analysis: the content (a blob id or a hash of the text), the path (the findings carry it),
+ * the commands, the rules and the budgets. A change to any of them is another file.
+ */
+function cacheFileOf(project, relPath, content, cmds) {
+  const key = [CACHE_FORMAT, content, relPath, cmds.join("\n"), rulesStamp(project.root), commandFilesStamp(project.root, cmds), JSON.stringify(project.budgets)].join("|");
+  return join(cacheDir(project), "cache", `${hash(key)}.json`);
+}
+
+/** The size and time of each file that the commands name (for example `-f rules/x.yaml`): an edited rule is another key. */
+function commandFilesStamp(root, cmds) {
+  const parts = [];
+  for (const token of new Set(cmds.join(" ").split(/\s+/).map((t) => t.replace(/^['"]|['"]$/g, "").replace(/^--?[\w-]+=/, "")))) {
+    if (!token || token.includes("{")) continue;
+    const p = resolve(root, token);
+    try {
+      const s = statSync(p);
+      if (s.isFile()) parts.push(`${token}:${s.mtimeMs}:${s.size}`);
+    } catch {
+      /* not a file */
+    }
+  }
+  return hash(parts.sort().join("\n"));
+}
+
+/** The cached result in `cacheFile`, or null. */
+function cached(cacheFile) {
+  if (!existsSync(cacheFile)) return null;
+  try {
+    return JSON.parse(readFileSync(cacheFile, "utf8"));
+  } catch {
+    return null;
+  }
+}
+
+/**
  * Prepares one side of a file: the working copy, or its content at a ref (a temp copy at the same relative path).
  * Returns { done } when the result is known without a run (cached, or no such file at the ref).
  */
@@ -367,18 +402,16 @@ function prepareSide(project, relPath, ref, cmds) {
   const { root } = project;
   if (!ref) {
     const target = join(root, relPath);
-    return { target, text: existsSync(target) ? readFileSync(target, "utf8") : "" };
+    const text = existsSync(target) ? readFileSync(target, "utf8") : "";
+    const cacheFile = cacheFileOf(project, relPath, `text:${hash(text, 64)}`, cmds);
+    const done = cached(cacheFile);
+    return done ? { done } : { target, text, cacheFile };
   }
   const blob = git(root, ["rev-parse", "--verify", "-q", `${ref}:${relPath}`])?.trim();
   if (!blob) return { done: EMPTY };
-  const cacheFile = join(cacheDir(project), "cache", `${hash([CACHE_FORMAT, blob, cmds.join("\n"), rulesStamp(root), JSON.stringify(project.budgets)].join("|"))}.json`);
-  if (existsSync(cacheFile)) {
-    try {
-      return { done: JSON.parse(readFileSync(cacheFile, "utf8")) };
-    } catch {
-      /* recompute */
-    }
-  }
+  const cacheFile = cacheFileOf(project, relPath, blob, cmds);
+  const done = cached(cacheFile);
+  if (done) return { done };
   const text = git(root, ["cat-file", "blob", blob]) ?? "";
   const tmp = mkdtempSync(join(tmpdir(), "shark-health-base-"));
   const target = join(tmp, relPath);

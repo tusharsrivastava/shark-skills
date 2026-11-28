@@ -399,3 +399,45 @@ describe("generated files (.gitattributes linguist-generated)", () => {
     assert.equal(quality.score, 100);
   });
 });
+
+describe("the analyzer cache", () => {
+  // Seen 2026-11-29: the shark-overdrive pane reviews every file changed since the session start; with 82 files,
+  // `diff --base` took 3 min 11 s, and the pane stopped it at 60 s, so the block never updated. The working copy
+  // was analyzed again on each run; only the base side was cached.
+  const counted = (fn) => {
+    const file = join(mkdtempSync(join(tmpdir(), "liz-count-")), "runs");
+    dirs.push(dirname(file));
+    process.env.FAKE_LIZARD_COUNT = file;
+    try {
+      fn();
+    } finally {
+      delete process.env.FAKE_LIZARD_COUNT;
+    }
+    return existsSync(file) ? readFileSync(file, "utf8").trim().split("\n").filter(Boolean) : [];
+  };
+  test("a second diff with no edit runs no analyzer; an edit reruns only the edited file", () => {
+    const dir = repo({ "src/a.py": SAFE, "src/b.py": SAFE });
+    write(dir, { "src/a.py": branches("fa", 3), "src/b.py": branches("fb", 3) });
+    assert.ok(counted(() => main(["diff"], dir)).length >= 2, "the first diff analyzes both files");
+    assert.deepEqual(counted(() => main(["diff"], dir)), [], "nothing changed: every side comes from the cache");
+    write(dir, { "src/a.py": branches("fa", 4) });
+    const again = counted(() => main(["diff"], dir));
+    assert.equal(again.length, 1, again.join(", "));
+    assert.match(again[0], /src\/a\.py$/);
+  });
+  test("two files with the same content keep their own paths", () => {
+    const dir = repo({ "src/a.py": SAFE, "src/b.py": SAFE });
+    write(dir, { "src/a.py": UNSAFE, "src/b.py": UNSAFE });
+    const files = main(["diff"], dir).findings.map((f) => f.file).sort();
+    assert.deepEqual(files, ["src/a.py", "src/b.py"]);
+  });
+  test("an edited file that a command names (a rule file) runs the analyzers again", () => {
+    const dir = repo({ "src/a.py": SAFE });
+    write(dir, { "rules.yaml": "rules: []\n", "AGENTS.local.md": `## Commands\n\n| Key | Command | Limit or note |\n| --- | --- | --- |\n| \`analyze:file\` | \`node ${LIZ} {file} rules.yaml\` | |\n` });
+    write(dir, { "src/a.py": branches("fa", 3) });
+    counted(() => main(["diff"], dir));
+    assert.deepEqual(counted(() => main(["diff"], dir)), []);
+    write(dir, { "rules.yaml": "rules: [x]\n" });
+    assert.equal(counted(() => main(["diff"], dir)).length, 2, "both sides of the file: the working copy and the base");
+  });
+});

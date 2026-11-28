@@ -1,6 +1,8 @@
 // A stand-in for `lizard --csv` in the unit tests: Python `def` blocks, CCN = 1 + branch keywords in the body.
-import { readFileSync } from "node:fs";
+// With FAKE_LIZARD_COUNT set to a file, each run appends the analyzed path to it, so a test can count the runs.
+import { appendFileSync, readFileSync } from "node:fs";
 const file = process.argv[2];
+if (process.env.FAKE_LIZARD_COUNT) appendFileSync(process.env.FAKE_LIZARD_COUNT, `${file}\n`);
 const lines = readFileSync(file, "utf8").split("\n");
 const out = [];
 for (let i = 0; i < lines.length; i++) {
