@@ -2,6 +2,7 @@ import type { RenderChildren } from 'claude-code'
 
 import type { GradeDimension, Grades, Health, RepoGrade } from '../types'
 import { gradeTone, scoreBar } from './grades'
+import { nextScope, scopeWords, type Scope } from './health'
 import { ago, fit } from './format'
 import type { Icons } from './icons'
 import { ACCENT, AMBER, CORAL, GREEN, MUTED, SEPARATOR } from './palette'
@@ -88,15 +89,19 @@ export function dimensionRow(el: El, I: Icons, d: GradeDimension, i: number, bar
   )
 }
 
-/** The live line: new issues in the working tree's changes, and up to 3 of them as buttons. */
-export function liveLines(el: El, I: Icons, health: Health, width: number, onFix: (f: Finding) => () => void): RenderChildren {
+/** The range the last review covered: the session only when it had the session's base. */
+export const reviewedScope = (h: Health): Scope => ((h.scope ?? 'session') === 'session' && typeof h.base === 'string' ? 'session' : 'live')
+
+/** The live line: new issues in the reviewed range, `v` to switch the range, and up to 3 of them as buttons. */
+export function liveLines(el: El, I: Icons, health: Health, width: number, onFix: (f: Finding) => () => void, onScope: () => void): RenderChildren {
   const { Box, Text, Button } = el
   const errors = health.findings.filter(f => f.level === 'error').length
+  const words = scopeWords(reviewedScope(health))
   const text = {
     unknown: `${I.clock} not reviewed yet`,
     running: `${I.running} reviewing your changes`,
-    clean: `${I.ok} no new issues in your changes`,
-    findings: errors > 0 ? `${I.error} ${errors} blocking · ${health.findings.length} new in your changes` : `${I.warn} ${health.findings.length} new in your changes`,
+    clean: `${I.ok} no new issues ${words}`,
+    findings: errors > 0 ? `${I.error} ${errors} blocking · ${health.findings.length} new ${words}` : `${I.warn} ${health.findings.length} new ${words}`,
     'not-set-up': '',
     'not-verified': `${I.warn} not verified: ${health.notVerified.join('; ')}`,
     'no-shark': `${I.off} shark is not loaded in this session`,
@@ -105,7 +110,10 @@ export function liveLines(el: El, I: Icons, health: Health, width: number, onFix
   const colour = health.status === 'findings' ? (errors > 0 ? CORAL : AMBER) : health.status === 'clean' ? GREEN : MUTED
   return (
     <Box key="live" flexDirection="column">
-      <Text color={colour} wrap="truncate-end">{`${I.live} ${text}`}</Text>
+      <Box flexDirection="row" justifyContent="space-between">
+        <Text color={colour} wrap="truncate-end">{`${I.live} ${text}`}</Text>
+        <Button key="scope" hotkey="v" plain dimColor label={nextScope(health.scope ?? 'session')} onPress={onScope} />
+      </Box>
       {health.findings.slice(0, 3).map((f, i) => (
         <Box key={`h-${i}`} flexDirection="row">
           <Text color={f.level === 'error' ? CORAL : AMBER}>{`  ${f.level === 'error' ? I.error : I.warn} `}</Text>
@@ -191,6 +199,7 @@ export type HealthData = {
   onDetails: () => void
   onSetUp: () => void
   onRescan: () => void
+  onScope: () => void // `v`: session or live
   onTab: () => void
   onOverview: () => void
 }
@@ -204,7 +213,7 @@ function healthArea(el: El, I: Icons, d: HealthData): RenderChildren {
     <Box flexDirection="column">
       {m.isMulti ? tabRow(el, d.grades, m.tab) : null}
       {m.isOverview ? overviewTable(el, d.grades) : repoBody(el, I, m, d.grades, barCells)}
-      {m.isRootTab ? liveLines(el, I, d.health, d.width, d.onFix) : null}
+      {m.isRootTab ? liveLines(el, I, d.health, d.width, d.onFix, d.onScope) : null}
     </Box>
   )
 }

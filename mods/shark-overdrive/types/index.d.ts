@@ -28,6 +28,8 @@ export type Health = {
   files: number
   at: number | null // when the last review ended (epoch ms)
   tree: string // the `git status --porcelain` text it reviewed
+  scope?: 'session' | 'live' // the range the user picked (`v`); none before 2026-11-29 means session
+  base?: string | null // the session's review base it used; null: the uncommitted changes only
 }
 
 // `health.mjs grade --json` (the kit's grade rule), for one repository.

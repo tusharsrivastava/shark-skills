@@ -7,7 +7,7 @@ import { facts, modeWord, prettyModel } from './facts'
 import { iconSet, type Icons } from './icons'
 import { bucketOf, KEEP_BUCKETS } from './sonar'
 import { laneName } from './format'
-import { EMPTY_HEALTH, runHealth } from './health'
+import { EMPTY_HEALTH, runHealth, switchScope } from './health'
 import { EMPTY_GRADES, nextTab, overviewTab, refreshGrades } from './grades'
 import { healthModel, healthPanel } from './health-view'
 import { panel, type El, type PanelSpec } from './panel'
@@ -533,6 +533,7 @@ export const registerBoard = (on: On, chosen: Layout, openAtStart: boolean, orde
           onSetUp: () =>
             void $.prompt.submit({ text: 'Set up shark code health for this project (the code-health part of /shark:init: analyzers, rules and rows), then grade it.' }),
           onRescan: () => void rescanHealth($),
+          onScope: () => void gitFacts($).then(git => switchScope($, git?.tree ?? '')),
           onTab: () => void nextTab($),
           onOverview: () => void overviewTab($),
         }),

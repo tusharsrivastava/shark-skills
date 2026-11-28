@@ -51,6 +51,34 @@ async function findScript($: Engine): Promise<string | null> {
   return found === null ? null : `${found.root}/${SCRIPT}`
 }
 
+// ---- Scope: what range the block reviews ------------------------------------
+// `session` (the default) reviews what changed since the session started,
+// committed or not: the range of the stop review (hooks/health-review.mjs).
+// `live` reviews only the changes that are not committed.
+
+export type Scope = 'session' | 'live'
+export const nextScope = (s: Scope): Scope => (s === 'session' ? 'live' : 'session')
+export const scopeWords = (s: Scope) => (s === 'session' ? 'since the session started' : 'in your uncommitted changes')
+export const reviewHookOf = (healthScript: string) => healthScript.replace(/skills\/code-health\/scripts\/health\.mjs$/, 'hooks/health-review.mjs')
+
+/** The review command: with the session's base for `session`, else (live, or no recorded base) the working tree. */
+export const diffArgv = (script: string, scope: Scope, base: string | null) =>
+  scope === 'session' && base !== null ? ['node', script, 'diff', '--json', '--base', base] : ['node', script, 'diff', '--json']
+
+/** The commit the stop review uses as its base in this session (recorded at its start), or null. */
+async function sessionBase($: Engine, script: string, root: string): Promise<string | null> {
+  const input = JSON.stringify({ session_id: await $.session.id(), cwd: root })
+  const ran = await $.process.run(['node', reviewHookOf(script), 'base'], { cwd: root, stdin: input, timeoutMs: 10_000 })
+  const sha = ran.stdout.trim()
+  return ran.exitCode === 0 && /^[0-9a-f]{7,64}$/.test(sha) ? sha : null
+}
+
+/** Switches the block between `session` and `live`, then reviews again. */
+export async function switchScope($: Engine, tree: string) {
+  await update($, healthState, prev => ({ ...prev, scope: nextScope(prev.scope ?? 'session') }))
+  await runHealth($, tree, false)
+}
+
 // What `health.mjs diff --json` printed, as the block's state.
 export const healthFrom = (exitCode: number, stdout: string, tree: string, at: number): Health => {
   let parsed: { code?: number; findings?: HealthFinding[]; notVerified?: string[]; files?: string[] } = {}
@@ -79,15 +107,17 @@ export async function runHealth($: Engine, tree: string, onlyIfChanged: boolean)
   try {
     if (scriptPath === undefined) scriptPath = await findScript($)
     if (scriptPath === null) {
-      await update($, healthState, () => ({ ...EMPTY_HEALTH, status: 'no-shark' as const, at: Date.now(), tree }))
+      await update($, healthState, prev => ({ ...EMPTY_HEALTH, status: 'no-shark' as const, at: Date.now(), tree, scope: prev.scope }))
       return
     }
     await update($, healthState, prev => ({ ...prev, status: 'running' as const }))
     const root = await $.session.root()
-    const ran = await $.process.run(['node', scriptPath, 'diff', '--json'], { cwd: root, timeoutMs: 60_000 })
-    await update($, healthState, () => healthFrom(ran.exitCode, ran.stdout, tree, Date.now()))
+    const scope = last.scope ?? 'session'
+    const base = scope === 'session' ? await sessionBase($, scriptPath, root) : null
+    const ran = await $.process.run(diffArgv(scriptPath, scope, base), { cwd: root, timeoutMs: 60_000 })
+    await update($, healthState, () => ({ ...healthFrom(ran.exitCode, ran.stdout, tree, Date.now()), scope, base }))
   } catch (error) {
-    await update($, healthState, () => ({ ...EMPTY_HEALTH, status: 'not-verified' as const, notVerified: [String(error)], at: Date.now(), tree }))
+    await update($, healthState, prev => ({ ...EMPTY_HEALTH, status: 'not-verified' as const, notVerified: [String(error)], at: Date.now(), tree, scope: prev.scope }))
   } finally {
     running = false
   }

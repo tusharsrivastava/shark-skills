@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'claude-code/testing'
 
-import { healthFrom } from '../hooks/health'
+import { diffArgv, healthFrom, nextScope, reviewHookOf, scopeWords } from '../hooks/health'
+import { reviewedScope } from '../hooks/health-view'
 
 // What the Health block makes of each answer of `health.mjs diff --json`.
 
@@ -33,5 +34,38 @@ describe('healthFrom', () => {
     const h = healthFrom(4, 'Traceback …', '', 4)
     expect(h.status).toBe('not-verified')
     expect(h.notVerified[0]).toContain('exit 4')
+  })
+})
+
+describe('review scope', () => {
+  // Seen 2026-11-29: after a commit the block said "no new issues" while the stop review (since the session start)
+  // reported 6. The block now reviews the session by default; `v` switches to the uncommitted changes only.
+  test('session: the diff from the review base of the session start', async () => {
+    expect(diffArgv('/k/health.mjs', 'session', 'abc123')).toEqual(['node', '/k/health.mjs', 'diff', '--json', '--base', 'abc123'])
+  })
+
+  test('live, or a session with no recorded base: the uncommitted changes only', async () => {
+    expect(diffArgv('/k/health.mjs', 'live', 'abc123')).toEqual(['node', '/k/health.mjs', 'diff', '--json'])
+    expect(diffArgv('/k/health.mjs', 'session', null)).toEqual(['node', '/k/health.mjs', 'diff', '--json'])
+  })
+
+  test('the review hook sits next to the health script in the kit', async () => {
+    expect(reviewHookOf('/k/skills/code-health/scripts/health.mjs')).toBe('/k/hooks/health-review.mjs')
+  })
+
+  test('each scope names its range in the block', async () => {
+    expect(scopeWords('session')).toBe('since the session started')
+    expect(scopeWords('live')).toBe('in your uncommitted changes')
+    expect(nextScope('session')).toBe('live')
+    expect(nextScope('live')).toBe('session')
+  })
+})
+
+describe('reviewedScope', () => {
+  test('session words only when the review had the session base', async () => {
+    const h = { status: 'clean' as const, findings: [], notVerified: [], files: 0, at: 1, tree: '' }
+    expect(reviewedScope({ ...h, scope: 'session', base: 'abc123' })).toBe('session')
+    expect(reviewedScope({ ...h, scope: 'session', base: null })).toBe('live')
+    expect(reviewedScope({ ...h, scope: 'live', base: null })).toBe('live')
   })
 })
