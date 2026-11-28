@@ -121,7 +121,7 @@ export function optedIn(text) {
 }
 
 function git(root, args, opts = {}) {
-  const r = spawnSync("git", args, { cwd: root, encoding: opts.encoding ?? "utf8", maxBuffer: 256 << 20 });
+  const r = spawnSync("git", args, { cwd: root, encoding: opts.encoding ?? "utf8", maxBuffer: 256 * 1024 * 1024 });
   return r.status === 0 ? r.stdout : null;
 }
 
