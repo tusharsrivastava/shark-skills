@@ -1,11 +1,12 @@
 import type { RenderChildren } from 'claude-code'
 
-import type { GradeDimension, Grades, Health, RepoGrade } from '../types'
+import type { Gate, GradeDimension, Grades, Health, RepoGrade } from '../types'
 import { gradeTone, scoreBar } from './grades'
 import { reviewedScope, scopeLook, switchedScope } from './health'
 
 export { reviewedScope }
 import { ago, fit } from './format'
+import { capGrade } from './test-counts'
 import type { Icons } from './icons'
 import { ACCENT, AMBER, CORAL, GREEN, MUTED, SEPARATOR } from './palette'
 import type { El, PanelSpec } from './panel'
@@ -51,16 +52,29 @@ const repoFacts = (current: RepoGrade | null) => ({
   hasGrades: current !== null,
 })
 
-/** Every fact the Health block shows, derived once from the stored grades. */
-export function healthModel(grades: Grades) {
+/**
+ * The headline with the cap of failing tests (test-counts.ts): the tests ran in the session folder, so the cap goes
+ * on the first repository's grade.
+ */
+function cappedFacts<F extends { headline: string; colour: string }>(facts: F, failing: number, isOverview: boolean, isRootTab: boolean) {
+  if (failing <= 0 || (!isOverview && !isRootTab)) return { ...facts, cappedBy: null as string | null }
+  const parts = facts.headline.split(' / ')
+  const first = capGrade(parts[0] ?? '', failing)
+  if (first === parts[0]) return { ...facts, cappedBy: null as string | null }
+  const headline = [first, ...parts.slice(1)].join(' / ')
+  return { ...facts, headline, colour: toneOf(first), cappedBy: `${failing} failing test${failing === 1 ? '' : 's'}` as string | null }
+}
+
+/** Every fact the Health block shows, derived once from the stored grades and the last test run. */
+export function healthModel(grades: Grades, gate: Gate | null = null) {
   const isMulti = grades.repos.length > 1
   const tab = tabOf(grades)
   const isOverview = tab === 'overview'
   const current = isOverview ? null : resultIn(grades, tab)
-  const facts = isOverview ? overviewFacts(grades) : repoFacts(current)
   const isRootTab = !isOverview && (!isMulti || tab === grades.repos[0]?.path)
+  const facts = cappedFacts(isOverview ? overviewFacts(grades) : repoFacts(current), gate?.tests?.failed ?? 0, isOverview, isRootTab)
   const repoName = isOverview ? 'every repository of this workspace' : tab
-  return { isMulti, tab, isOverview, current, notSetUp: isNotSetUp(current), isRootTab, repoName, ...facts }
+  return { isMulti, tab, isOverview, current, notSetUp: isNotSetUp(current), isRootTab, repoName, gate, ...facts }
 }
 export type HealthModel = ReturnType<typeof healthModel>
 
@@ -91,6 +105,28 @@ export function dimensionRow(el: El, I: Icons, d: GradeDimension, i: number, bar
   )
 }
 
+
+/** The tests row: the last test run's pass share as a bar, and its failing count; `--` before any counted run. */
+export function testsRow(el: El, I: Icons, gate: Gate | null, barCells: number): RenderChildren {
+  const { Text } = el
+  const t = gate?.tests ?? null
+  const total = t === null ? 0 : t.passed + t.failed
+  const score = t === null || total === 0 ? null : Math.floor((t.passed / total) * 100)
+  const bar = scoreBar(score, barCells)
+  const colour = t === null ? MUTED : t.failed > 0 ? CORAL : GREEN
+  const percent = score === null ? '  --' : `${String(score).padStart(3)}%`
+  const mark = t === null ? (gate === null ? '—' : gate.isOk ? I.ok : I.error) : t.failed > 0 ? `${t.failed}${I.error}` : I.ok
+  return (
+    <Text key="tests" wrap="truncate-end">
+      <Text color={colour}>{`${I.gate} `}</Text>
+      <Text dimColor>{'tests'.padEnd(LABEL_W)}</Text>
+      <Text color={colour}>{bar.fill}</Text>
+      <Text color={SEPARATOR}>{bar.track}</Text>
+      <Text dimColor={score === null}>{` ${percent}`}</Text>
+      <Text color={colour} weight="bold">{`  ${mark}`}</Text>
+    </Text>
+  )
+}
 
 /** The live line's text: the result of the last review; the range it covers is in the footer. */
 export function liveText(health: Health, I: Pick<Icons, 'ok' | 'warn' | 'error'> & Partial<Icons>): string {
@@ -190,7 +226,8 @@ export function repoBody(el: El, I: Icons, m: HealthModel, grades: Grades, barCe
   const unverified = m.current.notVerified.length > 0 ? (
     <Text key="unverified" color={AMBER} wrap="truncate-end">{`${I.warn} not verified: ${m.current.notVerified.join('; ')}`}</Text>
   ) : null
-  return [...m.current.dimensions.map((d, i) => dimensionRow(el, I, d, i, barCells)), unverified]
+  const tests = m.isRootTab ? testsRow(el, I, m.gate, barCells) : null
+  return [...m.current.dimensions.map((d, i) => dimensionRow(el, I, d, i, barCells)), tests, unverified]
 }
 
 export type HealthData = {
@@ -269,7 +306,7 @@ export function healthPanel(el: El, I: Icons, d: HealthData): PanelSpec {
     key: 'health',
     icon: I.health,
     title: 'CODE HEALTH',
-    status: m.notSetUp ? { text: 'not set up', colour: MUTED } : { text: m.headline, colour: m.colour },
+    status: m.notSetUp ? { text: 'not set up', colour: MUTED } : { text: m.cappedBy === null ? m.headline : `${m.headline} · ${m.cappedBy}`, colour: m.colour },
     colour: m.colour,
     hasContent: m.hasGrades && !m.notSetUp,
     keys: healthKeys(el, I, d),

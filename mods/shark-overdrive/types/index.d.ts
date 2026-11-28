@@ -12,7 +12,7 @@ export type Board = {
   changed: number | null
 }
 
-export type Gate = { command: string; isOk: boolean; ms: number }
+export type Gate = { command: string; isOk: boolean; ms: number; tests?: { passed: number; failed: number } | null } // tests: the counts in its output (test-counts.ts)
 
 // Tool calls per 10-second bucket: bucket number (epoch ms / 10 000) -> count.
 export type Activity = Record<string, number>
