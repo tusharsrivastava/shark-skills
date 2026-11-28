@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'claude-code/testing'
 
-import { diffArgv, healthFrom, nextScope, reviewHookOf, scopeLook } from '../hooks/health'
+import { diffArgv, healthFrom, isCurrent, nextScope, reviewHookOf, scopeLook, switchedScope } from '../hooks/health'
 import { liveText, reviewedScope } from '../hooks/health-view'
 
 // What the Health block makes of each answer of `health.mjs diff --json`.
@@ -78,5 +78,26 @@ describe('liveText', () => {
     expect(liveText({ ...h }, { ok: '✓', warn: '!', error: 'x' })).toBe('✓ no new issues')
     expect(liveText({ ...h, status: 'findings', findings: [f('warning'), f('warning')] }, { ok: '✓', warn: '!', error: 'x' })).toBe('! 2 new')
     expect(liveText({ ...h, status: 'findings', findings: [f('error'), f('warning')] }, { ok: '✓', warn: '!', error: 'x' })).toBe('x 1 blocking · 2 new')
+  })
+})
+
+describe('a clean tree after the scope change', () => {
+  // Seen 2026-11-29: with no uncommitted changes the block showed "live" and offered "v: live". The state kept from
+  // before the scope change has no base; the tree did not change, so the review never ran again; and the key was
+  // named from the picked scope (session), not the shown one (live).
+  const h = { status: 'clean' as const, findings: [], notVerified: [], files: 0, at: 1, tree: '' }
+
+  test('a review kept from before the scope change runs again, even on the same tree', async () => {
+    expect(isCurrent({ ...h }, '')).toBe(false)
+    expect(isCurrent({ ...h, scope: 'session', base: 'abc123' }, '')).toBe(true)
+    expect(isCurrent({ ...h, scope: 'live', base: null }, '')).toBe(true)
+    expect(isCurrent({ ...h, scope: 'session', base: 'abc123' }, ' M a.ts')).toBe(false)
+    expect(isCurrent({ ...h, status: 'unknown', scope: 'session', base: 'abc123' }, '')).toBe(false)
+  })
+
+  test('v offers the scope that is not shown', async () => {
+    expect(switchedScope({ ...h })).toBe('session')
+    expect(switchedScope({ ...h, scope: 'session', base: 'abc123' })).toBe('live')
+    expect(switchedScope({ ...h, scope: 'live', base: null })).toBe('session')
   })
 })

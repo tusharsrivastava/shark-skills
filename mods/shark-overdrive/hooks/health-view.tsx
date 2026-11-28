@@ -2,7 +2,9 @@ import type { RenderChildren } from 'claude-code'
 
 import type { GradeDimension, Grades, Health, RepoGrade } from '../types'
 import { gradeTone, scoreBar } from './grades'
-import { nextScope, scopeLook, type Scope } from './health'
+import { reviewedScope, scopeLook, switchedScope } from './health'
+
+export { reviewedScope }
 import { ago, fit } from './format'
 import type { Icons } from './icons'
 import { ACCENT, AMBER, CORAL, GREEN, MUTED, SEPARATOR } from './palette'
@@ -89,8 +91,6 @@ export function dimensionRow(el: El, I: Icons, d: GradeDimension, i: number, bar
   )
 }
 
-/** The range the last review covered: the session only when it had the session's base. */
-export const reviewedScope = (h: Health): Scope => ((h.scope ?? 'session') === 'session' && typeof h.base === 'string' ? 'session' : 'live')
 
 /** The live line's text: the result of the last review; the range it covers is in the footer. */
 export function liveText(health: Health, I: Pick<Icons, 'ok' | 'warn' | 'error'> & Partial<Icons>): string {
@@ -256,7 +256,7 @@ function healthFooter(el: El, I: Icons, d: HealthData): RenderChildren {
           <Text color={ACCENT}>{`${I[look.icon]} ${look.name}`}</Text>
           <Text dimColor>{` · ${look.words}`}</Text>
         </Text>
-        <Button key="scope" hotkey="v" plain dimColor label={nextScope(d.health.scope ?? 'session')} onPress={d.onScope} />
+        <Button key="scope" hotkey="v" plain dimColor label={switchedScope(d.health)} onPress={d.onScope} />
       </Box>
       <Text dimColor>{`${I.clock} ${age}`}</Text>
     </Box>

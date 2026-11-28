@@ -75,9 +75,21 @@ async function sessionBase($: Engine, script: string, root: string): Promise<str
   return ran.exitCode === 0 && /^[0-9a-f]{7,64}$/.test(sha) ? sha : null
 }
 
+/** The range the last review covered: the session only when it had the session's base. */
+export const reviewedScope = (h: Health): Scope => ((h.scope ?? 'session') === 'session' && typeof h.base === 'string' ? 'session' : 'live')
+
+/** The scope `v` picks: the one the block does not show now. */
+export const switchedScope = (h: Health): Scope => nextScope(reviewedScope(h))
+
+/**
+ * Whether the kept review still answers for `tree`: the same tree, and a review made since the scope change (it has
+ * a `base`, a commit or null). A review kept from before has none and runs again.
+ */
+export const isCurrent = (h: Health, tree: string) => h.status !== 'unknown' && h.tree === tree && h.base !== undefined
+
 /** Switches the block between `session` and `live`, then reviews again. */
 export async function switchScope($: Engine, tree: string) {
-  await update($, healthState, prev => ({ ...prev, scope: nextScope(prev.scope ?? 'session') }))
+  await update($, healthState, prev => ({ ...prev, scope: switchedScope(prev) }))
   await runHealth($, tree, false)
 }
 
@@ -100,11 +112,11 @@ export const healthFrom = (exitCode: number, stdout: string, tree: string, at: n
 }
 
 // Runs the review once; a second call while one runs does nothing. `tree` is
-// the porcelain text it reviews; with `onlyIfChanged`, an unchanged tree is skipped.
+// the porcelain text it reviews; with `onlyIfChanged`, a current review is kept (isCurrent).
 export async function runHealth($: Engine, tree: string, onlyIfChanged: boolean) {
   if (running) return
   const last = await read($, healthState)
-  if (onlyIfChanged && last.status !== 'unknown' && last.tree === tree) return
+  if (onlyIfChanged && isCurrent(last, tree)) return
   running = true
   try {
     if (scriptPath === undefined) scriptPath = await findScript($)
