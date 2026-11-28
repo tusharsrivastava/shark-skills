@@ -99,6 +99,13 @@ Examples (keep the ones that apply):
 | `security.block` | `error` | The SARIF level of a security finding that blocks the merge. |
 | `digest.max_findings` | 5 | The most findings in one digest. |
 | `hook.review` | `on` | The review when the agent ends its work: the digest of the new findings in the session's changes. `on` or `off`. |
+| `grade.block_fn` | 5 | `health.mjs grade`: points that code quality loses for each function over `ccn.block`. |
+| `grade.sec_error` | 25 | Points that security loses for each `error` finding. Any error also caps security at C. |
+| `grade.sec_warning` | 5 | Points that security loses for each `warning` finding. |
+| `grade.arch_break` | 10 | Points that architecture loses for each `arch:check` break. |
+| `grade.queued` | 5 | Points that known issues lose for each item in the handoff Queue. |
+| `grade.accepted` | 2 | Points that known issues lose for each finding accepted on purpose (baseline allow list). |
+| `grade.max_age_min` | 30 | Minutes a cached grade for the same `HEAD` stays valid. |
 
 ## Test scope
 

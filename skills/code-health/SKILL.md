@@ -77,6 +77,7 @@ Your report has one line: `Code health: <n> new, <n> allowed (ids and reasons), 
 | `health.mjs baseline fold` | Moves the lane allow files into the baseline (the lead, at merge). |
 | `health.mjs sarif --out <file> [--only sec,arch,cx]` | Merged SARIF for CI, GitHub code scanning or SonarQube. |
 | `health.mjs rules add` | Copies the starter rules for the languages of the project to `.shark/rules/`. Keeps a rule file that exists. |
+| `health.mjs grade [--force] [--json]` | Grades the repository A+ to F for code quality, architecture, security and known issues, and overall (`grade.mjs` holds the rule). Cached in `.git/shark-health/grade.json` for the same `HEAD` for `grade.max_age_min`; `--force` scans again. A dimension without its row shows no grade and names the row; there is no overall grade without quality or security data. |
 
 Exit codes: 0 clean, 1 new findings, 2 usage error, 3 a command row is missing in AGENTS.md, 4 an analyzer crashed
 or timed out.

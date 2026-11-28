@@ -12,6 +12,7 @@
  *   health.mjs baseline allow <id> --reason <text> [--lane <name>]
  *   health.mjs baseline fold
  *   health.mjs sarif --out <file> [--only sec,arch,cx]
+ *   health.mjs grade [--force] [--json]
  *
  * Commands come from the `## Commands` table of AGENTS.md (or CLAUDE.md): `analyze:file`, `analyze:diff`,
  * `arch:check`, `analyze:full`. A cell can hold several commands (several code spans, or `&&`). Each command writes
@@ -31,6 +32,7 @@ import { fileURLToPath } from "node:url";
 import { isLizard, lizardToSarif, parseLizard } from "./lizard2sarif.mjs";
 import { category, displayRule, fingerprint, flatten, functionsOf, hash, LEVELS, parseSarif, toSarif } from "./sarif.mjs";
 import { toolEnv } from "./toolenv.mjs";
+import { DEFAULT_GRADE_BUDGETS, grade } from "./grade.mjs";
 
 export const EXIT = { CLEAN: 0, NEW: 1, USAGE: 2, MISSING: 3, ANALYZER: 4 };
 export const DEFAULT_BUDGETS = {
@@ -42,6 +44,7 @@ export const DEFAULT_BUDGETS = {
   "security.block": "error",
   "digest.max_findings": 5,
   "hook.review": "on",
+  ...DEFAULT_GRADE_BUDGETS,
 };
 export const SOURCE_EXT =
   /\.(py|pyi|js|mjs|cjs|jsx|ts|tsx|mts|cts|go|rs|java|kt|kts|scala|rb|php|cs|c|h|cc|cpp|cxx|hpp|swift|m|mm|lua|dart|vue|svelte|sol|ex|exs|erl)$/i;
@@ -686,6 +689,69 @@ export function cmdArch(project) {
   return { code: fresh.length ? EXIT.NEW : EXIT.CLEAN, findings: fresh, text: digest(fresh, { scope: "the repository", budgets: project.budgets, notVerified: run.errors }) };
 }
 
+// ---------------------------------------------------------------- grade
+
+/** The handoff Queue's item count, or null without a handoff file (path from `## Docs layout`, else HANDOFF.md). */
+function queuedItems(project) {
+  const row = (section(project.text, "Docs layout") ?? "").split("\n").find((l) => /^\|\s*Handoff/i.test(l));
+  const named = row ? /`<?([^`>]+)>?`/.exec(row)?.[1]?.trim() : null;
+  const p = join(project.root, named || "HANDOFF.md");
+  if (!existsSync(p)) return null;
+  const queue = section(readFileSync(p, "utf8"), "Queue") ?? "";
+  return queue.split("\n").filter((l) => /^\s*([-*]|\d+[.)])\s+/.test(l)).length;
+}
+
+const gradeText = (g) =>
+  `code-health: grade ${g.overall?.grade ?? "none"} (${g.dimensions.map((d) => `${d.name} ${d.grade ?? "-"}`).join(", ")})` +
+  (g.notVerified?.length ? `; not verified: ${g.notVerified.join("; ")}` : "") +
+  ".";
+
+/**
+ * Grades the repository (grade.mjs): a full scan for quality and security, arch:check for architecture, the
+ * handoff Queue and the accepted findings for known issues. The result is cached in the cache folder; a cached
+ * result for the same HEAD younger than grade.max_age_min is returned without a scan, unless `force`.
+ */
+/** A cached grade for this HEAD that is younger than `grade.max_age_min`, or null. */
+function cachedGrade(file, head, maxAgeMs) {
+  if (!existsSync(file)) return null;
+  try {
+    const cached = JSON.parse(readFileSync(file, "utf8"));
+    return cached.head === head && Date.now() - cached.at < maxAgeMs ? cached : null;
+  } catch {
+    return null; // a broken cache counts as none
+  }
+}
+
+/** The facts that grade() scores: null for a dimension that has no data. */
+function gradeInputs(project, notVerified) {
+  const inputs = { functions: null, securityFindings: null, archBreaks: null, queued: queuedItems(project), accepted: null };
+  const full = fullFindings(project);
+  if (full?.failed) notVerified.push(...full.errors);
+  else if (full) {
+    inputs.functions = full.functions;
+    inputs.securityFindings = full.findings.filter((f) => category(f) === "sec");
+  }
+  const arch = project.commands["arch:check"];
+  if (arch) {
+    const run = runRow(arch, {}, { cwd: project.root, budgets: project.budgets });
+    if (run.failed) notVerified.push(...run.errors);
+    else inputs.archBreaks = flatten(run.log, { root: project.root }).length;
+  }
+  if (existsSync(baselinePath(project.root))) inputs.accepted = loadBaseline(project.root).allow?.length ?? 0;
+  return inputs;
+}
+
+export function cmdGrade(project, { force = false } = {}) {
+  const head = git(project.root, ["rev-parse", "HEAD"])?.trim() ?? null;
+  const file = join(cacheDir(project), "grade.json");
+  const cached = force ? null : cachedGrade(file, head, Number(project.budgets["grade.max_age_min"]) * 60_000);
+  if (cached) return { code: EXIT.CLEAN, grade: { ...cached, cached: true }, text: gradeText(cached) };
+  const notVerified = [];
+  const result = { ...grade(gradeInputs(project, notVerified), project.budgets), at: Date.now(), head, notVerified };
+  writeJson(file, result);
+  return { code: EXIT.CLEAN, grade: result, notVerified, text: gradeText(result) };
+}
+
 // ---------------------------------------------------------------- CLI
 
 function parseArgs(argv) {
@@ -694,6 +760,7 @@ function parseArgs(argv) {
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === "--json") opt.json = true;
+    else if (a === "--force") opt.force = true;
     else if (a.startsWith("--")) {
       const v = argv[i + 1];
       if (v === undefined || v.startsWith("--")) throw new Error(`${a} needs a value`);
@@ -710,6 +777,7 @@ const USAGE = `usage:
   health.mjs arch
   health.mjs baseline record | compare [--base <ref>] | allow <id> --reason <text> [--lane <name>] | fold
   health.mjs sarif --out <file> [--only sec,arch,cx]
+  health.mjs grade [--force] [--json]
   health.mjs rules add`;
 
 export function main(argv, cwd = process.cwd()) {
@@ -738,6 +806,7 @@ export function main(argv, cwd = process.cwd()) {
   if (cmd === "baseline" && sub === "fold") return cmdBaselineFold(project);
   if (cmd === "rules" && sub === "add") return cmdRulesAdd(project);
   if (cmd === "sarif") return cmdSarif(project, { out: opt.out, only: opt.only });
+  if (cmd === "grade") return cmdGrade(project, { force: opt.force === true });
   if (cmd === "hotspots") return { code: EXIT.USAGE, text: "code-health: hotspots comes in a later release (milestone M4)." };
   return { code: EXIT.USAGE, text: USAGE };
 }
@@ -745,7 +814,7 @@ export function main(argv, cwd = process.cwd()) {
 if (import.meta.url === `file://${process.argv[1]}`) {
   const argv = process.argv.slice(2);
   const r = main(argv);
-  if (argv.includes("--json")) process.stdout.write(JSON.stringify({ code: r.code, notVerified: r.notVerified ?? [], findings: r.findings ?? [], text: r.text ?? "" }) + "\n");
+  if (argv.includes("--json")) process.stdout.write(JSON.stringify({ code: r.code, notVerified: r.notVerified ?? [], findings: r.findings ?? [], text: r.text ?? "", ...(r.grade ? { grade: r.grade } : {}) }) + "\n");
   else if (r.text) (r.code === EXIT.USAGE ? process.stderr : process.stdout).write(r.text + "\n");
   else if (r.code === EXIT.ANALYZER || r.code === EXIT.MISSING) process.stderr.write(`code-health: not verified: ${(r.notVerified ?? []).join("; ")}\n`);
   process.exit(r.code);

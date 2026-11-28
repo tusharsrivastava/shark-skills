@@ -1,0 +1,126 @@
+/**
+ * shark:code-health grades. Turns the findings of a full scan into a score (0 to 100) and a grade (A+ to F) for
+ * four dimensions, and one overall grade. Pure functions: health.mjs gathers the inputs, this module only scores.
+ *
+ *   quality       100 x (functions within every budget) / (all functions), minus grade.block_fn for each function
+ *                 over ccn.block
+ *   architecture  100 - grade.arch_break x breaks
+ *   security      100 - grade.sec_error x errors - grade.sec_warning x warnings; any error caps the grade at C
+ *   known issues  100 - grade.queued x queued items - grade.accepted x accepted findings
+ *   overall       the mean of the dimensions with data, capped at one band above the worst dimension; none
+ *                 without quality or security data
+ *
+ * Each weight is a `## Quality budgets` key; DEFAULT_GRADE_BUDGETS holds the defaults.
+ */
+
+export const DEFAULT_GRADE_BUDGETS = {
+  "grade.block_fn": 5,
+  "grade.sec_error": 25,
+  "grade.sec_warning": 5,
+  "grade.arch_break": 10,
+  "grade.queued": 5,
+  "grade.accepted": 2,
+  "grade.max_age_min": 30,
+};
+
+/** Lowest score of each grade, best first. */
+export const BANDS = [
+  [97, "A+"],
+  [93, "A"],
+  [90, "A-"],
+  [87, "B+"],
+  [83, "B"],
+  [80, "B-"],
+  [77, "C+"],
+  [73, "C"],
+  [70, "C-"],
+  [67, "D+"],
+  [60, "D"],
+  [0, "F"],
+];
+
+const SECURITY_CAP = "C"; // a repository with a security error grades at most C for security
+
+const clamp = (n) => Math.max(0, Math.min(100, Math.round(n)));
+const num = (budgets, key) => Number(budgets[key] ?? DEFAULT_GRADE_BUDGETS[key]);
+const bandIndex = (grade) => BANDS.findIndex(([, g]) => g === grade);
+
+/** The grade of a score. */
+export function gradeOf(score) {
+  return BANDS.find(([min]) => score >= min)[1];
+}
+
+/** The highest score that still has the given grade. */
+const topOf = (grade) => {
+  const i = bandIndex(grade);
+  return i === 0 ? 100 : BANDS[i - 1][0] - 1;
+};
+
+const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
+/** Code quality from the functions of a full scan (Lizard): { ccn, nloc, params } each. */
+export function scoreQuality(functions, budgets) {
+  if (!functions.length) return null;
+  const over = (fn) =>
+    fn.ccn > num(budgets, "ccn.warn") || fn.nloc > num(budgets, "nloc.warn") || fn.params > num(budgets, "params.warn");
+  const outside = functions.filter(over).length;
+  const blocking = functions.filter((fn) => fn.ccn > num(budgets, "ccn.block")).length;
+  const score = clamp((100 * (functions.length - outside)) / functions.length - num(budgets, "grade.block_fn") * blocking);
+  const reason = outside === 0 ? `${plural(functions.length, "function")} in budget` : `${outside} of ${functions.length} over budget${blocking ? `, ${blocking} blocking` : ""}`;
+  return { score, grade: gradeOf(score), reason };
+}
+
+/** Architecture from the number of rule breaks that arch:check reports. */
+export function scoreArchitecture(breaks, budgets) {
+  if (breaks === null || breaks === undefined) return null;
+  const score = clamp(100 - num(budgets, "grade.arch_break") * breaks);
+  return { score, grade: gradeOf(score), reason: breaks === 0 ? "no rule breaks" : plural(breaks, "rule break") };
+}
+
+/** Security from the security findings of a full scan: { level } each ("error", "warning", "note"). */
+export function scoreSecurity(findings, budgets) {
+  if (findings === null || findings === undefined) return null;
+  const errors = findings.filter((f) => f.level === "error").length;
+  const warnings = findings.filter((f) => f.level === "warning").length;
+  let score = clamp(100 - num(budgets, "grade.sec_error") * errors - num(budgets, "grade.sec_warning") * warnings);
+  if (errors > 0) score = Math.min(score, topOf(SECURITY_CAP));
+  const reason = errors + warnings === 0 ? "no findings" : [errors && plural(errors, "error"), warnings && plural(warnings, "warning")].filter(Boolean).join(", ");
+  return { score, grade: gradeOf(score), reason };
+}
+
+/** Known issues from the handoff Queue and the findings accepted on purpose (baseline allow list). */
+export function scoreKnownIssues(queued, accepted, budgets) {
+  if (queued === null && accepted === null) return null;
+  const q = queued ?? 0;
+  const a = accepted ?? 0;
+  const score = clamp(100 - num(budgets, "grade.queued") * q - num(budgets, "grade.accepted") * a);
+  const reason = q + a === 0 ? "none queued or accepted" : [q && `${q} queued`, a && `${a} accepted`].filter(Boolean).join(", ");
+  return { score, grade: gradeOf(score), reason };
+}
+
+/** The overall grade: the mean of the dimensions with data, at most one band above the worst of them. */
+export function scoreOverall(dimensions) {
+  const scored = dimensions.filter((d) => d.score !== null && d.score !== undefined);
+  if (!scored.length) return null;
+  const mean = clamp(scored.reduce((sum, d) => sum + d.score, 0) / scored.length);
+  const worst = Math.max(...scored.map((d) => bandIndex(d.grade)));
+  const best = BANDS[Math.max(0, worst - 1)][1];
+  const score = Math.min(mean, topOf(best));
+  return { score, grade: gradeOf(score) };
+}
+
+/**
+ * All grades from gathered inputs. A dimension without data has score null and names what adds it.
+ * inputs: { functions?, securityFindings?, archBreaks?, queued?, accepted? }; a missing input is undefined or null.
+ */
+export function grade(inputs, budgets = {}) {
+  const dims = [
+    ["quality", scoreQuality(inputs.functions ?? [], budgets), "add the analyze:full row"],
+    ["architecture", scoreArchitecture(inputs.archBreaks, budgets), "add the arch:check row"],
+    ["security", scoreSecurity(inputs.securityFindings, budgets), "add the analyze:full row"],
+    ["known issues", scoreKnownIssues(inputs.queued ?? null, inputs.accepted ?? null, budgets), "add a handoff file"],
+  ].map(([name, r, missing]) => (r ? { name, ...r } : { name, score: null, grade: null, reason: missing, missing: true }));
+  // Quality and security carry the overall grade: without either, it would claim more than was measured.
+  const core = dims.filter((d) => (d.name === "quality" || d.name === "security") && !d.missing);
+  return { overall: core.length ? scoreOverall(dims) : null, dimensions: dims };
+}
