@@ -178,72 +178,102 @@ export function list() {
     .map((s) => ({ ...s, running: alive(s.pid) }));
 }
 
+const USAGE = "usage: debuggee.mjs start --cmd '<command with {port}>' [--cwd <dir>] [--port <n>] [--timeout <s>] [--ready <regex>]\n       debuggee.mjs log <id> [--grep <text>] [--tail <n>] | status <id> | stop <id>|--all | list";
+
+function option(args, name) {
+  const i = args.indexOf(`--${name}`);
+  return i >= 0 ? args[i + 1] : undefined;
+}
+
+function numberOption(args, name) {
+  const value = option(args, name);
+  return value ? Number(value) : undefined;
+}
+
+async function runStart(args) {
+  const cmd = option(args, "cmd");
+  if (!cmd || !cmd.includes("{port}")) {
+    console.error("debuggee: --cmd must contain {port}.");
+    return 2;
+  }
+  const result = await start({
+    cmd,
+    cwd: option(args, "cwd"),
+    port: numberOption(args, "port"),
+    timeout: numberOption(args, "timeout"),
+    ready: option(args, "ready"),
+  });
+  const s = result.state;
+  if (!result.ok) {
+    console.log(`debuggee: not ready. ${result.message}`);
+    await stop(s.id);
+    return 1;
+  }
+  console.log(`debuggee: ready.\nid: ${s.id}\nhost: ${s.host}\nport: ${s.port}\npid: ${s.pid}\nlog: ${s.log}`);
+  console.log(NOTES.map((n) => `- ${n}`).join("\n"));
+  return 0;
+}
+
+async function printStatus(s) {
+  console.log(`id: ${s.id}\nrunning: ${alive(s.pid)}\nport open: ${await portOpen(s.port)}\nlog: ${s.log}\n--- last output ---\n${tail(s.log, 10)}`);
+  return alive(s.pid) ? 0 : 1;
+}
+
+function printLog(s, args) {
+  const lines = readFileSync(s.log, "utf8").split("\n");
+  const filter = option(args, "grep");
+  const picked = filter ? lines.filter((l) => l.includes(filter)) : lines;
+  const n = numberOption(args, "tail") ?? picked.length;
+  console.log(picked.slice(-n).join("\n"));
+  if (filter) console.log(`debuggee: ${picked.length} lines contain "${filter}".`);
+  return 0;
+}
+
+async function runInspect(mode, args) {
+  const id = args[0];
+  const s = id && readState(id);
+  if (!s) {
+    console.error(`debuggee: no program with the id ${id}. Run \`debuggee.mjs list\`.`);
+    return 2;
+  }
+  return mode === "status" ? printStatus(s) : printLog(s, args);
+}
+
+async function runStop(args) {
+  const [first] = args;
+  const all = first === "--all";
+  const ids = all ? list().map((s) => s.id) : first ? [first] : [];
+  if (ids.length === 0) {
+    console.log(all ? "debuggee: nothing to stop." : USAGE);
+    return all ? 0 : 2;
+  }
+  for (const id of ids) console.log(`debuggee: ${(await stop(id)) ? "stopped" : "not found"} ${id}`);
+  return 0;
+}
+
+function runList() {
+  const all = list();
+  if (all.length === 0) console.log("debuggee: no started programs.");
+  for (const s of all) console.log(`${s.id}  port ${s.port}  pid ${s.pid}  ${s.running ? "running" : "ended"}  ${s.log}`);
+  return 0;
+}
+
+const COMMANDS = {
+  start: (_mode, args) => runStart(args),
+  log: runInspect,
+  status: runInspect,
+  stop: (_mode, args) => runStop(args),
+  list: () => runList(),
+};
+
 async function main(argv) {
   const [mode, ...rest] = argv;
-  const opt = (name) => {
-    const i = rest.indexOf(`--${name}`);
-    return i >= 0 ? rest[i + 1] : undefined;
-  };
-  const usage = "usage: debuggee.mjs start --cmd '<command with {port}>' [--cwd <dir>] [--port <n>] [--timeout <s>] [--ready <regex>]\n       debuggee.mjs log <id> [--grep <text>] [--tail <n>] | status <id> | stop <id>|--all | list";
-  if (mode === "start") {
-    const cmd = opt("cmd");
-    if (!cmd || !cmd.includes("{port}")) {
-      console.error("debuggee: --cmd must contain {port}.");
-      return 2;
-    }
-    const result = await start({
-      cmd,
-      cwd: opt("cwd"),
-      port: opt("port") ? Number(opt("port")) : undefined,
-      timeout: opt("timeout") ? Number(opt("timeout")) : undefined,
-      ready: opt("ready"),
-    });
-    const s = result.state;
-    if (!result.ok) {
-      console.log(`debuggee: not ready. ${result.message}`);
-      await stop(s.id);
-      return 1;
-    }
-    console.log(`debuggee: ready.\nid: ${s.id}\nhost: ${s.host}\nport: ${s.port}\npid: ${s.pid}\nlog: ${s.log}`);
-    console.log(NOTES.map((n) => `- ${n}`).join("\n"));
-    return 0;
+  const command = Object.hasOwn(COMMANDS, mode) ? COMMANDS[mode] : undefined;
+  if (!command) {
+    console.error(USAGE);
+    return 2;
   }
-  if (mode === "log" || mode === "status") {
-    const id = rest[0];
-    const s = id && readState(id);
-    if (!s) {
-      console.error(`debuggee: no program with the id ${id}. Run \`debuggee.mjs list\`.`);
-      return 2;
-    }
-    if (mode === "status") {
-      console.log(`id: ${s.id}\nrunning: ${alive(s.pid)}\nport open: ${await portOpen(s.port)}\nlog: ${s.log}\n--- last output ---\n${tail(s.log, 10)}`);
-      return alive(s.pid) ? 0 : 1;
-    }
-    const lines = readFileSync(s.log, "utf8").split("\n");
-    const filter = opt("grep");
-    const picked = filter ? lines.filter((l) => l.includes(filter)) : lines;
-    const n = opt("tail") ? Number(opt("tail")) : picked.length;
-    console.log(picked.slice(-n).join("\n"));
-    if (filter) console.log(`debuggee: ${picked.length} lines contain "${filter}".`);
-    return 0;
-  }
-  if (mode === "stop") {
-    const ids = rest[0] === "--all" ? list().map((s) => s.id) : rest[0] ? [rest[0]] : [];
-    if (ids.length === 0) {
-      console.log(rest[0] === "--all" ? "debuggee: nothing to stop." : usage);
-      return rest[0] === "--all" ? 0 : 2;
-    }
-    for (const id of ids) console.log(`debuggee: ${(await stop(id)) ? "stopped" : "not found"} ${id}`);
-    return 0;
-  }
-  if (mode === "list") {
-    const all = list();
-    if (all.length === 0) console.log("debuggee: no started programs.");
-    for (const s of all) console.log(`${s.id}  port ${s.port}  pid ${s.pid}  ${s.running ? "running" : "ended"}  ${s.log}`);
-    return 0;
-  }
-  console.error(usage);
-  return 2;
+  return command(mode, rest);
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

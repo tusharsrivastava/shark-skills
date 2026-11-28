@@ -169,19 +169,14 @@ export async function start(input) {
   saveState(input.session_id, state);
 }
 
-/** Decides the review. Returns { block } (the reason that Claude gets), or null to let the agent stop. */
-export async function review(input, { budgetMs = BUDGET_MS } = {}) {
-  const event = input.hook_event_name || "Stop";
-  if (event === "SubagentStop" && !AGENTS.test(input.agent_type ?? "")) return null;
-  const h = await health();
-  const sid = input.session_id;
-  const { session, all } = await projects(input.cwd || process.cwd());
-  const active = all.filter(({ project }) => h.projectOptedIn(project) && String(project.budgets["hook.review"] ?? "on").toLowerCase() !== "off");
-  if (!active.length) return null;
+/** The projects that opted in to code-health and did not turn the review off. */
+function activeProjects(h, all) {
+  const reviewOn = ({ project }) => String(project.budgets["hook.review"] ?? "on").toLowerCase() !== "off";
+  return all.filter((p) => h.projectOptedIn(p.project) && reviewOn(p));
+}
 
-  const state = loadState(sid);
-  state.bases ??= {};
-  state.reviewed ??= {};
+/** The files of each project that changed since their last review. Sets the base of a project that has none. */
+function pendingWork(h, active, state) {
   const isSource = (p) => h.SOURCE_EXT.test(p);
   const work = [];
   for (const { project, key } of active) {
@@ -192,60 +187,124 @@ export async function review(input, { budgetMs = BUDGET_MS } = {}) {
     const files = changed(project.root, state.bases[key], isSource).filter((p) => seen[p] !== signature(project.root, p));
     if (files.length) work.push({ project, key, files, base: state.bases[key] });
   }
-  saveState(sid, state);
-  if (!work.length) return null;
-  const agent = input.agent_type ?? "main";
-  if ((state.blocks ?? 0) >= MAX_BLOCKS) {
-    for (const w of work) logEvent(w.project, { session: sid ?? null, event, agent, files: w.files, kind: "capped" });
-    return null;
-  }
+  return work;
+}
 
-  const t0 = Date.now();
-  const deadline = t0 + budgetMs;
-  const texts = [];
-  const notVerified = [];
-  let retold = 0;
-  for (const w of work) {
-    logEvent(w.project, { session: sid ?? null, event, agent, files: w.files, kind: "start" });
-    for (const rel of w.files) {
-      const left = deadline - Date.now();
-      if (left < 1000) {
-        notVerified.push(`${w.files.slice(w.files.indexOf(rel)).length} file(s) from ${rel}: no time left`);
-        break;
-      }
-      const sig = signature(w.project.root, rel);
-      const r = h.cmdFile(w.project, rel, { base: w.base, timeoutMs: left });
-      // In a workspace, a path names its repository folder, so the agent knows where the file is.
-      const scope = w.project === session ? rel : join(relative(session.root, w.project.root), rel).split("\\").join("/");
-      if (r.code === h.EXIT.NEW && r.findings?.length) {
-        const fresh = r.findings.filter((f) => claim(sid, f.fp));
-        retold += r.findings.length - fresh.length;
-        if (fresh.length) texts.push(h.digest(fresh, { scope, budgets: w.project.budgets, notVerified: r.notVerified ?? [] }));
-      }
-      if ((r.code === h.EXIT.CLEAN || r.code === h.EXIT.NEW) && !r.notVerified?.length) state.reviewed[w.key][rel] = sig;
-      else notVerified.push(...(r.notVerified ?? []));
+/** Reviews one file. Returns the digest text, the count of findings told before, the files not verified, and the signature to record. */
+function reviewFile(h, w, rel, { session, sid, left }) {
+  const sig = signature(w.project.root, rel);
+  const r = h.cmdFile(w.project, rel, { base: w.base, timeoutMs: left });
+  // In a workspace, a path names its repository folder, so the agent knows where the file is.
+  const scope = w.project === session ? rel : join(relative(session.root, w.project.root), rel).split("\\").join("/");
+  const out = { text: null, retold: 0, notVerified: [], sig: null };
+  if (r.code === h.EXIT.NEW && r.findings?.length) {
+    const fresh = r.findings.filter((f) => claim(sid, f.fp));
+    out.retold = r.findings.length - fresh.length;
+    if (fresh.length) out.text = h.digest(fresh, { scope, budgets: w.project.budgets, notVerified: r.notVerified ?? [] });
+  }
+  const done = r.code === h.EXIT.CLEAN || r.code === h.EXIT.NEW;
+  if (done && !r.notVerified?.length) out.sig = sig;
+  else out.notVerified = r.notVerified ?? [];
+  return out;
+}
+
+/** Reviews the files of one project into `acc`, until the deadline. */
+function reviewFiles(h, w, ctx, acc) {
+  for (const rel of w.files) {
+    const left = ctx.deadline - Date.now();
+    if (left < 1000) {
+      acc.notVerified.push(`${w.files.slice(w.files.indexOf(rel)).length} file(s) from ${rel}: no time left`);
+      return;
     }
+    const r = reviewFile(h, w, rel, { session: ctx.session, sid: ctx.sid, left });
+    acc.retold += r.retold;
+    if (r.text) acc.texts.push(r.text);
+    if (r.sig) ctx.state.reviewed[w.key][rel] = r.sig;
+    acc.notVerified.push(...r.notVerified);
   }
+}
 
-  let reason = null;
-  let kind = notVerified.length ? "not-verified" : retold ? "told" : "clean";
+/** The reason that Claude gets, and the kind of the review, from what the review found. */
+function verdict({ texts, notVerified, retold }, state) {
   if (texts.length) {
-    reason =
+    const reason =
       "code-health review of the changes in this session (shark:code-health §1):\n\n" +
       texts.join("\n\n") +
       "\n\nFix each finding, or accept it on purpose with `node <shark>/skills/code-health/scripts/health.mjs " +
       'baseline allow <id> --reason "<why>"`. Then finish, and name each accepted finding in your report.';
-    kind = "digest";
-  } else if (notVerified.length && !state.warned) {
-    state.warned = true;
-    reason = `code-health: not verified (${notVerified.join("; ")}). Say "code-health: not verified" in your report, then finish.`;
-    kind = "not-verified";
+    return { reason, kind: "digest" };
   }
+  if (notVerified.length && !state.warned) {
+    state.warned = true;
+    const reason = `code-health: not verified (${notVerified.join("; ")}). Say "code-health: not verified" in your report, then finish.`;
+    return { reason, kind: "not-verified" };
+  }
+  return { reason: null, kind: notVerified.length ? "not-verified" : retold ? "told" : "clean" };
+}
+
+/** The state of the session, with the review records present. */
+function loadReviewState(sid) {
+  const state = loadState(sid);
+  state.bases ??= {};
+  state.reviewed ??= {};
+  return state;
+}
+
+/** Reviews all pending work, one project after the other. Returns what the review found. */
+function runWork(h, work, ctx, base) {
+  const acc = { texts: [], notVerified: [], retold: 0 };
+  for (const w of work) {
+    logEvent(w.project, { ...base, files: w.files, kind: "start" });
+    reviewFiles(h, w, ctx, acc);
+  }
+  return acc;
+}
+
+/** Logs the end of a review in each project that was reviewed. */
+function logVerdict(work, base, { kind, reason, retold, ms }) {
+  const extra = { ...(retold ? { retold } : {}), ...(reason ? { text: reason } : {}) };
+  for (const w of work) logEvent(w.project, { ...base, files: w.files, ms, kind, ...extra });
+}
+
+/** The fields that each log line of a review has. */
+function eventBase(input) {
+  return { session: input.session_id ?? null, event: input.hook_event_name || "Stop", agent: input.agent_type ?? "main" };
+}
+
+/** Logs that the cap of blocks stopped the review. Returns null: the agent may stop. */
+function logCapped(work, base) {
+  for (const w of work) logEvent(w.project, { ...base, files: w.files, kind: "capped" });
+  return null;
+}
+
+/** The event, the session folder and the projects to review, or null when this stop is not reviewed. */
+async function selectProjects(h, input, event) {
+  if (event === "SubagentStop" && !AGENTS.test(input.agent_type ?? "")) return null;
+  const { session, all } = await projects(input.cwd || process.cwd());
+  const active = activeProjects(h, all);
+  return active.length ? { session, active } : null;
+}
+
+/** Decides the review. Returns { block } (the reason that Claude gets), or null to let the agent stop. */
+export async function review(input, { budgetMs = BUDGET_MS } = {}) {
+  const base = eventBase(input);
+  const h = await health();
+  const selected = await selectProjects(h, input, base.event);
+  if (!selected) return null;
+
+  const sid = input.session_id;
+  const state = loadReviewState(sid);
+  const work = pendingWork(h, selected.active, state);
+  saveState(sid, state);
+  if (!work.length) return null;
+  if ((state.blocks ?? 0) >= MAX_BLOCKS) return logCapped(work, base);
+
+  const t0 = Date.now();
+  const acc = runWork(h, work, { session: selected.session, sid, state, deadline: t0 + budgetMs }, base);
+  const { reason, kind } = verdict(acc, state);
   if (reason) state.blocks = (state.blocks ?? 0) + 1;
   saveState(sid, state);
-  for (const w of work) {
-    logEvent(w.project, { session: sid ?? null, event, agent, files: w.files, ms: Date.now() - t0, kind, ...(retold ? { retold } : {}), ...(reason ? { text: reason } : {}) });
-  }
+  logVerdict(work, base, { kind, reason, retold: acc.retold, ms: Date.now() - t0 });
   return reason ? { block: reason } : null;
 }
 

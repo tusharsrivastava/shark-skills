@@ -140,142 +140,204 @@ function checkPythonVenv(env) {
 
 const item = (area, name, status, detail, fix = null) => ({ area, item: name, status, detail, ...(fix ? { fix } : {}) });
 
-export function checkDebugger(root, langs, { env = process.env, data = dataDir(env) } = {}) {
-  const items = [];
-  let mcp = null;
+/** The npm package that the plugin's .mcp.json starts as the mcp-debugger server. */
+function mcpPackage() {
   try {
-    mcp = JSON.parse(readFileSync(join(PLUGIN_ROOT, ".mcp.json"), "utf8")).mcpServers?.["mcp-debugger"] ?? null;
+    const mcp = JSON.parse(readFileSync(join(PLUGIN_ROOT, ".mcp.json"), "utf8")).mcpServers?.["mcp-debugger"];
+    return mcp?.args?.find((a) => a.startsWith("@debugmcp/")) ?? "@debugmcp/mcp-debugger";
   } catch {
-    /* no .mcp.json */
+    return "@debugmcp/mcp-debugger"; // no .mcp.json
   }
-  const pkg = mcp?.args?.find((a) => a.startsWith("@debugmcp/")) ?? "@debugmcp/mcp-debugger";
-  if (!which("npx", env)) {
-    items.push(item("debugger", "mcp-debugger server", "missing", "npx not found: the server starts with npx", { kind: "install", command: "Install Node.js 20 or later (it gives npx)", scope: "machine" }));
-  } else {
-    const cached = run("npx", ["--offline", "-y", pkg, "--help"], { env, timeout: 30000 });
-    items.push(cached.ok
-      ? item("debugger", "mcp-debugger server", "ok", `${pkg} is in the npm cache`)
-      : item("debugger", "mcp-debugger server", "warn", `${pkg} is not in the npm cache: the first session downloads it (needs the network)`, { kind: "install", command: `npm cache add ${pkg}`, scope: "user npm cache" }));
-  }
-  const ignored = run("git", ["check-ignore", "-q", ".claude/mcp-debugger.log"], { cwd: root });
-  items.push(ignored.ok
-    ? item("debugger", "server log ignored", "ok", ".claude/mcp-debugger.log is in .gitignore")
-    : item("debugger", "server log ignored", "missing", "git does not ignore .claude/mcp-debugger.log", { kind: "edit", command: "Add `.claude/mcp-debugger.log` to .gitignore", scope: "project" }));
+}
 
-  for (const lang of Object.keys(langs)) {
-    if (lang === "python") {
-      // The project's interpreter, with the shark debugpy on PYTHONPATH (what the MCP server and debuggee.mjs give it).
-      const py = projectPython(root);
-      const r = run(py.cmd, ["-c", "import debugpy; print(debugpy.__version__); print(debugpy.__file__)"], { cwd: root, env: debugpyEnv(env, data) });
-      const interp = py.venv ? `the project environment ${py.venv}/` : "python3 (no project virtual environment)";
-      if (r.ok) {
-        const [ver, file] = r.out.split("\n");
-        const from = file?.startsWith(join(data, "debugpy")) ? "the shark tool folder" : "the project environment";
-        items.push(item("debugger", "python: debugpy", "ok", `debugpy ${versionOf(ver)} from ${from}, for ${interp}`));
-      } else items.push(item("debugger", "python: debugpy", "missing", r.missing ? `${py.cmd} not found` : `${interp} cannot import debugpy`, toolFix("debugpy", data)));
-    } else if (lang === "javascript" || lang === "typescript") {
-      const r = run("node", ["--version"], { env });
-      const v = versionOf(r.out);
-      if (!r.ok) items.push(item("debugger", `${lang}: node --inspect`, "missing", "node not found", { kind: "install", command: "Install Node.js 20 or later", scope: "machine" }));
-      else if (cmpVersion(v, "18.0.0") < 0) items.push(item("debugger", `${lang}: node --inspect`, "warn", `node ${v}: the debugger needs 18 or later`, { kind: "install", command: "Install Node.js 20 or later", scope: "machine" }));
-      else items.push(item("debugger", `${lang}: node --inspect`, "ok", `node ${v} (the inspector is built in)${lang === "typescript" ? "; run TypeScript with source maps (the test runner, or tsx)" : ""}`));
-    } else if (lang === "go") {
-      const r = run("dlv", ["version"], { env });
-      const go = which("go", env);
-      if (r.ok) items.push(item("debugger", "go: delve", "ok", `dlv ${versionOf(r.out)}`));
-      else items.push(item("debugger", "go: delve", "missing", go ? "dlv not found" : "dlv not found, and the Go toolchain is not installed", {
-        kind: "install",
-        command: `${go ? "" : "Install Go, then: "}go install github.com/go-delve/delve/cmd/dlv@${PINS.delve}`,
-        scope: "user (GOPATH/bin)",
-      }));
-    } else {
-      items.push(item("debugger", `${lang}: adapter`, "warn", "not checked by this script: see debug-rca references/launch-other.md", null));
-    }
+function checkMcpServer(env) {
+  const pkg = mcpPackage();
+  if (!which("npx", env)) {
+    return item("debugger", "mcp-debugger server", "missing", "npx not found: the server starts with npx", { kind: "install", command: "Install Node.js 20 or later (it gives npx)", scope: "machine" });
   }
+  const cached = run("npx", ["--offline", "-y", pkg, "--help"], { env, timeout: 30000 });
+  if (cached.ok) return item("debugger", "mcp-debugger server", "ok", `${pkg} is in the npm cache`);
+  return item("debugger", "mcp-debugger server", "warn", `${pkg} is not in the npm cache: the first session downloads it (needs the network)`, { kind: "install", command: `npm cache add ${pkg}`, scope: "user npm cache" });
+}
+
+function checkServerLogIgnored(root) {
+  const ignored = run("git", ["check-ignore", "-q", ".claude/mcp-debugger.log"], { cwd: root });
+  return ignored.ok
+    ? item("debugger", "server log ignored", "ok", ".claude/mcp-debugger.log is in .gitignore")
+    : item("debugger", "server log ignored", "missing", "git does not ignore .claude/mcp-debugger.log", { kind: "edit", command: "Add `.claude/mcp-debugger.log` to .gitignore", scope: "project" });
+}
+
+/** The project's interpreter, with the shark debugpy on PYTHONPATH (what the MCP server and debuggee.mjs give it). */
+function pythonAdapter(_lang, { root, env, data }) {
+  const py = projectPython(root);
+  const r = run(py.cmd, ["-c", "import debugpy; print(debugpy.__version__); print(debugpy.__file__)"], { cwd: root, env: debugpyEnv(env, data) });
+  const interp = py.venv ? `the project environment ${py.venv}/` : "python3 (no project virtual environment)";
+  if (!r.ok) return item("debugger", "python: debugpy", "missing", r.missing ? `${py.cmd} not found` : `${interp} cannot import debugpy`, toolFix("debugpy", data));
+  const [ver, file] = r.out.split("\n");
+  const from = file?.startsWith(join(data, "debugpy")) ? "the shark tool folder" : "the project environment";
+  return item("debugger", "python: debugpy", "ok", `debugpy ${versionOf(ver)} from ${from}, for ${interp}`);
+}
+
+function nodeAdapter(lang, { env }) {
+  const name = `${lang}: node --inspect`;
+  const fix = { kind: "install", command: "Install Node.js 20 or later", scope: "machine" };
+  const r = run("node", ["--version"], { env });
+  const v = versionOf(r.out);
+  if (!r.ok) return item("debugger", name, "missing", "node not found", fix);
+  if (cmpVersion(v, "18.0.0") < 0) return item("debugger", name, "warn", `node ${v}: the debugger needs 18 or later`, fix);
+  const note = lang === "typescript" ? "; run TypeScript with source maps (the test runner, or tsx)" : "";
+  return item("debugger", name, "ok", `node ${v} (the inspector is built in)${note}`);
+}
+
+function goAdapter(_lang, { env }) {
+  const r = run("dlv", ["version"], { env });
+  if (r.ok) return item("debugger", "go: delve", "ok", `dlv ${versionOf(r.out)}`);
+  const go = which("go", env);
+  return item("debugger", "go: delve", "missing", go ? "dlv not found" : "dlv not found, and the Go toolchain is not installed", {
+    kind: "install",
+    command: `${go ? "" : "Install Go, then: "}go install github.com/go-delve/delve/cmd/dlv@${PINS.delve}`,
+    scope: "user (GOPATH/bin)",
+  });
+}
+
+const unknownAdapter = (lang) => item("debugger", `${lang}: adapter`, "warn", "not checked by this script: see debug-rca references/launch-other.md", null);
+
+/** One adapter check for each language that the script knows; the others get the "not checked" warning. */
+const ADAPTERS = { python: pythonAdapter, javascript: nodeAdapter, typescript: nodeAdapter, go: goAdapter };
+
+export function checkDebugger(root, langs, { env = process.env, data = dataDir(env) } = {}) {
+  const ctx = { root, env, data };
+  return [
+    checkMcpServer(env),
+    checkServerLogIgnored(root),
+    ...Object.keys(langs).map((lang) => (ADAPTERS[lang] ?? unknownAdapter)(lang, ctx)),
+  ];
+}
+
+const HEALTH_SCRIPT = join(PLUGIN_ROOT, "skills/code-health/scripts/health.mjs");
+
+function checkOpengrep(root, rowText, { tenv, data }) {
+  const bin = /(^|\s)(\S*opengrep)(?=\s)/.exec(rowText)?.[2] ?? "opengrep";
+  const r = run(bin, ["--version"], { cwd: root, env: tenv });
+  const v = versionOf(r.out);
+  const fix = toolFix("opengrep", data);
+  if (!r.ok || !v) return item("code-health", "opengrep", "missing", `${bin} not found (install the signed release binary, never the PyPI package)`, fix);
+  if (cmpVersion(v, PINS.opengrepMinSafe) < 0) return item("code-health", "opengrep", "fail", `opengrep ${v} has the 2026-11-10 security advisories; ${PINS.opengrepMinSafe} or later fixes them`, fix);
+  if (v !== PINS.opengrep) return item("code-health", "opengrep", "warn", `opengrep ${v}; shark tested ${PINS.opengrep}`);
+  return item("code-health", "opengrep", "ok", `opengrep ${v}`);
+}
+
+function checkLizard(root, { tenv, data }) {
+  const r = run("lizard", ["--version"], { cwd: root, env: tenv });
+  const v = versionOf(r.out);
+  if (!r.ok || !v) return item("code-health", "lizard", "missing", "lizard not found", toolFix("lizard", data));
+  if (v === PINS.lizard) return item("code-health", "lizard", "ok", `lizard ${v}`);
+  return item("code-health", "lizard", "warn", `lizard ${v}; shark tested ${PINS.lizard}`);
+}
+
+/** The analyzer tools that the project needs: both before it has rows (init proposes them), else the ones that a row runs. */
+function checkAnalyzers(root, project, ctx) {
+  const rows = project.commands;
+  const rowText = [...(rows["analyze:file"] ?? []), ...(rows["analyze:full"] ?? [])].join(" ");
+  const opted = projectOptedIn(project);
+  const wants = (tool) => !opted || new RegExp(`(^|[\\s/])${tool}(?=\\s|$)`).test(rowText);
+  const items = [];
+  if (wants("opengrep")) items.push(checkOpengrep(root, rowText, ctx));
+  if (wants("lizard")) items.push(checkLizard(root, ctx));
   return items;
 }
 
-export function checkCodeHealth(root, langs, { env = process.env, data = dataDir(env), smoke = true } = {}) {
+function checkRules(root, langs) {
   const items = [];
-  const tenv = toolEnv(env, data);
-  const project = loadProject(root);
-  const rows = project.commands;
-  const opted = projectOptedIn(project);
-  const rowText = [...(rows["analyze:file"] ?? []), ...(rows["analyze:full"] ?? [])].join(" ");
-  // A tool is needed when the project has no rows yet (init proposes it), or when a row runs it as a command.
-  const wants = (tool) => !opted || new RegExp(`(^|[\\s/])${tool}(?=\\s|$)`).test(rowText);
-
-  if (wants("opengrep")) {
-    const bin = /(^|\s)(\S*opengrep)(?=\s)/.exec(rowText)?.[2] ?? "opengrep";
-    const r = run(bin, ["--version"], { cwd: root, env: tenv });
-    const v = versionOf(r.out);
-    const fix = toolFix("opengrep", data);
-    if (!r.ok || !v) items.push(item("code-health", "opengrep", "missing", `${bin} not found (install the signed release binary, never the PyPI package)`, fix));
-    else if (cmpVersion(v, PINS.opengrepMinSafe) < 0) items.push(item("code-health", "opengrep", "fail", `opengrep ${v} has the 2026-11-10 security advisories; ${PINS.opengrepMinSafe} or later fixes them`, fix));
-    else if (v !== PINS.opengrep) items.push(item("code-health", "opengrep", "warn", `opengrep ${v}; shark tested ${PINS.opengrep}`));
-    else items.push(item("code-health", "opengrep", "ok", `opengrep ${v}`));
-  }
-  if (wants("lizard")) {
-    const r = run("lizard", ["--version"], { cwd: root, env: tenv });
-    const v = versionOf(r.out);
-    if (!r.ok || !v) items.push(item("code-health", "lizard", "missing", "lizard not found", toolFix("lizard", data)));
-    else items.push(item("code-health", "lizard", v === PINS.lizard ? "ok" : "warn", v === PINS.lizard ? `lizard ${v}` : `lizard ${v}; shark tested ${PINS.lizard}`));
-  }
-
   const needed = [...new Set(Object.keys(langs).map((l) => STARTER_RULES[l]).filter(Boolean))];
   for (const file of needed) {
-    const have = existsSync(join(root, ".shark/rules", file));
-    items.push(have
-      ? item("code-health", `rules: ${file}`, "ok", `.shark/rules/${file}`)
-      : item("code-health", `rules: ${file}`, "missing", `the starter rules for ${Object.keys(STARTER_RULES).filter((l) => STARTER_RULES[l] === file && langs[l]).join(" and ")} are not in .shark/rules/`, {
-        kind: "copy", command: `node "${join(PLUGIN_ROOT, "skills/code-health/scripts/health.mjs")}" rules add`, scope: "project",
-      }));
+    if (existsSync(join(root, ".shark/rules", file))) {
+      items.push(item("code-health", `rules: ${file}`, "ok", `.shark/rules/${file}`));
+      continue;
+    }
+    const names = Object.keys(STARTER_RULES).filter((l) => STARTER_RULES[l] === file && langs[l]).join(" and ");
+    items.push(item("code-health", `rules: ${file}`, "missing", `the starter rules for ${names} are not in .shark/rules/`, {
+      kind: "copy", command: `node "${HEALTH_SCRIPT}" rules add`, scope: "project",
+    }));
   }
   for (const lang of Object.keys(langs).filter((l) => !STARTER_RULES[l])) {
     items.push(item("code-health", `rules: ${lang}`, "warn", `no starter rules for ${lang}: Lizard still checks complexity; write security rules with references/rule-authoring.md`));
   }
-
-  if (!rows["analyze:file"]) {
-    items.push(item("code-health", "analyze:file row", "missing", `no analyze:file row in ${project.file ?? "AGENTS.md"} › Commands`, {
-      kind: "edit",
-      command: "| `analyze:file` | `opengrep scan --quiet --disable-version-check -f .shark/rules --sarif-output={out} {file}` and `lizard --csv {file}` | Under 2 s on one file. |",
-      scope: "project file",
-    }));
-  } else items.push(item("code-health", "analyze:file row", "ok", rows["analyze:file"].join(" and ")));
-  if (!rows["analyze:full"]) {
-    items.push(item("code-health", "analyze:full row", "missing", "no analyze:full row: `baseline record` and `sarif` need it", {
-      kind: "edit",
-      command: "| `analyze:full` | `opengrep scan --quiet --disable-version-check -f .shark/rules --sarif-output={out} .` and `lizard --csv .` | The whole repository. |",
-      scope: "project file",
-    }));
-  } else items.push(item("code-health", "analyze:full row", "ok", rows["analyze:full"].join(" and ")));
-
-  if (smoke && rows["analyze:file"]) {
-    for (const [lang, files] of Object.entries(langs)) {
-      const file = files.find((f) => !/(^|\/)(test|tests|__tests__)\//.test(f) && !/(^|\/)__init__\.py$|\.d\.ts$/.test(f)) ?? files[0];
-      const t0 = Date.now();
-      let r;
-      try {
-        r = cmdFile(project, file, { timeoutMs: 20000 });
-      } catch (e) {
-        r = { code: 4, notVerified: [String(e.message ?? e)] };
-      }
-      const ms = Date.now() - t0;
-      if (r.code === 0 || r.code === 1) {
-        const partial = r.notVerified?.filter((x) => x !== "base version not analyzed") ?? [];
-        items.push(item("code-health", `smoke: ${lang}`, partial.length ? "fail" : "ok", partial.length ? `${file}: not verified (${partial.join("; ")})` : `${file} analyzed in ${ms} ms`));
-      } else items.push(item("code-health", `smoke: ${lang}`, "fail", `${file}: ${r.notVerified?.join("; ") || `exit ${r.code}`}`));
-    }
-  }
-
-  const baseline = existsSync(join(root, ".shark/health-baseline.json"));
-  items.push(baseline
-    ? item("code-health", "baseline", "ok", ".shark/health-baseline.json")
-    : item("code-health", "baseline", "missing", "no committed baseline: each session then compares with its start commit", {
-      kind: "run", command: `node "${join(PLUGIN_ROOT, "skills/code-health/scripts/health.mjs")}" baseline record`, scope: "project (commit the file)",
-    }));
-  items.push(item("code-health", "hook.review", "ok", `${project.budgets["hook.review"]}${project.budgets["hook.review"] === "on" ? " (the default: a review when the agent ends its work)" : ""}`));
   return items;
+}
+
+/** The two analyze rows: the key, the "missing" detail, and the row that the fix proposes. */
+const ANALYZE_ROWS = [
+  {
+    key: "analyze:file",
+    missing: (project) => `no analyze:file row in ${project.file ?? "AGENTS.md"} › Commands`,
+    command: "| `analyze:file` | `opengrep scan --quiet --disable-version-check -f .shark/rules --sarif-output={out} {file}` and `lizard --csv {file}` | Under 2 s on one file. |",
+  },
+  {
+    key: "analyze:full",
+    missing: () => "no analyze:full row: `baseline record` and `sarif` need it",
+    command: "| `analyze:full` | `opengrep scan --quiet --disable-version-check -f .shark/rules --sarif-output={out} .` and `lizard --csv .` | The whole repository. |",
+  },
+];
+
+function checkAnalyzeRows(project) {
+  return ANALYZE_ROWS.map(({ key, missing, command }) => {
+    const row = project.commands[key];
+    if (row) return item("code-health", `${key} row`, "ok", row.join(" and "));
+    return item("code-health", `${key} row`, "missing", missing(project), { kind: "edit", command, scope: "project file" });
+  });
+}
+
+/** One source file of the language for the smoke test: not a test file, not an empty package marker or a type stub. */
+function smokeFile(files) {
+  return files.find((f) => !/(^|\/)(test|tests|__tests__)\//.test(f) && !/(^|\/)__init__\.py$|\.d\.ts$/.test(f)) ?? files[0];
+}
+
+function runSmoke(project, file) {
+  try {
+    return cmdFile(project, file, { timeoutMs: 20000 });
+  } catch (e) {
+    return { code: 4, notVerified: [String(e.message ?? e)] };
+  }
+}
+
+function smokeItem(project, lang, files) {
+  const name = `smoke: ${lang}`;
+  const file = smokeFile(files);
+  const t0 = Date.now();
+  const r = runSmoke(project, file);
+  const ms = Date.now() - t0;
+  if (r.code !== 0 && r.code !== 1) return item("code-health", name, "fail", `${file}: ${r.notVerified?.join("; ") || `exit ${r.code}`}`);
+  const partial = r.notVerified?.filter((x) => x !== "base version not analyzed") ?? [];
+  if (partial.length) return item("code-health", name, "fail", `${file}: not verified (${partial.join("; ")})`);
+  return item("code-health", name, "ok", `${file} analyzed in ${ms} ms`);
+}
+
+function checkBaseline(root) {
+  if (existsSync(join(root, ".shark/health-baseline.json"))) return item("code-health", "baseline", "ok", ".shark/health-baseline.json");
+  return item("code-health", "baseline", "missing", "no committed baseline: each session then compares with its start commit", {
+    kind: "run", command: `node "${HEALTH_SCRIPT}" baseline record`, scope: "project (commit the file)",
+  });
+}
+
+function hookReviewItem(project) {
+  const mode = project.budgets["hook.review"];
+  return item("code-health", "hook.review", "ok", `${mode}${mode === "on" ? " (the default: a review when the agent ends its work)" : ""}`);
+}
+
+export function checkCodeHealth(root, langs, { env = process.env, data = dataDir(env), smoke = true } = {}) {
+  const project = loadProject(root);
+  const smokeItems = smoke && project.commands["analyze:file"]
+    ? Object.entries(langs).map(([lang, files]) => smokeItem(project, lang, files))
+    : [];
+  return [
+    ...checkAnalyzers(root, project, { tenv: toolEnv(env, data), data }),
+    ...checkRules(root, langs),
+    ...checkAnalyzeRows(project),
+    ...smokeItems,
+    checkBaseline(root),
+    hookReviewItem(project),
+  ];
 }
 
 const ARCH_CONFIGS = [
@@ -299,43 +361,56 @@ export function checkOverdrive({ env = process.env, data = dataDir(env) } = {}) 
   return [item("overdrive", "typst", v === PINS.typst ? "ok" : "warn", v === PINS.typst ? `typst ${v}` : `typst ${v}; shark tested ${PINS.typst}`)];
 }
 
-export function checkGuards(root, files) {
-  const items = [];
-  const project = loadProject(root);
-  const text = project.text;
+function checkSecretsSection(text) {
+  const name = "deny-secrets lists";
   const secrets = section(text, "Secrets");
-  if (!secrets) items.push(item("guards", "deny-secrets lists", "missing", "no ## Secrets section: the deny-secrets hook has no list", { kind: "edit", command: "Add ## Secrets (init step 3)", scope: "project file" }));
-  else if (/<\.env, \.env\.\*/.test(secrets)) items.push(item("guards", "deny-secrets lists", "missing", "## Secrets still has the template placeholders", { kind: "edit", command: "Fill the two lists in ## Secrets", scope: "project file" }));
-  else items.push(item("guards", "deny-secrets lists", "ok", "## Secrets is filled"));
+  if (!secrets) return item("guards", name, "missing", "no ## Secrets section: the deny-secrets hook has no list", { kind: "edit", command: "Add ## Secrets (init step 3)", scope: "project file" });
+  if (/<\.env, \.env\.\*/.test(secrets)) return item("guards", name, "missing", "## Secrets still has the template placeholders", { kind: "edit", command: "Fill the two lists in ## Secrets", scope: "project file" });
+  return item("guards", name, "ok", "## Secrets is filled");
+}
 
+function checkInvariantsSection(text) {
   const inv = section(text, "Invariants");
   const real = inv?.split("\n").some((l) => /^\|\s*\d+\s*\|/.test(l) && !/`<rule>`/.test(l));
-  items.push(real ? item("guards", "invariants", "ok", "## Invariants has rules: shark:invariant-guard checks them")
-    : item("guards", "invariants", "warn", "## Invariants has no rule: shark:invariant-guard has nothing to check"));
+  return real
+    ? item("guards", "invariants", "ok", "## Invariants has rules: shark:invariant-guard checks them")
+    : item("guards", "invariants", "warn", "## Invariants has no rule: shark:invariant-guard has nothing to check");
+}
 
-  const rows = project.commands;
-  if (rows["arch:check"]) items.push(item("guards", "arch:check row", "ok", rows["arch:check"].join(" and ")));
-  else {
-    let found = null;
-    for (const [re, content, tool, cmd] of ARCH_CONFIGS) {
-      const f = files.find((x) => re.test(x));
-      if (!f) continue;
-      if (content) {
-        try {
-          if (!content.test(readFileSync(join(root, f), "utf8"))) continue;
-        } catch {
-          continue;
-        }
-      }
-      found = { f, tool, cmd };
-      break;
-    }
-    items.push(found
-      ? item("guards", "arch:check row", "missing", `${found.f} configures ${found.tool}, but there is no arch:check row`, { kind: "edit", command: `| \`arch:check\` | \`${found.cmd}\` | |`, scope: "project file" })
-      : item("guards", "arch:check row", "warn", "no architecture tool found: the layer rules are checked only by review"));
+/** True when the config file needs no content test, or its content passes it (a file that cannot be read fails). */
+function archConfigMatches(root, file, content) {
+  if (!content) return true;
+  try {
+    return content.test(readFileSync(join(root, file), "utf8"));
+  } catch {
+    return false;
   }
-  items.push(item("guards", "plugin hooks", "ok", "deny-secrets, wide-commits and health-review load with the plugin (see /hooks)"));
-  return items;
+}
+
+/** The first architecture tool whose config file is in the project. */
+function findArchConfig(root, files) {
+  for (const [re, content, tool, cmd] of ARCH_CONFIGS) {
+    const f = files.find((x) => re.test(x));
+    if (f && archConfigMatches(root, f, content)) return { f, tool, cmd };
+  }
+  return null;
+}
+
+function checkArchRow(root, files, rows) {
+  if (rows["arch:check"]) return item("guards", "arch:check row", "ok", rows["arch:check"].join(" and "));
+  const found = findArchConfig(root, files);
+  if (!found) return item("guards", "arch:check row", "warn", "no architecture tool found: the layer rules are checked only by review");
+  return item("guards", "arch:check row", "missing", `${found.f} configures ${found.tool}, but there is no arch:check row`, { kind: "edit", command: `| \`arch:check\` | \`${found.cmd}\` | |`, scope: "project file" });
+}
+
+export function checkGuards(root, files) {
+  const project = loadProject(root);
+  return [
+    checkSecretsSection(project.text),
+    checkInvariantsSection(project.text),
+    checkArchRow(root, files, project.commands),
+    item("guards", "plugin hooks", "ok", "deny-secrets, wide-commits and health-review load with the plugin (see /hooks)"),
+  ];
 }
 
 export function doctor(root, opts = {}) {

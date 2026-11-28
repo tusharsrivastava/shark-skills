@@ -397,40 +397,54 @@ export function delta(current, base, baseline, budgets, relPath) {
   const committed = baseline.files?.[relPath] ?? {};
   const oldFps = new Set([...base.findings.map((f) => f.fp), ...Object.keys(committed.findings ?? {})]);
   const out = current.findings.filter((f) => !oldFps.has(f.fp) && !allowed.has(f.fp));
-
-  const before = new Map(base.functions.map((f) => [f.key, f]));
-  for (const [k, v] of Object.entries(committed.functions ?? {})) if (!before.has(k)) before.set(k, v);
-  const warn = Number(budgets["ccn.warn"]);
-  const block = Number(budgets["ccn.block"]);
-  const noInc = Number(budgets["ccn.no_increase_over"]);
+  const before = functionsBefore(base, committed);
   for (const fn of current.functions) {
     const old = before.get(fn.key);
-    const checks = [
-      { rule: "cx-ccn", value: fn.ccn, prev: old?.ccn, over: fn.ccn > warn, worse: old && fn.ccn > old.ccn && fn.ccn > noInc, budget: warn },
-      { rule: "cx-nloc", value: fn.nloc, prev: old?.nloc, over: fn.nloc > Number(budgets["nloc.warn"]), worse: old && fn.nloc > old.nloc, budget: budgets["nloc.warn"] },
-      { rule: "cx-params", value: fn.params, prev: old?.params, over: fn.params > Number(budgets["params.warn"]), worse: old && fn.params > old.params, budget: budgets["params.warn"] },
-    ];
-    for (const c of checks) {
-      if (!c.over && !(c.rule === "cx-ccn" && c.worse)) continue;
-      if (old && !c.worse) continue;
+    for (const c of complexityChecks(fn, old, budgets).filter((x) => isReported(x, old))) {
       const fp = hash(`${c.rule}|${fn.key}|${c.value}`, 12);
-      if (allowed.has(fp)) continue;
-      const metric = c.rule.slice(3);
-      const change = old ? `${c.prev} -> ${c.value}` : `${c.value}`;
-      out.push({
-        tool: "lizard",
-        ruleId: c.rule,
-        level: c.rule === "cx-ccn" && fn.ccn > block ? "error" : "warning",
-        file: relPath,
-        line: fn.start,
-        message: `\`${fn.name}\` ${metric} ${change} (budget ${c.budget}).`,
-        help: "Fix: see complexity-playbook.md (guard clauses, extract function, table-driven rules).",
-        fp,
-        fn: fn.name,
-      });
+      if (!allowed.has(fp)) out.push(complexityFinding(fn, old, c, { fp, relPath, block: Number(budgets["ccn.block"]) }));
     }
   }
   return out;
+}
+
+/** The functions before the change: the base side, then the committed baseline for keys the base lacks. */
+function functionsBefore(base, committed) {
+  const before = new Map(base.functions.map((f) => [f.key, f]));
+  for (const [k, v] of Object.entries(committed.functions ?? {})) if (!before.has(k)) before.set(k, v);
+  return before;
+}
+
+/** One check for each complexity metric of a function: over its budget, and worse than before. */
+function complexityChecks(fn, old, budgets) {
+  const warn = Number(budgets["ccn.warn"]);
+  const noInc = Number(budgets["ccn.no_increase_over"]);
+  return [
+    { rule: "cx-ccn", value: fn.ccn, prev: old?.ccn, over: fn.ccn > warn, worse: old && fn.ccn > old.ccn && fn.ccn > noInc, budget: warn },
+    { rule: "cx-nloc", value: fn.nloc, prev: old?.nloc, over: fn.nloc > Number(budgets["nloc.warn"]), worse: old && fn.nloc > old.nloc, budget: budgets["nloc.warn"] },
+    { rule: "cx-params", value: fn.params, prev: old?.params, over: fn.params > Number(budgets["params.warn"]), worse: old && fn.params > old.params, budget: budgets["params.warn"] },
+  ];
+}
+
+/** A new function over budget, or an old one that got worse (complexity: worse above `ccn.no_increase_over`). */
+function isReported(c, old) {
+  if (!c.over && !(c.rule === "cx-ccn" && c.worse)) return false;
+  return !old || Boolean(c.worse);
+}
+
+function complexityFinding(fn, old, c, { fp, relPath, block }) {
+  const change = old ? `${c.prev} -> ${c.value}` : `${c.value}`;
+  return {
+    tool: "lizard",
+    ruleId: c.rule,
+    level: c.rule === "cx-ccn" && fn.ccn > block ? "error" : "warning",
+    file: relPath,
+    line: fn.start,
+    message: `\`${fn.name}\` ${c.rule.slice(3)} ${change} (budget ${c.budget}).`,
+    help: "Fix: see complexity-playbook.md (guard clauses, extract function, table-driven rules).",
+    fp,
+    fn: fn.name,
+  };
 }
 
 // ---------------------------------------------------------------- digest
@@ -799,6 +813,30 @@ const USAGE = `usage:
   health.mjs grade [--force] [--json]
   health.mjs rules add`;
 
+/** `file <path>`: the path made relative to the project root. */
+function fileCommand(project, cwd, path, opt) {
+  const abs = resolve(cwd, path);
+  const real = existsSync(abs) ? realpathSync(abs) : abs;
+  const rootReal = realpathSync(project.root);
+  const rel = real.startsWith(rootReal + "/") ? real.slice(rootReal.length + 1) : path;
+  const near = opt.near ? String(opt.near).split(",").map(Number).filter(Number.isFinite) : [];
+  return cmdFile(project, rel.split("\\").join("/"), { base: opt.base ?? "HEAD", near, timeoutMs: Number(opt["timeout-ms"] ?? 8000) });
+}
+
+// The other commands, by "command sub" or "command".
+const COMMANDS = {
+  diff: (p, opt) => cmdDiff(p, { base: opt.base ?? "HEAD" }),
+  arch: (p) => cmdArch(p),
+  "baseline record": (p) => cmdBaselineRecord(p),
+  "baseline compare": (p, opt) => cmdBaselineCompare(p, { base: opt.base ?? "HEAD" }),
+  "baseline allow": (p, opt, arg) => cmdBaselineAllow(p, arg, { reason: opt.reason, lane: opt.lane }),
+  "baseline fold": (p) => cmdBaselineFold(p),
+  "rules add": (p) => cmdRulesAdd(p),
+  sarif: (p, opt) => cmdSarif(p, { out: opt.out, only: opt.only }),
+  grade: (p, opt) => cmdGrade(p, { force: opt.force === true }),
+  hotspots: () => ({ code: EXIT.USAGE, text: "code-health: hotspots comes in a later release (milestone M4)." }),
+};
+
 export function main(argv, cwd = process.cwd()) {
   let args;
   try {
@@ -809,25 +847,10 @@ export function main(argv, cwd = process.cwd()) {
   const { pos, opt } = args;
   const project = loadProject(cwd);
   const [cmd, sub, arg] = pos;
-  if (cmd === "file" && sub) {
-    const abs = resolve(cwd, sub);
-    const real = existsSync(abs) ? realpathSync(abs) : abs;
-    const rootReal = realpathSync(project.root);
-    const rel = real.startsWith(rootReal + "/") ? real.slice(rootReal.length + 1) : sub;
-    const near = opt.near ? String(opt.near).split(",").map(Number).filter(Number.isFinite) : [];
-    return cmdFile(project, rel.split("\\").join("/"), { base: opt.base ?? "HEAD", near, timeoutMs: Number(opt["timeout-ms"] ?? 8000) });
-  }
-  if (cmd === "diff") return cmdDiff(project, { base: opt.base ?? "HEAD" });
-  if (cmd === "arch") return cmdArch(project);
-  if (cmd === "baseline" && sub === "record") return cmdBaselineRecord(project);
-  if (cmd === "baseline" && sub === "compare") return cmdBaselineCompare(project, { base: opt.base ?? "HEAD" });
-  if (cmd === "baseline" && sub === "allow") return cmdBaselineAllow(project, arg, { reason: opt.reason, lane: opt.lane });
-  if (cmd === "baseline" && sub === "fold") return cmdBaselineFold(project);
-  if (cmd === "rules" && sub === "add") return cmdRulesAdd(project);
-  if (cmd === "sarif") return cmdSarif(project, { out: opt.out, only: opt.only });
-  if (cmd === "grade") return cmdGrade(project, { force: opt.force === true });
-  if (cmd === "hotspots") return { code: EXIT.USAGE, text: "code-health: hotspots comes in a later release (milestone M4)." };
-  return { code: EXIT.USAGE, text: USAGE };
+  if (cmd === "file" && sub) return fileCommand(project, cwd, sub, opt);
+  const own = (key) => (Object.hasOwn(COMMANDS, key) ? COMMANDS[key] : null);
+  const run = (sub ? own(`${cmd} ${sub}`) : null) ?? own(String(cmd));
+  return run ? run(project, opt, arg) : { code: EXIT.USAGE, text: USAGE };
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {

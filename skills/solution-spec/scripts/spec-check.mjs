@@ -97,6 +97,92 @@ function column(header, pattern) {
   return header.findIndex((h) => pattern.test(h));
 }
 
+const REQUIRED_SECTIONS = [
+  ["guards on the path", "Guards on the path"],
+  ["behaviour table", "Behaviour table"],
+  ["decisions", "Decisions"],
+  ["adversarial check", "Adversarial check"],
+];
+const CHECKED_SECTION = /guards on the path|behaviour table|decisions|adversarial/;
+const NO_CHANGE_SENTENCE = /must not change|must stay|do not change/i;
+
+function testCell(row, test) {
+  return testNames(row[test >= 0 ? test : row.length - 1]);
+}
+
+function guardRowProblems(row, outcome, test, onlyRow) {
+  const id = row[0] || "a guard";
+  if (/\bnone\b/i.test(row.join(" ")) && onlyRow) return { problems: [], names: [] };
+  const problems = [];
+  if (outcome >= 0 && (row[outcome] ?? "").replace(/[`\s-]/g, "").length < 3) problems.push(`Guards on the path ${id}: no outcome for the new behaviour when the guard fires.`);
+  const names = testCell(row, test);
+  if (names.length === 0) problems.push(`Guards on the path ${id}: no test in backticks.`);
+  return { problems, names };
+}
+
+function checkGuards(body, out) {
+  const { header, rows } = table(body);
+  const outcome = column(header, /new behaviour|outcome/);
+  const test = column(header, /test/);
+  if (rows.length === 0) out.problems.push("Guards on the path: the table has no rows. Write the guards that you read, or one row that says the path has none and why.");
+  for (const row of rows) {
+    const found = guardRowProblems(row, outcome, test, rows.length === 1);
+    out.problems.push(...found.problems);
+    out.tests.push(...found.names);
+  }
+}
+
+function behaviourRowProblems(row, outcome, test) {
+  const id = row[0] || "a row";
+  const problems = [];
+  if (outcome >= 0 && (row[outcome] ?? "").length < 3) problems.push(`Behaviour table ${id}: no expected outcome.`);
+  const names = testCell(row, test);
+  if (names.length === 0) problems.push(`Behaviour table ${id}: no test in backticks.`);
+  if (WRITER_CHOICE.test(row.join(" "))) problems.push(`Behaviour table ${id}: the row leaves the behaviour to the writer.`);
+  return { problems, names };
+}
+
+function checkBehaviour(body, out) {
+  const { header, rows } = table(body);
+  const outcome = column(header, /outcome/);
+  const test = column(header, /test/);
+  if (rows.length === 0) out.problems.push("Behaviour table: the table has no rows.");
+  for (const row of rows) {
+    const found = behaviourRowProblems(row, outcome, test);
+    out.problems.push(...found.problems);
+    out.tests.push(...found.names);
+  }
+}
+
+function checkDecisions(body, out) {
+  const { header, rows } = table(body);
+  const decision = column(header, /decision/);
+  for (const row of rows) {
+    const id = row[0] || "a decision";
+    if (decision < 0 || OPEN_DECISION.test(row[decision] ?? "")) out.problems.push(`Decisions ${id}: no decision. Decide it, with your recommendation.`);
+    if (WRITER_CHOICE.test(row.join(" "))) out.problems.push(`Decisions ${id}: the decision is left to the writer.`);
+  }
+}
+
+function checkAdversarial(body, out) {
+  if (table(body).rows.length === 0 && body.trim().length < 40) {
+    out.problems.push("Adversarial check: write the simplest patch that passes the tests, and what it breaks.");
+  }
+}
+
+function checkLooseSentences(all, out) {
+  for (const [name, body] of all) {
+    if (CHECKED_SECTION.test(name)) continue;
+    for (const line of body.split("\n")) {
+      if (NO_CHANGE_SENTENCE.test(line) && testNames(line).length === 0 && !/\bB\d+\b/.test(line)) {
+        out.problems.push(`${name}: "${line.trim().slice(0, 100)}" has no test. Make it a behaviour row with a test.`);
+      }
+    }
+  }
+}
+
+const SECTION_CHECKS = [checkGuards, checkBehaviour, checkDecisions, checkAdversarial];
+
 /**
  * Checks that a spec is closed.
  *
@@ -105,71 +191,17 @@ function column(header, pattern) {
  */
 export function checkClosure(text) {
   const all = sections(text);
-  const problems = [];
-  const need = (start, title) => {
+  const out = { problems: [], tests: [] };
+  const bodies = REQUIRED_SECTIONS.map(([start, title]) => {
     const body = section(all, start);
-    if (body === undefined) problems.push(`The section "## ${title}" is missing (shark:solution-spec).`);
+    if (body === undefined) out.problems.push(`The section "## ${title}" is missing (shark:solution-spec).`);
     return body;
-  };
-  const guards = need("guards on the path", "Guards on the path");
-  const behaviour = need("behaviour table", "Behaviour table");
-  const decisions = need("decisions", "Decisions");
-  const adversarial = need("adversarial check", "Adversarial check");
-  const tests = [];
-
-  if (guards !== undefined) {
-    const { header, rows } = table(guards);
-    const outcome = column(header, /new behaviour|outcome/);
-    const test = column(header, /test/);
-    if (rows.length === 0) problems.push("Guards on the path: the table has no rows. Write the guards that you read, or one row that says the path has none and why.");
-    for (const row of rows) {
-      const id = row[0] || "a guard";
-      if (/\bnone\b/i.test(row.join(" ")) && rows.length === 1) continue;
-      if (outcome >= 0 && (row[outcome] ?? "").replace(/[`\s-]/g, "").length < 3) problems.push(`Guards on the path ${id}: no outcome for the new behaviour when the guard fires.`);
-      const names = testNames(row[test >= 0 ? test : row.length - 1]);
-      if (names.length === 0) problems.push(`Guards on the path ${id}: no test in backticks.`);
-      tests.push(...names);
-    }
-  }
-
-  if (behaviour !== undefined) {
-    const { header, rows } = table(behaviour);
-    const outcome = column(header, /outcome/);
-    const test = column(header, /test/);
-    if (rows.length === 0) problems.push("Behaviour table: the table has no rows.");
-    for (const row of rows) {
-      const id = row[0] || "a row";
-      if (outcome >= 0 && (row[outcome] ?? "").length < 3) problems.push(`Behaviour table ${id}: no expected outcome.`);
-      const names = testNames(row[test >= 0 ? test : row.length - 1]);
-      if (names.length === 0) problems.push(`Behaviour table ${id}: no test in backticks.`);
-      if (WRITER_CHOICE.test(row.join(" "))) problems.push(`Behaviour table ${id}: the row leaves the behaviour to the writer.`);
-      tests.push(...names);
-    }
-  }
-
-  if (decisions !== undefined) {
-    const { header, rows } = table(decisions);
-    const decision = column(header, /decision/);
-    for (const row of rows) {
-      const id = row[0] || "a decision";
-      if (decision < 0 || OPEN_DECISION.test(row[decision] ?? "")) problems.push(`Decisions ${id}: no decision. Decide it, with your recommendation.`);
-      if (WRITER_CHOICE.test(row.join(" "))) problems.push(`Decisions ${id}: the decision is left to the writer.`);
-    }
-  }
-
-  if (adversarial !== undefined && table(adversarial).rows.length === 0 && adversarial.trim().length < 40) {
-    problems.push("Adversarial check: write the simplest patch that passes the tests, and what it breaks.");
-  }
-
-  for (const [name, body] of all) {
-    if (/guards on the path|behaviour table|decisions|adversarial/.test(name)) continue;
-    for (const line of body.split("\n")) {
-      if (/must not change|must stay|do not change/i.test(line) && testNames(line).length === 0 && !/\bB\d+\b/.test(line)) {
-        problems.push(`${name}: "${line.trim().slice(0, 100)}" has no test. Make it a behaviour row with a test.`);
-      }
-    }
-  }
-  return { problems, tests };
+  });
+  bodies.forEach((body, i) => {
+    if (body !== undefined) SECTION_CHECKS[i](body, out);
+  });
+  checkLooseSentences(all, out);
+  return out;
 }
 
 function main(argv) {
