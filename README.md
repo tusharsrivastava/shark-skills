@@ -60,6 +60,9 @@ In Claude Code:
 
 You'll also need git, and Node.js with `npx`. The debugger MCP server runs through it.
 
+Optional, Claude Code only: `/plugin install shark-overdrive@shark-skills` adds a side panel (code-health grade, open
+questions, session), a Markdown reader and diagrams in replies. See [`mods/shark-overdrive`](mods/shark-overdrive/README.md).
+
 <details>
 <summary><strong>Try it without installing</strong></summary>
 
