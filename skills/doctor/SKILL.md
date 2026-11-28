@@ -21,6 +21,10 @@ which plugin updates keep. The analyzers run from it with no PATH setup, and the
 from it through `PYTHONPATH`. Nothing goes into the system Python or the project environment, so a Python that is
 "externally managed" (PEP 668) is not a problem. The only machine need is `python3` 3.9 or later with `venv`.
 
+Typst (`bin/typst`, a pinned release binary, SHA-256 checked) goes there too, but only for the optional
+shark-overdrive add-on (Claude Code), whose document reader typesets with it. The table shows a `typst` row only when
+that add-on is installed, and the row is at most `warn`: the reader then draws documents as text.
+
 ## Steps
 
 1. Run the script. Show its table, with one row for each item, also each `ok` item.

@@ -29,6 +29,7 @@ export const PINS = {
   lizard: "1.25.0",
   debugpy: "1.8.22",
   delve: "v1.27.2",
+  typst: "0.15.1", // shark-overdrive reader only; released 2026-07-17
 };
 
 const LANGS = {
@@ -283,6 +284,21 @@ const ARCH_CONFIGS = [
   [/^\.golangci\.ya?ml$/, /depguard/, "golangci-lint depguard", "golangci-lint run --enable-only depguard ./..."],
 ];
 
+/**
+ * Typst, for the typeset reader of the shark-overdrive add-on (Claude Code only). Checked only when the add-on is
+ * installed (a `shark-overdrive*` plugin data folder next to shark's), and only ever `warn`: the reader falls back
+ * to text without it, and the portable kit never needs it.
+ */
+export function checkOverdrive({ env = process.env, data = dataDir(env) } = {}) {
+  const parent = resolve(data, "..");
+  const hasOverdrive = existsSync(parent) && readdirSync(parent).some((n) => n.startsWith("shark-overdrive"));
+  if (!hasOverdrive) return [];
+  const r = run("typst", ["--version"], { env: toolEnv(env, data) });
+  const v = versionOf(r.out);
+  if (!r.ok || !v) return [item("overdrive", "typst", "warn", "typst not found: the shark-overdrive reader draws documents as text", toolFix("typst", data))];
+  return [item("overdrive", "typst", v === PINS.typst ? "ok" : "warn", v === PINS.typst ? `typst ${v}` : `typst ${v}; shark tested ${PINS.typst}`)];
+}
+
 export function checkGuards(root, files) {
   const items = [];
   const project = loadProject(root);
@@ -330,7 +346,7 @@ export function doctor(root, opts = {}) {
   const checks = [...checkDebugger(root, langs, o), ...checkCodeHealth(root, langs, o)];
   // install-tools.sh needs python3 with venv only for Lizard and debugpy.
   const needsVenv = checks.some((i) => i.fix?.command.includes("install-tools.sh") && / (lizard|debugpy)$/.test(i.fix.command));
-  const items = [...(needsVenv ? [checkPythonVenv(env)] : []), ...checks, ...checkGuards(root, files)];
+  const items = [...(needsVenv ? [checkPythonVenv(env)] : []), ...checks, ...checkOverdrive(o), ...checkGuards(root, files)];
   const count = (s) => items.filter((i) => i.status === s).length;
   return {
     root,

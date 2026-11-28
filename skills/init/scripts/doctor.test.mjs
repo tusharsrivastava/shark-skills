@@ -240,3 +240,21 @@ describe("install-tools.sh", () => {
     assert.match(readFileSync(new URL("./requirements/debugpy.txt", import.meta.url), "utf8"), new RegExp(`^debugpy==${PINS.debugpy.replace(/\./g, "\\.")} `, "m"));
   });
 });
+
+test("typst row: only with a shark-overdrive data folder, and never worse than warn", async () => {
+  const { mkdtempSync, mkdirSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const { checkOverdrive } = await import("./doctor.mjs");
+  const plugins = mkdtempSync(join(tmpdir(), "shark-data-"));
+  const data = join(plugins, "shark-shark-skills");
+  mkdirSync(data);
+  const env = { PATH: "/nonexistent" };
+  assert.deepEqual(checkOverdrive({ env, data }), []);
+  mkdirSync(join(plugins, "shark-overdrive-shark-skills"));
+  const rows = checkOverdrive({ env, data });
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].item, "typst");
+  assert.equal(rows[0].status, "warn");
+  assert.match(rows[0].fix.command, /install-tools\.sh.* typst$/);
+});
