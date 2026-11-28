@@ -17,7 +17,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, readdirSync, realpathSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { cmdFile, loadProject, projectOptedIn } from "../../code-health/scripts/health.mjs";
+import { LOCAL_FILES, cmdFile, loadProject, projectOptedIn } from "../../code-health/scripts/health.mjs";
 import { dataDir, debugpyEnv, PLUGIN_ROOT, toolEnv } from "../../code-health/scripts/toolenv.mjs";
 
 export { PLUGIN_ROOT };
@@ -165,6 +165,25 @@ function checkServerLogIgnored(root) {
   return ignored.ok
     ? item("debugger", "server log ignored", "ok", ".claude/mcp-debugger.log is in .gitignore")
     : item("debugger", "server log ignored", "missing", "git does not ignore .claude/mcp-debugger.log", { kind: "edit", command: "Add `.claude/mcp-debugger.log` to .gitignore", scope: "project" });
+}
+
+/**
+ * This machine's files (.shark/local/: the local rows and budgets) are never committed: git must ignore the folder.
+ * The rest of .shark/ (rules, baseline) is shared and committed. Only a real leak is "missing" (a file in
+ * .shark/local/ that git would commit), so an update never turns a working project's doctor run red; with no such
+ * folder yet, the missing line is a warn. Outside a git repository there is nothing to commit.
+ */
+export function checkLocalFiles(root) {
+  const name = "local files ignored";
+  const fix = { kind: "edit", command: "Add `.shark/local/` to .gitignore", scope: "project" };
+  if (!run("git", ["rev-parse", "--git-dir"], { cwd: root }).ok) return item("guards", name, "ok", "not a git repository: nothing to commit");
+  const ignored = run("git", ["check-ignore", "-q", ".shark/local/AGENTS.md"], { cwd: root }).ok;
+  if (!ignored && existsSync(join(root, ".shark", "local"))) return item("guards", name, "missing", "git would commit .shark/local/, the folder of this machine's rows", fix);
+  if (!ignored) return item("guards", name, "warn", "git does not ignore .shark/local/ yet (no local file there now)", fix);
+  const old = LOCAL_FILES.slice(1).find((f) => existsSync(join(root, f)));
+  return old
+    ? item("guards", name, "warn", `.shark/local/ is ignored; move ${old} to .shark/local/AGENTS.md (the older name still works)`)
+    : item("guards", name, "ok", ".shark/local/ is in .gitignore");
 }
 
 /** The project's interpreter, with the shark debugpy on PYTHONPATH (what the MCP server and debuggee.mjs give it). */
@@ -409,6 +428,7 @@ export function checkGuards(root, files) {
     checkSecretsSection(project.text),
     checkInvariantsSection(project.text),
     checkArchRow(root, files, project.commands),
+    checkLocalFiles(root),
     item("guards", "plugin hooks", "ok", "deny-secrets, wide-commits and health-review load with the plugin (see /hooks)"),
   ];
 }

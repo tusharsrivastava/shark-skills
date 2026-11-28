@@ -183,7 +183,7 @@ the same script at any time.
 | debugger | The `mcp-debugger` server in the npm cache; `.claude/mcp-debugger.log` in `.gitignore`; the debug adapter of each language (Python: `debugpy` from the shark tool folder or the project environment; JS/TS: Node 18 or later; Go: Delve) |
 | tools | `python3` 3.9 or later with `venv`, only when Lizard or debugpy must be installed |
 | code-health | Opengrep (the fixed version or later) and Lizard; the starter rules for each language in `.shark/rules/`; the `analyze:file` and `analyze:full` rows; the baseline |
-| guards | The `## Secrets` lists (`deny-secrets`), the `## Invariants` rules (`shark:invariant-guard`), the `arch:check` row |
+| guards | The `## Secrets` lists (`deny-secrets`), the `## Invariants` rules (`shark:invariant-guard`), the `arch:check` row, the `.gitignore` line for `.shark/local/` (this machine's rows) |
 
 Each row has a status (`ok`, `warn`, `missing`, `fail`) and, when it is not ok, the fix and its scope. Exit code `0`:
 nothing missing. Exit code `1`: one or more items are missing or failed. Put the fixes in the message of step 7, in
@@ -191,7 +191,8 @@ three groups:
 
 1. **Installs** (each with its scope: the shark tool folder, the npm cache, the machine). The report of the script
    names the tool folder.
-2. **Files** that init adds: the starter rules in `.shark/rules/`, the `.gitignore` line.
+2. **Files** that init adds: the starter rules in `.shark/rules/`, the `.gitignore` lines (`.claude/mcp-debugger.log`,
+   `.shark/local/`). Never ignore all of `.shark/`: the rules and the baseline in it are committed.
 3. **Rows** that init adds to `## Commands`.
 
 A `warn` is not a blocker. Name it in the report (for example "no starter rules for Go: Lizard checks complexity
@@ -240,8 +241,9 @@ The first Working rule says that the session harness runs first. The `## Session
    4. Change `.claude/settings.json` with the Edit tool (or the Write tool for a new file), not with a script, so
       that its other keys and its format stay the same.
    5. Add the starter rules with the command that step 6 named (`health.mjs rules add`: it copies the rules for the
-      languages of the project to `.shark/rules/` and keeps a rule file that exists). Add the `.gitignore` line
-      with the Edit tool (or the Write tool when there is no `.gitignore`).
+      languages of the project to `.shark/rules/` and keeps a rule file that exists). Add the `.gitignore` lines that
+      step 6 named (`.claude/mcp-debugger.log`, `.shark/local/`) with the Edit tool (or the Write tool when there is no
+      `.gitignore`).
    6. Run the install commands that the user approved, one at a time, exactly as `doctor.mjs` printed them.
 
    Run one action in each Bash command; do not chain writes with `&&`. When a write or a command fails or is

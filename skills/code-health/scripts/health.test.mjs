@@ -96,6 +96,14 @@ describe("local rows (AGENTS.local.md)", () => {
     assert.equal(p.budgets["ccn.warn"], 7);
     assert.equal(p.localFile, "CLAUDE.local.md");
   });
+  // Owner, 2026-11-29: the machine-only files live in .shark/local/ (shark:init ignores it); the old names still work.
+  test(".shark/local/AGENTS.md wins over the old names, which stay as fallbacks", () => {
+    const dir = repo({});
+    write(dir, { "AGENTS.local.md": LOCAL.replace("| 7 |", "| 8 |"), ".shark/local/AGENTS.md": LOCAL });
+    const p = loadProject(dir);
+    assert.equal(p.localFile, ".shark/local/AGENTS.md");
+    assert.equal(p.budgets["ccn.warn"], 7);
+  });
 });
 
 describe("file: only new findings", () => {

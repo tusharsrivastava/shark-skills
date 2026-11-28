@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { cmpVersion, detectLanguages, doctor, format, main, PINS, versionOf } from "./doctor.mjs";
+import { checkLocalFiles, cmpVersion, detectLanguages, doctor, format, main, PINS, versionOf } from "./doctor.mjs";
 import { dataDir, debugpyEnv, recordDataDir, toolEnv } from "../../code-health/scripts/toolenv.mjs";
 
 const TD = fileURLToPath(new URL("../../code-health/scripts/testdata/", import.meta.url));
@@ -104,7 +104,7 @@ describe("a project with no tools and no setup", () => {
 describe("a project that is set up", () => {
   const row = `| \`analyze:file\` | \`node ${TD}fake-sast.mjs {file}\` and \`node ${TD}fake-lizard.mjs {file}\` | |\n| \`analyze:full\` | \`node ${TD}fake-lizard.mjs .\` | |\n| \`arch:check\` | \`true\` | |`;
   const dir = repo({
-    "app.py": "def f(x):\n    return x\n", "AGENTS.md": AGENTS(row), ".gitignore": ".claude/mcp-debugger.log\n",
+    "app.py": "def f(x):\n    return x\n", "AGENTS.md": AGENTS(row), ".gitignore": ".claude/mcp-debugger.log\n.shark/local/\n",
     ".shark/rules/sec-python.yaml": "rules: []\n", ".shark/health-baseline.json": "{\"version\":1,\"files\":{}}\n",
   });
   const venv = join(dir, ".venv/bin");
@@ -270,4 +270,35 @@ test("typst row: only with a shark-overdrive data folder, and never worse than w
   assert.equal(rows[0].item, "typst");
   assert.equal(rows[0].status, "warn");
   assert.match(rows[0].fix.command, /install-tools\.sh.* typst$/);
+});
+
+describe("local files", () => {
+  // Owner, 2026-11-29: this machine's rows live in .shark/local/, which git must ignore; the rest of .shark/ (rules,
+  // baseline) is committed. Safe for every install: only a real leak is "missing" (doctor's exit code), so an update
+  // never turns a working project's doctor run red.
+  const local = (r) => byItem(r, "local files ignored");
+  const run = (files) => doctor(repo({ "a.py": "x = 1\n", ...files }), { env: bin({}), smoke: false });
+  test("no .shark/local/ yet and no ignore line: warn, with the line to add", () => {
+    const r = run({});
+    assert.equal(local(r).status, "warn");
+    assert.match(local(r).fix.command, /Add `\.shark\/local\/` to \.gitignore/);
+  });
+  test(".shark/local/ has a file that git would commit: missing", () => {
+    const r = run({ ".shark/local/AGENTS.md": "## Commands\n" });
+    assert.equal(local(r).status, "missing");
+  });
+  test("ignored, also by a line for all of .shark/: ok", () => {
+    assert.equal(local(run({ ".gitignore": ".shark/local/\n" })).status, "ok");
+    assert.equal(local(run({ ".gitignore": ".shark/\n", ".shark/local/AGENTS.md": "## Commands\n" })).status, "ok");
+  });
+  test("an old-name local file: warn that names the move; it still works", () => {
+    const r = run({ ".gitignore": ".shark/local/\nAGENTS.local.md\n", "AGENTS.local.md": "## Commands\n" });
+    assert.equal(local(r).status, "warn");
+    assert.match(local(r).detail, /move AGENTS\.local\.md to \.shark\/local\/AGENTS\.md/);
+  });
+  test("not a git repository: nothing to commit, ok", () => {
+    const dir = mkdtempSync(join(tmpdir(), "doctor-nogit-"));
+    assert.equal(checkLocalFiles(dir).status, "ok");
+    rmSync(dir, { recursive: true, force: true });
+  });
 });

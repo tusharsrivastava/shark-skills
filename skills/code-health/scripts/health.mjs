@@ -14,7 +14,7 @@
  *   health.mjs sarif --out <file> [--only sec,arch,cx]
  *   health.mjs grade [--force] [--json]
  *
- * Commands come from the `## Commands` table of AGENTS.md (or CLAUDE.md; AGENTS.local.md rows win): `analyze:file`, `analyze:diff`,
+ * Commands come from the `## Commands` table of AGENTS.md (or CLAUDE.md; the rows of .shark/local/AGENTS.md win): `analyze:file`, `analyze:diff`,
  * `arch:check`, `analyze:full`. A cell can hold several commands (several code spans, or `&&`). Each command writes
  * SARIF or Lizard output to stdout, or to `{out}`. Placeholders: `{file}`, `{base}`, `{out}`.
  *
@@ -53,7 +53,8 @@ export const SOURCE_EXT =
 const PROJECT_FILES = ["CLAUDE.md", "AGENTS.md", ".claude/CLAUDE.md"];
 // A file of this machine, not committed: its `## Commands` rows and `## Quality budgets` win, key by key, over the
 // project file's. For a repository whose project file is shared text (a template), or a person who tries rows first.
-const LOCAL_FILES = ["AGENTS.local.md", "CLAUDE.local.md"];
+// This machine's rows and budgets: .shark/local/ (shark:init adds it to .gitignore), then the older names.
+export const LOCAL_FILES = [".shark/local/AGENTS.md", "AGENTS.local.md", "CLAUDE.local.md"];
 const DIGEST_CHARS = 1500;
 const MESSAGE_CHARS = 120;
 
