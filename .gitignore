@@ -218,7 +218,7 @@ pyrightconfig.json
 # Rows and budgets of this machine (shark:code-health reads them over AGENTS.md)
 AGENTS.local.md
 CLAUDE.local.md
-# The code-health baseline of this machine (accepted findings), like the local rows
-.shark/
+# This machine's code-health rows (shark:code-health). The rest of .shark/ (rules, baseline) is committed.
+.shark/local/
 *.log
 evals/results/
