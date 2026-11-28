@@ -271,4 +271,33 @@ describe("command line", () => {
     writeFileSync(join(dir, "good.md"), GOOD);
     assert.equal(spawnSync(process.execPath, [SCRIPT, "run", "good.md", "--cmd", "pytest {files}"], { cwd: dir }).status, 2);
   });
+
+  test("a usage error, a missing file and a bad phase give exit 2 with their message", () => {
+    const dir = repo();
+    writeFileSync(join(dir, "good.md"), GOOD);
+    const run = (...args) => spawnSync(process.execPath, [SCRIPT, ...args], { cwd: dir, encoding: "utf8" });
+    const usage = run("check");
+    assert.equal(usage.status, 2);
+    assert.match(usage.stderr, /^usage: rca-gate\.mjs check/);
+    const missing = run("check", "none.md");
+    assert.equal(missing.status, 2);
+    assert.equal(missing.stderr, "rca-gate: none.md does not exist.\n");
+    const phase = run("run", "good.md", "--cmd", "x {files} {junit}", "--phase", "during");
+    assert.equal(phase.status, 2);
+    assert.equal(phase.stderr, "rca-gate: --phase is before or after.\n");
+  });
+
+  test("a command that writes no report gives exit 2, and the after phase says the fix is not complete", () => {
+    const dir = repo();
+    writeFileSync(join(dir, "good.md"), GOOD);
+    const run = (...args) => spawnSync(process.execPath, [SCRIPT, "run", "good.md", ...args], { cwd: dir, encoding: "utf8" });
+    const none = run("--cmd", "true # {files} {junit}");
+    assert.equal(none.status, 2);
+    assert.match(none.stderr, /^rca-gate: The command wrote no JUnit report \(exit 0\)\./);
+    const xml = '<testsuite><testcase name="test_bulk_total_rounds_half_up"/></testsuite>';
+    writeFileSync(join(dir, "r.xml"), xml);
+    const after = run("--phase", "after", "--cmd", "cp r.xml {junit} # {files}");
+    assert.equal(after.status, 1);
+    assert.match(after.stdout, /The fix is not complete\./);
+  });
 });

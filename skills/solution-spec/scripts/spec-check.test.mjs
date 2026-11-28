@@ -79,6 +79,48 @@ describe("checkClosure", () => {
     const r = checkClosure(CLOSED.replace(/## Adversarial check[\s\S]*?## Fix spec/, "## Fix spec"));
     assert.ok(r.problems.some((p) => p.includes('"## Adversarial check" is missing')), r.problems.join("\n"));
   });
+
+  test("a guard table with no rows is open", () => {
+    const r = checkClosure(CLOSED.replace(/\| G1 \|.*\n/, ""));
+    assert.ok(r.problems.some((p) => p.startsWith("Guards on the path: the table has no rows")), r.problems.join("\n"));
+  });
+
+  test("a single guard row that says none needs no outcome or test", () => {
+    const r = checkClosure(CLOSED.replace(/\| G1 \|.*\n/, "| G1 | none | - | - | - | - |\n"));
+    assert.deepEqual(r.problems, []);
+  });
+
+  test("a guard with no test is open", () => {
+    const r = checkClosure(CLOSED.replace("| `should keep every status when field access denies the status` |", "| see code |"));
+    assert.ok(r.problems.some((p) => p === "Guards on the path G1: no test in backticks."), r.problems.join("\n"));
+  });
+
+  test("a behaviour table with no rows is open", () => {
+    const r = checkClosure(CLOSED.replace(/\| B\d \|.*\n/g, ""));
+    assert.ok(r.problems.includes("Behaviour table: the table has no rows."), r.problems.join("\n"));
+  });
+
+  test("a behaviour row with no outcome or left to the writer is open", () => {
+    const r = checkClosure(CLOSED.replace("| every locale is draft |", "| the writer decides |").replace("| only that locale is draft |", "| x |"));
+    assert.ok(r.problems.includes("Behaviour table B1: the row leaves the behaviour to the writer."), r.problems.join("\n"));
+    assert.ok(r.problems.includes("Behaviour table B2: no expected outcome."), r.problems.join("\n"));
+  });
+
+  test("an empty adversarial check is open", () => {
+    const r = checkClosure(CLOSED.replace(/\| Simplest patch[\s\S]*?\| B2 \| B2 \|\n/, "short\n"));
+    assert.ok(r.problems.some((p) => p.startsWith("Adversarial check: write the simplest patch")), r.problems.join("\n"));
+  });
+
+  test("the problems keep the order of the sections", () => {
+    const r = checkClosure("## Fix spec\n\n- Must not change: the branch.\n");
+    assert.deepEqual(r.problems.map((p) => p.slice(0, 29)), [
+      'The section "## Guards on the',
+      'The section "## Behaviour tab',
+      'The section "## Decisions" is',
+      'The section "## Adversarial c',
+      'fix spec: "- Must not change:',
+    ]);
+  });
 });
 
 describe("command line", () => {

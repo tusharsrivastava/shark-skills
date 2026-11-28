@@ -86,6 +86,44 @@ describe("debuggee", () => {
     assert.equal(r.status, 0);
   });
 
+  test("an unknown mode prints the usage and exits 2", () => {
+    const r = run("frobnicate");
+    assert.equal(r.status, 2);
+    assert.match(r.stderr, /usage: debuggee\.mjs start/);
+  });
+
+  test("stop with no id prints the usage and exits 2", () => {
+    const r = run("stop");
+    assert.equal(r.status, 2);
+    assert.match(r.stdout, /usage: debuggee\.mjs start/);
+  });
+
+  test("status of an unknown id is a usage error", () => {
+    assert.equal(run("status", "dbg-0-none").status, 2);
+  });
+
+  test("stop --all says there is nothing to stop", () => {
+    assert.match(run("stop", "--all").stdout, /nothing to stop/);
+  });
+
+  test("status of a running program shows its state, then stop of the id reports it", () => {
+    const started = run("start", "--cmd", `${node} --inspect=127.0.0.1:{port} -e "setInterval(() => {}, 1000)"`);
+    const id = field(started.stdout, "id");
+    const status = run("status", id);
+    assert.equal(status.status, 0);
+    assert.match(status.stdout, /running: true\nport open: true/);
+    assert.match(run("stop", id).stdout, new RegExp(`stopped ${id}`));
+    assert.match(run("stop", id).stdout, new RegExp(`not found ${id}`));
+  });
+
+  test("log with --tail reads the last lines", () => {
+    const started = run("start", "--cmd", `${node} --inspect=127.0.0.1:{port} -e "setInterval(() => {}, 1000)"`);
+    const id = field(started.stdout, "id");
+    const r = run("log", id, "--tail", "1");
+    assert.equal(r.status, 0);
+    run("stop", id);
+  });
+
   test("the log file is deleted on stop", () => {
     const started = run("start", "--cmd", `${node} --inspect=127.0.0.1:{port} -e "setInterval(() => {}, 1000)"`);
     const logPath = field(started.stdout, "log");

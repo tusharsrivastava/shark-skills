@@ -318,3 +318,10 @@ describe("rules add", () => {
     assert.equal(existsSync(join(dir, ".shark/rules")), false);
   });
 });
+
+describe("command dispatch", () => {
+  test("a name the object inherits is a usage error, not a command", () => {
+    const dir = repo({});
+    for (const argv of [["constructor"], ["toString"], ["baseline"], ["baseline", "nope"], ["file"]]) assert.equal(main(argv, dir).code, 2, argv.join(" "));
+  });
+});
