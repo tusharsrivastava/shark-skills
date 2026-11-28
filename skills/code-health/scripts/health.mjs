@@ -31,6 +31,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { depcruiseToSarif, isDepcruise } from "./depcruise2sarif.mjs";
 import { importLinterToSarif, isImportLinter } from "./importlinter2sarif.mjs";
+import { securityGaps } from "./languages.mjs";
 import { isLizard, lizardToSarif, parseLizard } from "./lizard2sarif.mjs";
 import { category, displayRule, fingerprint, flatten, functionsOf, hash, LEVELS, parseSarif, toSarif } from "./sarif.mjs";
 import { toolEnv } from "./toolenv.mjs";
@@ -844,6 +845,8 @@ function gradeInputs(project, notVerified) {
     else inputs.archBreaks = flatten(run.log, { root: project.root }).length;
   }
   if (existsSync(baselinePath(project.root))) inputs.accepted = loadBaseline(project.root).allow?.length ?? 0;
+  inputs.securityGaps = securityGaps(trackedSources(project), project.commands["analyze:full"] ?? project.commands["analyze:file"] ?? [], project.root);
+  if (inputs.securityGaps.length) notVerified.push(`security not checked for ${inputs.securityGaps.join(", ")}`);
   return inputs;
 }
 

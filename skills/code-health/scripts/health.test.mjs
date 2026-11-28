@@ -449,3 +449,28 @@ describe("the analyzer cache", () => {
     assert.equal(counted(() => main(["diff"], dir)).length, 2, "both sides of the file: the working copy and the base");
   });
 });
+
+describe("security grade: languages no analyzer covers", () => {
+  // Seen 2026-11-29: a Go project whose rows ran only Lizard (or opengrep with Python and JS rules) graded security A+.
+  const shim = () => {
+    const bin = mkdtempSync(join(tmpdir(), "liz-bin-"));
+    dirs.push(bin);
+    writeFileSync(join(bin, "lizard"), `#!/bin/sh\nexec node ${LIZ} "$@"\n`, { mode: 0o755 });
+    return bin;
+  };
+  const go = { "go.mod": "module x\n", "a/a.go": "package a\n", "a/b.go": "package a\n", "a/c.go": "package a\n" };
+  test("a Lizard-only full row on a Go project: security is not checked, and says which language", () => {
+    const dir = repo(go);
+    write(dir, { ".shark/local/AGENTS.md": "## Commands\n\n| Key | Command | Limit or note |\n| --- | --- | --- |\n| `analyze:full` | `lizard --csv .` | |\n" });
+    const path = process.env.PATH;
+    process.env.PATH = `${shim()}:${path}`;
+    try {
+      const g = main(["grade", "--force"], dir).grade;
+      const sec = g.dimensions.find((d) => d.name === "security");
+      assert.equal(sec.score, null);
+      assert.match(sec.reason, /not checked for go/);
+    } finally {
+      process.env.PATH = path;
+    }
+  });
+});

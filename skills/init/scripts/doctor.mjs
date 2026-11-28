@@ -18,6 +18,7 @@ import { existsSync, readFileSync, readdirSync, realpathSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { LOCAL_FILES, cmdFile, loadProject, projectOptedIn } from "../../code-health/scripts/health.mjs";
+import { coveredLanguages, LANGS, mainLanguages, SECURITY_TOOLS } from "../../code-health/scripts/languages.mjs";
 import { dataDir, debugpyEnv, PLUGIN_ROOT, toolEnv } from "../../code-health/scripts/toolenv.mjs";
 
 export { PLUGIN_ROOT };
@@ -32,17 +33,6 @@ export const PINS = {
   typst: "0.15.1", // shark-overdrive reader only; released 2026-07-17
 };
 
-const LANGS = {
-  python: /\.(py|pyi)$/i,
-  javascript: /\.(js|mjs|cjs|jsx)$/i,
-  typescript: /\.(ts|tsx|mts|cts)$/i,
-  go: /\.go$/i,
-  rust: /\.rs$/i,
-  java: /\.(java|kt|kts)$/i,
-  ruby: /\.rb$/i,
-  csharp: /\.cs$/i,
-  c: /\.(c|h|cc|cpp|cxx|hpp)$/i,
-};
 /** The starter rule file of each language that has one. */
 export const STARTER_RULES = { python: "sec-python.yaml", javascript: "sec-javascript.yaml", typescript: "sec-javascript.yaml" };
 const IGNORE_DIRS = new Set([".git", "node_modules", ".venv", "venv", "vendor", "dist", "build", "target", "__pycache__", ".shark", "testdata", "fixtures", "_fixtures"]);
@@ -279,7 +269,7 @@ function checkRules(root, langs) {
       kind: "copy", command: `node "${HEALTH_SCRIPT}" rules add`, scope: "project",
     }));
   }
-  for (const lang of Object.keys(langs).filter((l) => !STARTER_RULES[l])) {
+  for (const lang of Object.keys(langs).filter((l) => !STARTER_RULES[l] && !SECURITY_TOOLS[l])) {
     items.push(item("code-health", `rules: ${lang}`, "warn", `no starter rules for ${lang}: Lizard still checks complexity; write security rules with references/rule-authoring.md`));
   }
   return items;
@@ -344,7 +334,36 @@ function hookReviewItem(project) {
   return item("code-health", "hook.review", "ok", `${mode}${mode === "on" ? " (the default: a review when the agent ends its work)" : ""}`);
 }
 
-export function checkCodeHealth(root, langs, { env = process.env, data = dataDir(env), smoke = true } = {}) {
+// The install of each tested security analyzer (languages.mjs › SECURITY_TOOLS), pinned.
+const SECURITY_INSTALL = {
+  go: `go install github.com/securego/gosec/v2/cmd/gosec@v${SECURITY_TOOLS.go.version}`,
+  python: (data) => `"${join(data, "venv", "bin", "pip")}" install 'bandit[sarif]==${SECURITY_TOOLS.python.version}'`,
+};
+
+/**
+ * The security check of each main language (languages.mjs): ok when a tool in the analyze:full row covers it; else a
+ * warn with the tested analyzer to add, or with "not checked" when shark has tested none. Never missing: an update
+ * never turns a working project's doctor run red. JS/TS rows come from the starter rules (checkRules).
+ */
+function checkSecurityTools(root, files, project, data) {
+  const cmds = project.commands["analyze:full"] ?? project.commands["analyze:file"] ?? [];
+  const covered = coveredLanguages(cmds, root);
+  return mainLanguages(files).filter((l) => l !== "javascript" || !STARTER_RULES.javascript).map((lang) => {
+    const name = `security: ${lang}`;
+    if (covered.has("*") || covered.has(lang)) return item("code-health", name, "ok", `analyze:full covers ${lang}`);
+    const tool = SECURITY_TOOLS[lang];
+    if (!tool) {
+      return item("code-health", name, "warn", `security not checked for ${lang}: shark has tested no analyzer for it (Lizard still checks complexity). Write opengrep rules with references/rule-authoring.md, or add a tool that writes SARIF to analyze:full`);
+    }
+    const install = typeof SECURITY_INSTALL[lang] === "function" ? SECURITY_INSTALL[lang](data) : SECURITY_INSTALL[lang];
+    const rows = [`| \`analyze:full\` | \`${tool.full}\` |`, tool.file ? `| \`analyze:file\` | \`${tool.file}\` |` : null].filter(Boolean).join(" and ");
+    return item("code-health", name, "warn", `security not checked for ${lang}: add ${tool.tool} (${tool.licence})${tool.file ? "" : "; it checks whole packages only, so the stop review does not cover " + lang}`, {
+      kind: "edit", command: `Install: ${install}; then add the command to the rows: ${rows}`, scope: "project",
+    });
+  });
+}
+
+export function checkCodeHealth(root, langs, { env = process.env, data = dataDir(env), smoke = true, files = [] } = {}) {
   const project = loadProject(root);
   const smokeItems = smoke && project.commands["analyze:file"]
     ? Object.entries(langs).map(([lang, files]) => smokeItem(project, lang, files))
@@ -353,6 +372,7 @@ export function checkCodeHealth(root, langs, { env = process.env, data = dataDir
     ...checkAnalyzers(root, project, { tenv: toolEnv(env, data), data }),
     ...checkRules(root, langs),
     ...checkAnalyzeRows(project),
+    ...checkSecurityTools(root, files, project, data),
     ...smokeItems,
     checkBaseline(root),
     hookReviewItem(project),
@@ -438,7 +458,7 @@ export function doctor(root, opts = {}) {
   const o = { ...opts, env, data: opts.data ?? dataDir(env) };
   const files = listFiles(root);
   const langs = detectLanguages(files);
-  const checks = [...checkDebugger(root, langs, o), ...checkCodeHealth(root, langs, o)];
+  const checks = [...checkDebugger(root, langs, o), ...checkCodeHealth(root, langs, { ...o, files })];
   // install-tools.sh needs python3 with venv only for Lizard and debugpy.
   const needsVenv = checks.some((i) => i.fix?.command.includes("install-tools.sh") && / (lizard|debugpy)$/.test(i.fix.command));
   const items = [...(needsVenv ? [checkPythonVenv(env)] : []), ...checks, ...checkOverdrive(o), ...checkGuards(root, files)];

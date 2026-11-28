@@ -90,7 +90,9 @@ describe("a project with no tools and no setup", () => {
     assert.equal(byItem(r, "rules: sec-python.yaml").status, "missing");
     assert.match(byItem(r, "rules: sec-python.yaml").fix.command, /health\.mjs" rules add$/);
     assert.equal(byItem(r, "rules: sec-javascript.yaml").status, "missing");
-    assert.equal(byItem(r, "rules: go").status, "warn");
+    // Go has a tested analyzer (security: go); one Go file is not a main language (languages.mjs), so no item.
+    assert.equal(byItem(r, "rules: go"), undefined);
+    assert.equal(byItem(r, "security: go"), undefined);
     assert.equal(byItem(r, "baseline").status, "missing");
     assert.equal(byItem(r, "deny-secrets lists").status, "missing");
     assert.ok(!r.items.some((i) => i.item.startsWith("smoke:")), "no smoke check without an analyze:file row");
@@ -300,5 +302,30 @@ describe("local files", () => {
     const dir = mkdtempSync(join(tmpdir(), "doctor-nogit-"));
     assert.equal(checkLocalFiles(dir).status, "ok");
     rmSync(dir, { recursive: true, force: true });
+  });
+});
+
+describe("security analyzer for each main language", () => {
+  // Seen 2026-11-29: Go, Java or Rust code got no security check, and the grade said A+. doctor names the tested
+  // analyzer of each main language, or says that none is tested. Always a warn, never missing: an update never turns
+  // a working project's doctor run red.
+  const sec = (r, lang) => byItem(r, `security: ${lang}`);
+  const goFiles = { "go.mod": "module x\n", "a.go": "package a\n", "b.go": "package a\n", "c.go": "package a\n" };
+  test("Go with no covering row: warn, with the pinned gosec install and the analyze:full row", () => {
+    const r = doctor(repo(goFiles), { env: bin({}), smoke: false });
+    assert.equal(sec(r, "go").status, "warn");
+    assert.match(sec(r, "go").fix.command, /go install github\.com\/securego\/gosec\/v2\/cmd\/gosec@v2\.30\.0/);
+    assert.match(sec(r, "go").fix.command, /gosec -fmt sarif -no-fail \.\/\.\.\./);
+  });
+  test("Go with gosec in analyze:full: ok", () => {
+    const row = "| `analyze:full` | `gosec -fmt sarif -no-fail ./...` and `lizard --csv .` | |";
+    const r = doctor(repo({ ...goFiles, "AGENTS.md": AGENTS(row) }), { env: bin({}), smoke: false });
+    assert.equal(sec(r, "go").status, "ok");
+  });
+  test("a language with no tested analyzer: warn that security is not checked, and how to add rules", () => {
+    const r = doctor(repo({ "a.rs": "fn a() {}\n", "b.rs": "fn b() {}\n", "c.rs": "fn c() {}\n" }), { env: bin({}), smoke: false });
+    assert.equal(sec(r, "rust").status, "warn");
+    assert.match(sec(r, "rust").detail, /not checked/);
+    assert.match(sec(r, "rust").detail, /rule-authoring\.md/);
   });
 });

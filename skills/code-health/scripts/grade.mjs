@@ -111,13 +111,16 @@ export function scoreOverall(dimensions) {
 
 /**
  * All grades from gathered inputs. A dimension without data has score null and names what adds it.
- * inputs: { functions?, securityFindings?, archBreaks?, queued?, accepted? }; a missing input is undefined or null.
+ * inputs: { functions?, securityFindings?, securityGaps?, archBreaks?, queued?, accepted? }; a missing input is undefined or null.
  */
+/** Why security has no score: the languages that no analyzer covers (languages.mjs), or no analyze:full row. */
+const securityMissing = (gaps) => (gaps?.length ? `not checked for ${gaps.join(", ")}: no security analyzer in analyze:full covers it` : "add the analyze:full row");
+
 export function grade(inputs, budgets = {}) {
   const dims = [
     ["quality", scoreQuality(inputs.functions ?? [], budgets), "add the analyze:full row"],
     ["architecture", scoreArchitecture(inputs.archBreaks, budgets), "add the arch:check row"],
-    ["security", scoreSecurity(inputs.securityFindings, budgets), "add the analyze:full row"],
+    ["security", inputs.securityGaps?.length ? null : scoreSecurity(inputs.securityFindings, budgets), securityMissing(inputs.securityGaps)],
     ["known issues", scoreKnownIssues(inputs.queued ?? null, inputs.accepted ?? null, budgets), "add a handoff file"],
   ].map(([name, r, missing]) => (r ? { name, ...r } : { name, score: null, grade: null, reason: missing, missing: true }));
   // Quality and security carry the overall grade: without either, it would claim more than was measured.
