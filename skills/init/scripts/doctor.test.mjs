@@ -144,6 +144,11 @@ describe("unsafe or broken tools", () => {
     const r = doctor(dir, { env: bin({}), smoke: false });
     assert.match(byItem(r, "arch:check row").fix.command, /lint-imports/);
   });
+  test("a dependency-cruiser config gets a row that prints JSON, the output health.mjs reads", () => {
+    const dir = repo({ "a.mjs": "export const a = 1\n", ".dependency-cruiser.cjs": "module.exports = { forbidden: [] }\n" });
+    const r = doctor(dir, { env: bin({}), smoke: false });
+    assert.match(byItem(r, "arch:check row").fix.command, /depcruise --output-type json \./);
+  });
 });
 
 describe("command line", () => {
