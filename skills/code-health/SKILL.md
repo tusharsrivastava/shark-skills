@@ -94,6 +94,7 @@ on one machine only, put the same `## Commands` and `## Quality budgets` tables 
 | `analyze:file` | `opengrep scan --quiet --disable-version-check -f .shark/rules --sarif-output={out} {file}` and `lizard --csv {file}` |
 | `analyze:diff` | none (shark runs `analyze:file` on each changed file) |
 | `analyze:full` | `opengrep scan --quiet --disable-version-check -f .shark/rules --sarif-output={out} .` and `lizard --csv .` |
+| `arch:check` | `npx depcruise --output-type json .` (dependency-cruiser; `health.mjs` converts its JSON to SARIF), or any tool that writes SARIF |
 
 - `/shark:doctor` installs Opengrep (the release binary, with its SHA-256 checked) and Lizard (hash checked) into the
   shark tool folder, and shark runs them from there with no PATH setup. Never install Opengrep from PyPI (a

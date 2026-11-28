@@ -10,6 +10,7 @@ import { DEFAULT_BUDGETS, delta, digest, functionKeys, loadProject, main, projec
 const SCRIPT = fileURLToPath(new URL("./health.mjs", import.meta.url));
 const SAST = fileURLToPath(new URL("./testdata/fake-sast.mjs", import.meta.url));
 const LIZ = fileURLToPath(new URL("./testdata/fake-lizard.mjs", import.meta.url));
+const DEPCRUISE = fileURLToPath(new URL("./testdata/fake-depcruise.mjs", import.meta.url));
 const dirs = [];
 after(() => dirs.forEach((d) => rmSync(d, { recursive: true, force: true })));
 
@@ -323,5 +324,33 @@ describe("command dispatch", () => {
   test("a name the object inherits is a usage error, not a command", () => {
     const dir = repo({});
     for (const argv of [["constructor"], ["toString"], ["baseline"], ["baseline", "nope"], ["file"]]) assert.equal(main(argv, dir).code, 2, argv.join(" "));
+  });
+});
+
+describe("arch:check with dependency-cruiser", () => {
+  const archRow = (extra = "") => ({ "AGENTS.local.md": `## Commands\n\n| Key | Command | Limit or note |\n| --- | --- | --- |\n| \`arch:check\` | \`${extra}node ${DEPCRUISE}\` | |\n` });
+  const DOCTOR = 'import { s } from "../../code-health/scripts/sarif.mjs";\nimport { h } from "../../../hooks/h.mjs";\nimport { y } from "./b.mjs";\nimport { t } from "../../code-health/scripts/sarif.test.mjs";\n';
+  test("its JSON output is read as architecture findings at the import lines", () => {
+    const dir = repo({ "skills/init/scripts/doctor.mjs": DOCTOR });
+    write(dir, archRow());
+    const r = main(["arch"], dir);
+    assert.equal(r.code, 1, r.text);
+    assert.equal(r.findings.length, 8);
+    assert.ok(r.findings.every((f) => f.ruleId.startsWith("arch-")));
+    assert.equal(r.findings.find((f) => f.ruleId === "arch-hooks-are-outer").line, 2);
+    assert.match(r.text, /ERROR arch\/[a-z-]+  L\d/);
+  });
+  test("the grade counts each violation as an architecture break", () => {
+    const dir = repo({ "skills/init/scripts/doctor.mjs": DOCTOR });
+    write(dir, archRow());
+    const arch = main(["grade", "--force"], dir).grade.dimensions.find((d) => d.name === "architecture");
+    assert.equal(arch.score, 20, "8 breaks at 10 points each");
+  });
+  test("a Node version that dependency-cruiser refuses is named, not reported as missing SARIF", () => {
+    const dir = repo({});
+    write(dir, archRow("FAKE_DEPCRUISE_OLD_NODE=1 "));
+    const r = main(["arch"], dir);
+    assert.equal(r.code, 4);
+    assert.match(r.text, /does not run on this Node version \(25\.8\.1\); it needs \^22\|\|\^24\|\|>=26/);
   });
 });

@@ -29,6 +29,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpath
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { depcruiseToSarif, isDepcruise } from "./depcruise2sarif.mjs";
 import { isLizard, lizardToSarif, parseLizard } from "./lizard2sarif.mjs";
 import { category, displayRule, fingerprint, flatten, functionsOf, hash, LEVELS, parseSarif, toSarif } from "./sarif.mjs";
 import { toolEnv } from "./toolenv.mjs";
@@ -172,7 +173,8 @@ export function loadProject(cwd) {
 
 const shq = (s) => `'${String(s).replace(/'/g, `'\\''`)}'`;
 
-function parseOutput(text, cmd, status, stderr, budgets) {
+/** The SARIF log of one command's output (SARIF, Lizard or dependency-cruiser JSON), or the reason there is none. */
+function parseOutput({ text, cmd, status, stderr, budgets, cwd }) {
   const sarif = parseSarif(text);
   if (sarif) return { log: sarif };
   if (isLizard(text) || (status === 0 && /lizard/.test(cmd) && !String(text).trim())) {
@@ -181,8 +183,21 @@ function parseOutput(text, cmd, status, stderr, budgets) {
       log: lizardToSarif(fns, { ccnWarn: Number(budgets["ccn.warn"]), ccnBlock: Number(budgets["ccn.block"]), nlocWarn: Number(budgets["nloc.warn"]), paramsWarn: Number(budgets["params.warn"]) }),
     };
   }
-  const why = status === 127 || /not found/i.test(stderr ?? "") ? "not installed" : `exit ${status}, no SARIF or Lizard output`;
-  return { error: `\`${cmd.split(" ")[0]}\` ${why}` };
+  if (isDepcruise(text)) return { log: depcruiseToSarif(JSON.parse(text), (f) => readSource(cwd, f)) };
+  return { error: `\`${cmd.split(" ")[0]}\` ${failureOf(status, stderr)}` };
+}
+
+/** Why a command gave no output that health.mjs reads. */
+function failureOf(status, stderr) {
+  const node = /node version \(([^)]+)\) is not supported[\s\S]*?versions:\s*(\S+)/i.exec(stderr ?? "");
+  if (node) return `does not run on this Node version (${node[1]}); it needs ${node[2]}`;
+  return status === 127 || /not found/i.test(stderr ?? "") ? "not installed" : `exit ${status}, no SARIF or Lizard output`;
+}
+
+/** A repository file's text, or null; only paths inside `cwd`. */
+function readSource(cwd, file) {
+  const p = resolve(cwd ?? ".", file);
+  return p.startsWith(resolve(cwd ?? ".") + "/") && existsSync(p) ? readFileSync(p, "utf8") : null;
 }
 
 /**
@@ -224,7 +239,7 @@ export function runSides(cmds, sides, { cwd, timeoutMs = 600000, budgets = DEFAU
         }
         const status = Number(read("rc").trim() || 1);
         const text = cmd.includes("{out}") && existsSync(f(k, "out")) ? read("out") : read("stdout");
-        const out = parseOutput(text, cmd, status, read("stderr"), budgets);
+        const out = parseOutput({ text, cmd, status, stderr: read("stderr"), budgets, cwd });
         if (out.log) res[k].logs.push(out.log);
         else res[k].errors.push(out.error);
       });

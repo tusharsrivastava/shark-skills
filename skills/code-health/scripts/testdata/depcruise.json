@@ -1,0 +1,149 @@
+{
+ "modules": [
+  {
+   "source": "hooks/h.mjs",
+   "dependencies": [],
+   "valid": true
+  },
+  {
+   "source": "skills/code-health/scripts/health.mjs",
+   "dependencies": [],
+   "valid": true
+  }
+ ],
+ "summary": {
+  "violations": [
+   {
+    "type": "dependency",
+    "from": "skills/code-health/scripts/health.mjs",
+    "to": "skills/init/scripts/doctor.mjs",
+    "unresolvedTo": "../../init/scripts/doctor.mjs",
+    "dependencyTypes": [
+     "local",
+     "import"
+    ],
+    "rule": {
+     "severity": "error",
+     "name": "code-health-is-base"
+    }
+   },
+   {
+    "type": "dependency",
+    "from": "skills/init/scripts/doctor.mjs",
+    "to": "hooks/h.mjs",
+    "unresolvedTo": "../../../hooks/h.mjs",
+    "dependencyTypes": [
+     "local",
+     "import"
+    ],
+    "rule": {
+     "severity": "error",
+     "name": "hooks-are-outer"
+    }
+   },
+   {
+    "type": "cycle",
+    "from": "skills/init/scripts/b.mjs",
+    "to": "skills/init/scripts/doctor.mjs",
+    "unresolvedTo": "./doctor.mjs",
+    "dependencyTypes": [
+     "local",
+     "import"
+    ],
+    "rule": {
+     "severity": "error",
+     "name": "no-circular"
+    },
+    "cycle": [
+     {
+      "name": "skills/init/scripts/doctor.mjs",
+      "dependencyTypes": [
+       "local",
+       "import"
+      ]
+     },
+     {
+      "name": "skills/init/scripts/b.mjs",
+      "dependencyTypes": [
+       "local",
+       "import"
+      ]
+     }
+    ]
+   },
+   {
+    "type": "dependency",
+    "from": "skills/init/scripts/doctor.mjs",
+    "to": "skills/code-health/scripts/sarif.test.mjs",
+    "unresolvedTo": "../../code-health/scripts/sarif.test.mjs",
+    "dependencyTypes": [
+     "local",
+     "import"
+    ],
+    "rule": {
+     "severity": "error",
+     "name": "no-test-imports"
+    }
+   },
+   {
+    "type": "dependency",
+    "from": "skills/debug-rca/scripts/c.mjs",
+    "to": "lodash",
+    "unresolvedTo": "lodash",
+    "dependencyTypes": [
+     "unknown"
+    ],
+    "rule": {
+     "severity": "error",
+     "name": "node-builtins-only"
+    }
+   },
+   {
+    "type": "dependency",
+    "from": "skills/code-health/scripts/health.mjs",
+    "to": "skills/init/scripts/doctor.mjs",
+    "unresolvedTo": "../../init/scripts/doctor.mjs",
+    "dependencyTypes": [
+     "local",
+     "import"
+    ],
+    "rule": {
+     "severity": "error",
+     "name": "shared-files-only"
+    }
+   },
+   {
+    "type": "dependency",
+    "from": "skills/init/scripts/doctor.mjs",
+    "to": "skills/code-health/scripts/sarif.mjs",
+    "unresolvedTo": "../../code-health/scripts/sarif.mjs",
+    "dependencyTypes": [
+     "local",
+     "import"
+    ],
+    "rule": {
+     "severity": "error",
+     "name": "shared-files-only"
+    }
+   },
+   {
+    "type": "dependency",
+    "from": "skills/init/scripts/doctor.mjs",
+    "to": "skills/code-health/scripts/sarif.test.mjs",
+    "unresolvedTo": "../../code-health/scripts/sarif.test.mjs",
+    "dependencyTypes": [
+     "local",
+     "import"
+    ],
+    "rule": {
+     "severity": "error",
+     "name": "shared-files-only"
+    }
+   }
+  ],
+  "error": 8,
+  "warn": 0,
+  "info": 0,
+  "totalCruised": 9
+ }
+}
