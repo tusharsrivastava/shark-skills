@@ -60,8 +60,23 @@ In Claude Code:
 
 You'll also need git, and Node.js with `npx`. The debugger MCP server runs through it.
 
-Optional, Claude Code only: `/plugin install shark-overdrive@shark-skills` adds a side panel (code-health grade, open
-questions, session), a Markdown reader and diagrams in replies. See [`mods/shark-overdrive`](mods/shark-overdrive/README.md).
+### Optional: the shark-overdrive side pane (Claude Code only)
+
+```text
+/plugin install shark-overdrive@shark-skills
+```
+
+shark-overdrive puts the state of your session beside the chat, so you see it without asking:
+
+| Block | What it shows | Keys |
+| --- | --- | --- |
+| **Code health** | The grade (quality, architecture, security, known issues), the last test run, and the new issues in your changes since the session started (or only the uncommitted ones) | `d` details, `h` rescan, `v` session or live |
+| **Waiting** | The questions and the "taken by default" choices of Claude's last reply, and the open items of your handoff file | `1`-`9` explain, `a` answer |
+| **Session** | Tool activity, the last gate and its time, the changed files and the branch | `r` refresh |
+
+It also adds a reader for Markdown files, with diagrams drawn in the terminal and a band to comment section by section:
+ask *"show me docs/design.md"*, or run `/shark-read docs/design.md`. `/shark:init` offers the fullscreen TUI that the
+side pane is made for. See [`mods/shark-overdrive`](mods/shark-overdrive/README.md).
 
 <details>
 <summary><strong>Try it without installing</strong></summary>
@@ -111,6 +126,10 @@ It will:
   and end with a summary and action items
 - Check the tools behind the hooks, the guards and the debugger for each language of the project (debug adapters,
   the code-health analyzers, rules and baseline), and install the missing ones at pinned versions after your yes
+- Set up code health for your stack: complexity for almost every language (Lizard), security rules for Python and
+  JS/TS, a tested security analyzer for Go (gosec) and Python (bandit), and the architecture tool you already use
+  (dependency-cruiser, import-linter, golangci-lint depguard). A language that nothing checks shows as "not checked",
+  never as a good grade
 
 The skills never hardcode a command. They run a key from your `Commands` table, so the same kit works on Python,
 JS/TS, Go, or anything with a test command.
