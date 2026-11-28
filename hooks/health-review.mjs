@@ -13,7 +13,7 @@
  * `node health-review.mjs start` (SessionStart) also records the plugin root in the plugin data folder (toolenv.mjs),
  * and records the commit of each repository at the session start: the
  * base of the review, so changes that the agent commits are reviewed too. Without that record, the base is the commit
- * at the first review.
+ * at the first review. `node health-review.mjs base` prints that base for `{ session_id, cwd }` on stdin.
  *
  * It runs only in a project that opted in to code-health (an `analyze:*` or `arch:check` row with a command in
  * `## Commands`); `hook.review: off` (AGENTS.md › Quality budgets) turns it off. In a multi-repo workspace, it
@@ -156,6 +156,23 @@ function logEvent(project, entry) {
   } catch {
     /* best effort */
   }
+}
+
+/**
+ * The review base of a session for the repository that holds `cwd`: the commit recorded at the session start, or null
+ * when none was recorded. Other tools (the shark-overdrive pane) read it to review the same range as the stop.
+ */
+export function reviewBase(sessionId, cwd) {
+  const bases = loadState(sessionId).bases ?? {};
+  let here;
+  try {
+    here = realpathSync(cwd);
+  } catch {
+    return null;
+  }
+  const inside = Object.keys(bases).filter((root) => here === root || here.startsWith(`${root}/`));
+  const root = inside.sort((a, b) => b.length - a.length)[0];
+  return root === undefined ? null : bases[root];
 }
 
 /** SessionStart: records the commit of each repository at the session start (the base of the review). */
@@ -320,7 +337,10 @@ function main() {
       process.exit(0);
     }
     try {
-      if (process.argv.includes("start")) {
+      if (process.argv.includes("base")) {
+        // `base`: prints the session's review base for `cwd`, or nothing (reviewBase).
+        process.stdout.write(reviewBase(input.session_id, input.cwd || process.cwd()) ?? "");
+      } else if (process.argv.includes("start")) {
         // Before the review base, so that a missing project file cannot skip it.
         recordDataDir();
         await start(input);

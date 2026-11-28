@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { BUDGET_MS, MAX_BLOCKS, changed, review, start } from "./health-review.mjs";
+import { BUDGET_MS, MAX_BLOCKS, changed, review, reviewBase, start } from "./health-review.mjs";
 
 const HOOK = fileURLToPath(new URL("./health-review.mjs", import.meta.url));
 const TD = fileURLToPath(new URL("../skills/code-health/scripts/testdata/", import.meta.url));
@@ -250,5 +250,30 @@ describe("process", () => {
       });
     const outs = await Promise.all([run(), run()]);
     assert.equal(outs.filter((o) => /sql-string-concat/.test(o)).length, 1, outs.join(" | "));
+  });
+});
+
+describe("the review base for other tools", () => {
+  // The shark-overdrive pane showed "no new issues" after the agent committed its changes, while the stop review
+  // (base: the session start) reported them. `base` prints the session's review base, so a viewer reviews the same
+  // range as the stop.
+  test("base prints the commit recorded at the session start, also after later commits", async () => {
+    const dir = repo();
+    const at = git(dir, "rev-parse", "HEAD");
+    const input = { session_id: sid(), hook_event_name: "SessionStart", cwd: dir };
+    await start(input);
+    write(dir, { "src/q.py": UNSAFE });
+    git(dir, "commit", "-qam", "later");
+    assert.equal(reviewBase(input.session_id, dir), at);
+    const r = spawnSync("node", [HOOK, "base"], { input: JSON.stringify({ session_id: input.session_id, cwd: dir }), encoding: "utf8" });
+    assert.equal(r.status, 0);
+    assert.equal(r.stdout, at);
+  });
+
+  test("a session with no recorded base prints nothing", () => {
+    const dir = repo();
+    assert.equal(reviewBase("never-started", dir), null);
+    const r = spawnSync("node", [HOOK, "base"], { input: JSON.stringify({ session_id: "never-started", cwd: dir }), encoding: "utf8" });
+    assert.equal(r.stdout, "");
   });
 });
