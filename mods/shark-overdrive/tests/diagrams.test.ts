@@ -1,0 +1,90 @@
+import { describe, expect, test } from 'claude-code/testing'
+
+import { layersOf, parseFlow } from '../hooks/diagrams/flow'
+import { barOf, parseGantt } from '../hooks/diagrams/gantt'
+import { cellOf, parseZones } from '../hooks/diagrams/zones'
+
+describe('parseFlow', () => {
+  const chain = [
+    'flowchart TD',
+    '  S[Refund total wrong] -->|reproduced| Z1(Zone: rounding)',
+    '  Z1 --> C1{Cause C1: half-even}',
+    '  C1 -- fix --> F[Use half-up in invoice.total]',
+    '  F -.-> S',
+    '  classDef bad fill:#f00',
+  ].join('\n')
+
+  test('nodes with shapes and labels, edges with labels, the dotted edge back to the start', async () => {
+    const f = parseFlow(chain)
+    expect(f?.direction).toBe('TD')
+    expect(f?.nodes.map(n => [n.id, n.shape])).toEqual([['S', 'box'], ['Z1', 'round'], ['C1', 'diamond'], ['F', 'box']])
+    expect(f?.edges.map(e => `${e.from}>${e.to}:${e.label}`)).toEqual(['S>Z1:reproduced', 'Z1>C1:', 'C1>F:fix', 'F>S:'])
+  })
+
+  test('layers follow the chain; the edge back up does not push the start down', async () => {
+    const f = parseFlow(chain)
+    expect(f === null ? [] : layersOf(f).map(l => l.map(n => n.id))).toEqual([['S'], ['Z1'], ['C1'], ['F']])
+  })
+
+  test('chains and & groups: A & B --> C --> D', async () => {
+    const f = parseFlow('graph TD\nA & B --> C --> D')
+    expect(f?.edges.map(e => `${e.from}>${e.to}`)).toEqual(['A>C', 'B>C', 'C>D'])
+    expect(f === null ? [] : layersOf(f).map(l => l.map(n => n.id))).toEqual([['A', 'B'], ['C'], ['D']])
+  })
+
+  test('not a flowchart, or a line it cannot read: null, so the source shows', async () => {
+    expect(parseFlow('sequenceDiagram\nA->>B: hi')).toBe(null)
+    expect(parseFlow('flowchart TD\nA --> B\nthis is not mermaid ((')).toBe(null)
+  })
+})
+
+describe('parseGantt', () => {
+  const race = [
+    'gantt',
+    '  title Two refunds, one balance',
+    '  dateFormat X',
+    '  axisFormat %Lms',
+    '  section Thread A',
+    '  read balance  :a1, 0, 3',
+    '  write balance :crit, a2, after b1, 2',
+    '  section Thread B',
+    '  read balance  :b1, 1, 4',
+  ].join('\n')
+
+  test('a number axis: start and end; after another task; crit; sections; the unit', async () => {
+    const tl = parseGantt(race)
+    expect(tl?.title).toBe('Two refunds, one balance')
+    expect(tl?.unit).toBe('ms')
+    expect(tl?.tasks.map(t => [t.id, t.section, t.start, t.end, t.isCrit])).toEqual([
+      ['a1', 'Thread A', 0, 3, false],
+      ['a2', 'Thread A', 4, 6, true],
+      ['b1', 'Thread B', 1, 4, false],
+    ])
+  })
+
+  test('a bar on 12 cells: offset and length from the axis', async () => {
+    const tl = parseGantt(race)
+    const t = tl?.tasks[0]
+    expect(tl !== null && t !== undefined ? barOf(t, tl, 12) : null).toEqual({ offset: 0, length: 6 })
+  })
+
+  test('after a task the parser has not seen, or a stray line: null', async () => {
+    expect(parseGantt('gantt\nx :after nope, 2')).toBe(null)
+    expect(parseGantt('gantt\njust words')).toBe(null)
+  })
+})
+
+describe('parseZones', () => {
+  test('axes from the header, the separator skipped, each cell a state with its note', async () => {
+    const z = parseZones(['| property | ops | guards |', '| --- | --- | --- |', '| P1 rounding | holds | running |', '| P2 tenant | broken C1 | ? |'].join('\n'))
+    expect(z?.axes).toEqual(['ops', 'guards'])
+    expect(z?.rows.map(r => [r.property, ...r.cells.map(c => `${c.state}${c.note ? `:${c.note}` : ''}`)])).toEqual([
+      ['P1 rounding', 'holds', 'running'],
+      ['P2 tenant', 'broken:C1', 'human'],
+    ])
+  })
+
+  test('cell words and marks', async () => {
+    expect(['✓', '✗ C2', '●', 'decide', '-', ''].map(t => cellOf(t).state)).toEqual(['holds', 'broken', 'running', 'human', 'none', 'none'])
+  })
+})

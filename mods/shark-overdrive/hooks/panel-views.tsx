@@ -1,0 +1,263 @@
+import type { RenderChildren, RenderElement } from 'claude-code'
+
+import type { Activity, Board, Gate, Lane, Question } from '../types'
+import { fit, laneName, minutes, seconds } from './format'
+import type { Icons } from './icons'
+import { ACCENT, AMBER, CORAL, MUTED, STEEL, VIOLET } from './palette'
+import type { El, PanelSpec } from './panel'
+import { rule, table } from './panel'
+import { BUCKET_MS, chartCells, samplesOf, sparkText } from './sonar'
+
+// One function per block: each returns the block's PanelSpec from plain data
+// and callbacks. No `$` here; the board gathers the data.
+
+// ---- Waiting ---------------------------------------------------------------
+
+export type WaitingData = {
+  questions: Question[]
+  width: number
+  selected: number // the row that `a` answers
+  onExplain: (i: number, q: Question) => () => void // a click or its number
+  onAnswer: () => void // `a`
+}
+
+// The KIND column: a question for the user, a choice taken by default, or an
+// item of the handoff file; an icon and a word, in its own colour.
+const KIND_W = 11
+const kindOf = (q: Question) =>
+  q.from === 'handoff' ? { icon: 'next', word: 'handoff', colour: STEEL } as const
+  : q.isDefault ? { icon: 'ok', word: 'default', colour: MUTED } as const
+  : { icon: 'waiting', word: 'decide', colour: AMBER } as const
+
+function questionTable(el: El, I: Icons, d: WaitingData): RenderChildren {
+  const { Button, Text } = el
+  const shown = d.questions.slice(0, 9)
+  const more = d.questions.length - shown.length
+  const rows = shown.map((q, i) => {
+    const kind = kindOf(q)
+    return [
+      <Button
+        key={`explain-${i}`}
+        hotkey={String(i + 1)}
+        plain
+        dimColor={q.isDefault}
+        weight={i === d.selected ? 'bold' : undefined}
+        hover={{ inverse: true }}
+        label={fit(`${i === d.selected ? '▸' : ' '}${q.text}`, Math.max(8, d.width - KIND_W - 4))}
+        onPress={d.onExplain(i, q)}
+      />,
+      <Text key={`kind-${i}`} color={kind.colour} wrap="truncate-end">{`${I[kind.icon]} ${kind.word}`}</Text>,
+    ]
+  })
+  return [
+    table(el, 'questions', [{ title: '#  QUESTION' }, { title: 'KIND', width: KIND_W }], rows, { colour: AMBER, width: d.width }),
+    more > 0 ? <Text key="more" dimColor>{`+${more} more`}</Text> : null,
+  ]
+}
+
+export function waitingPanel(el: El, I: Icons, d: WaitingData): PanelSpec {
+  const { Box, Button, Text } = el
+  const open = d.questions.length
+  return {
+    key: 'waiting',
+    icon: I.waiting,
+    title: 'WAITING',
+    status: { text: open > 0 ? `${open} open` : 'nothing open' },
+    colour: AMBER,
+    hasContent: open > 0,
+    keys: open > 0 ? (
+      <Box flexDirection="row" gap={1}>
+        <Text dimColor>1-9 explain</Text>
+        <Button key="answer" hotkey="a" plain dimColor label="answer" onPress={d.onAnswer} />
+      </Box>
+    ) : undefined,
+    area: open > 0 ? questionTable(el, I, d) : <Text dimColor>{`${I.ok} No questions wait for you.`}</Text>,
+  }
+}
+
+// ---- Lanes -----------------------------------------------------------------
+
+export type LanesData = { lanes: Lane[]; now: number; width: number }
+
+const LANE_LOOK = {
+  running: { colour: ACCENT, icon: 'running' },
+  completed: { colour: STEEL, icon: 'ok' },
+  failed: { colour: CORAL, icon: 'error' },
+  stopped: { colour: CORAL, icon: 'error' },
+} as const
+
+function laneRow(el: El, I: Icons, l: Lane, i: number, d: LanesData): RenderChildren {
+  const { Text } = el
+  const look = LANE_LOOK[l.status]
+  const name = laneName(l.type)
+  return (
+    <Text key={`l-${i}`} wrap="truncate-end">
+      <Text color={look.colour}>{`${I[look.icon]} ${name}`}</Text>
+      <Text dimColor>{`  ${minutes((l.endedAt ?? d.now) - l.startedAt)}  `}</Text>
+      <Text dimColor={l.status !== 'running'}>{fit(l.goal, Math.max(8, d.width - name.length - 14))}</Text>
+    </Text>
+  )
+}
+
+export function lanesPanel(el: El, I: Icons, d: LanesData): PanelSpec {
+  const { Box, Text } = el
+  const rows = d.lanes.slice(-8)
+  const running = rows.filter(l => l.status === 'running').length
+  return {
+    key: 'lanes',
+    icon: I.lanes,
+    title: 'LANES',
+    status: { text: running > 0 ? `${running} running` : 'none running' },
+    colour: VIOLET,
+    hasContent: rows.length > 0,
+    keys: <Text dimColor>{`${rows.length} total`}</Text>,
+    area:
+      rows.length === 0 ? (
+        <Text dimColor>No agents run now.</Text>
+      ) : (
+        <Box flexDirection="column">{rows.map((l, i) => laneRow(el, I, l, i, d))}</Box>
+      ),
+  }
+}
+
+// ---- Session ---------------------------------------------------------------
+
+export type SonarData = { activity: Activity; width: number; isRaster: boolean }
+
+/** tools per 10 s: the counts are sized first and the chart takes the rest, so the row never wraps. */
+export function sonarRow(el: El, I: Icons, d: SonarData): RenderChildren {
+  const { Box, Text } = el
+  const label = `${I.tools} tools    `
+  const spanOf = (cols: number) => Math.round((cols * 2 * BUCKET_MS) / 60_000)
+  const rough = Math.max(8, d.width - label.length - 14)
+  const total = samplesOf(d.activity, rough * 2).reduce((a, b) => a + b, 0)
+  const counts = ` ${total} · ${spanOf(rough)} min`
+  const columns = Math.max(4, d.width - label.length - counts.length)
+  const samples = samplesOf(d.activity, columns * 2)
+  const Raster = el.Raster
+  const chart =
+    d.isRaster && Raster !== undefined ? (
+      <Raster key="sonar" columns={columns} rows={1} cells={chartCells(samples, columns)} />
+    ) : (
+      <Text color={ACCENT} wrap="truncate-end">{sparkText(samples, columns)}</Text>
+    )
+  return (
+    <Box key="sonar-row" flexDirection="row">
+      <Text dimColor wrap="truncate-end">{label}</Text>
+      {chart}
+      <Text dimColor wrap="truncate-end">{counts}</Text>
+    </Box>
+  )
+}
+
+export type SessionData = {
+  board: Board
+  lastGate: Gate | null
+  working: boolean
+  width: number
+  sonar: RenderChildren
+  refresh: RenderChildren // the refresh key, made by the board (it needs `$`)
+}
+
+function gateLine(el: El, I: Icons, d: SessionData): RenderChildren {
+  const { Text } = el
+  const g = d.lastGate
+  const text = g === null ? 'none yet' : `${g.isOk ? I.ok : I.error} ${g.command}  ${seconds(g.ms)}`
+  const colour = g === null ? undefined : g.isOk ? ACCENT : CORAL
+  return (
+    <Text key="gate" wrap="truncate-end">
+      <Text dimColor>{`${I.gate} gate     `}</Text>
+      <Text color={colour} dimColor={g === null}>{fit(text, d.width - 11)}</Text>
+    </Text>
+  )
+}
+
+function changedLine(el: El, I: Icons, b: Board): RenderChildren {
+  const { Text } = el
+  const text = b.changed === null ? 'no git' : b.changed === 0 ? 'none' : `${b.changed} files`
+  return (
+    <Text key="changed" wrap="truncate-end">
+      <Text dimColor>{`${I.changed} changed  `}</Text>
+      <Text color={b.changed !== null && b.changed > 0 ? AMBER : undefined}>{text}</Text>
+      <Text dimColor>{b.branch === null ? '' : `  ${I.branch} ${b.branch}`}</Text>
+    </Text>
+  )
+}
+
+export function sessionPanel(el: El, I: Icons, d: SessionData): PanelSpec {
+  const { Box, Text } = el
+  const next =
+    d.board.handoffPath === null ? null : (
+      <Text key="next" wrap="truncate-end">
+        <Text dimColor>{`${I.next} next     `}</Text>
+        {fit(d.board.next[0] ?? '—', d.width - 11)}
+      </Text>
+    )
+  return {
+    key: 'session',
+    icon: I.session,
+    title: 'SESSION',
+    status: { text: d.working ? `${I.running} working` : 'idle', colour: d.working ? ACCENT : MUTED },
+    colour: ACCENT,
+    hasContent: true,
+    keys: d.refresh,
+    area: (
+      <Box flexDirection="column">
+        {d.sonar}
+        {gateLine(el, I, d)}
+        {changedLine(el, I, d.board)}
+        {next}
+      </Box>
+    ),
+  }
+}
+
+// ---- The top header and the widget -----------------------------------------
+
+export type TopData = {
+  model: string
+  working: boolean
+  mode: string
+  modeColour: string
+  legend: { name: string; colour: string }[]
+  focused: boolean
+  columns: number
+}
+
+/** "▲ SHARK · OPUS 5.5 WORKS · DIRECT", the colour legend, and a dull line. */
+export function topHeader(el: El, d: TopData): RenderChildren {
+  const { Box, Text } = el
+  return (
+    <Box key="top-header" flexDirection="column">
+      <Box flexDirection="row" justifyContent="center">
+        <Text weight="bold" color={ACCENT}>▲ SHARK</Text>
+        <Text dimColor>{' · '}</Text>
+        <Text weight="bold" color={STEEL}>{d.model}</Text>
+        <Text weight="bold" color={d.working ? ACCENT : MUTED}>{d.working ? ' WORKS' : ' READY'}</Text>
+        <Text dimColor>{' · '}</Text>
+        <Text weight="bold" color={d.modeColour}>{d.mode}</Text>
+      </Box>
+      <Box flexDirection="row" justifyContent="center" gap={2}>
+        {d.legend.map(l => (
+          <Text key={`legend-${l.name}`}>
+            <Text color={l.colour}>■ </Text>
+            <Text dimColor>{l.name}</Text>
+          </Text>
+        ))}
+        {d.focused ? null : <Text dimColor>· ctrl+x tab</Text>}
+      </Box>
+      {rule(el, 'line-top', d.columns)}
+    </Box>
+  )
+}
+
+/** The desktop widget: one glance line. */
+export function widgetLine(el: El, I: Icons, open: number, running: number, gate: Gate | null): RenderElement {
+  const { Text } = el
+  const gateMark = gate === null ? '–' : gate.isOk ? I.ok : I.error
+  return (
+    <Text color={open > 0 ? AMBER : STEEL}>
+      {`${open > 0 ? `${I.waiting} ${open} waiting` : 'nothing waiting'} · ${running} lanes · gate ${gateMark}`}
+    </Text>
+  )
+}

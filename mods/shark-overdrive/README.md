@@ -1,0 +1,52 @@
+# shark-overdrive
+
+An optional add-on for the shark kit. It uses Claude Code mods (function hooks, panes, prompt sections), so it works
+only in Claude Code. The shark plugin works without it in Codex, Cursor and Claude Code.
+
+## Install
+
+```text
+/plugin marketplace add tusharsrivastava/shark-skills
+/plugin install shark@shark-skills
+/plugin install shark-overdrive@shark-skills
+```
+
+## What it adds
+
+| Part | What it does |
+| --- | --- |
+| Board (`/shark-pane`) | A side panel with three blocks: **Code health** (the grade of `shark:code-health` and the new issues in your changes), **Waiting** (the questions and the "taken by default" choices of the last reply, and the handoff items) and **Session** (tool activity, the last gate, the changed files). In Waiting, a click or `1`-`9` asks Claude to explain a question, and `a` adds an answer line to the prompt. |
+| Reader (`/shark-read <file.md>`) | Shows a Markdown file in the transcript, typeset when Typst is installed. A band above the prompt picks a section, and `c` starts a review comment on it. When you ask Claude to show a Markdown file, Claude opens it here (setting `readerShowFiles`). |
+| Diagrams | Draws ```` ```mermaid ```` flowcharts and timelines and ```` ```shark-zones ```` boards in replies. |
+| Look | The shark status line, spinner words, tips and the deep-water desktop theme. |
+| Operator start | Asks the model to run `/shark:operator` before its first answer when the project names it as the session harness. |
+
+## Settings
+
+Open them with `/shark-settings`, or set `pluginConfigs.shark-overdrive.options` in `settings.json`.
+
+| Setting | Default | Meaning |
+| --- | --- | --- |
+| `statusLine` | `shark` | `shark`, `shark+command` (the shark line, then your command's output) or `command`. |
+| `operatorStart` | on | Asks the model to start the operator. |
+| `spinnerVerbs` | on | Shark words in the spinner. |
+| `tips` | on | Shark tips while Claude works. |
+| `theme` | `deep-water` | The desktop theme, or `off`. |
+| `panesOnStartup` | off | Opens the board when the session starts. |
+| `dockSections` | `health,waiting,session` | The blocks of the board, top to bottom. |
+| `icons` | `nerd` | `nerd` (a Nerd Font) or `plain`. |
+| `layout` | `auto` | `auto`, `compact`, `wide` or `mini`. |
+| `renderDiagrams` | on | Draws diagrams in replies. Off: the source shows as code. |
+| `reader` | `auto` | `auto` (pictures in kitty and Ghostty), `typeset` (pictures in any terminal) or `text`. |
+| `readerShowFiles` | on | "Show me X.md" opens X.md in the reader. |
+
+## Development
+
+```bash
+claude plugin test mods/shark-overdrive       # the tests in tests/
+claude plugin validate mods/shark-overdrive   # the manifest and the hooks module
+```
+
+To type-check, first get the mod API declarations that `tsconfig.json` extends (`.claude-plugin/types/`). They are not
+committed, because they change with each Claude Code release: run `/plugin-types` in a Claude Code session in this
+folder. Then run `npx -p typescript tsc --noEmit -p .`.

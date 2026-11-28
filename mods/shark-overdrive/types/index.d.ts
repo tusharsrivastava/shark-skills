@@ -1,0 +1,79 @@
+// The values shark-overdrive keeps in $.state: they outlive a hot reload of
+// the module, for the rest of the session.
+
+export type Question = { text: string; isDefault: boolean; from: 'reply' | 'handoff' }
+
+export type Board = {
+  questions: Question[]
+  next: string[]
+  queue: number
+  handoffPath: string | null
+  branch: string | null
+  changed: number | null
+}
+
+export type Gate = { command: string; isOk: boolean; ms: number }
+
+// Tool calls per 10-second bucket: bucket number (epoch ms / 10 000) -> count.
+export type Activity = Record<string, number>
+
+// One new code-health finding, as `health.mjs diff --json` reports it.
+export type HealthFinding = { ruleId: string; level: 'error' | 'warning' | 'note'; file: string; line: number; message: string }
+
+// The code-health review of the working tree against HEAD (shark:code-health).
+export type Health = {
+  status: 'unknown' | 'running' | 'clean' | 'findings' | 'not-set-up' | 'not-verified' | 'no-shark'
+  findings: HealthFinding[]
+  notVerified: string[]
+  files: number
+  at: number | null // when the last review ended (epoch ms)
+  tree: string // the `git status --porcelain` text it reviewed
+}
+
+// `health.mjs grade --json` (the kit's grade rule), for one repository.
+export type GradeDimension = { name: string; score: number | null; grade: string | null; reason: string; missing?: boolean }
+export type RepoGrade = {
+  overall: { score: number; grade: string } | null
+  dimensions: GradeDimension[]
+  at: number
+  notVerified: string[]
+}
+
+// The repositories the Health block grades: one, or the workspace's `## Repositories`.
+export type Repo = { name: string; path: string }
+export type Grades = {
+  repos: Repo[]
+  byPath: Record<string, RepoGrade | { error: string; at: number }>
+  running: string | null // the path being graded now
+  tab: string // 'overview' or a repository path
+}
+
+// The document reader: the files placed in the transcript, by row id, and the
+// one the review band works on.
+export type Reading = {
+  docs: Record<string, { path: string; source: string; file?: string }> // path: as typed; file: absolute (readings before 2026-11-29 have none)
+  active: string | null // the row id of the open document
+  selected: number // the section the band points at
+}
+
+export type Lane = {
+  type: string
+  goal: string
+  startedAt: number
+  endedAt?: number
+  status: 'running' | 'completed' | 'failed' | 'stopped'
+}
+
+declare module 'claude-code' {
+  interface PluginState {
+    'shark-overdrive': {
+      board: Shaped<Board>
+      gate: Shaped<Gate | null>
+      lanes: Shaped<Lane[]>
+      activity: Shaped<Activity>
+      health: Shaped<Health>
+      grades: Shaped<Grades>
+      reading: Shaped<Reading>
+    }
+  }
+}

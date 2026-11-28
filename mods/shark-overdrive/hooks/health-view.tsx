@@ -1,0 +1,244 @@
+import type { RenderChildren } from 'claude-code'
+
+import type { GradeDimension, Grades, Health, RepoGrade } from '../types'
+import { gradeTone, scoreBar } from './grades'
+import { ago, fit } from './format'
+import type { Icons } from './icons'
+import { ACCENT, AMBER, CORAL, GREEN, MUTED, SEPARATOR } from './palette'
+import type { El, PanelSpec } from './panel'
+
+// The Health block's drawing, one small function per part. No `$` here: the
+// board passes the data and the callbacks (keys that send prompts, tabs).
+
+type Finding = Health['findings'][number]
+
+const TONE: Record<string, string> = { accent: ACCENT, green: GREEN, amber: AMBER, coral: CORAL, muted: MUTED }
+export const toneOf = (grade: string | null | undefined) => TONE[gradeTone(grade)] ?? MUTED
+
+const resultIn = (grades: Grades, path: string): RepoGrade | null => {
+  const r = grades.byPath[path]
+  return r !== undefined && 'dimensions' in r ? (r as RepoGrade) : null
+}
+const errorIn = (grades: Grades, path: string): string | null => {
+  const r = grades.byPath[path]
+  return r !== undefined && 'error' in r ? r.error : null
+}
+const overallIn = (grades: Grades, path: string) => resultIn(grades, path)?.overall?.grade ?? '—'
+
+const tabOf = (grades: Grades) => (grades.repos.length > 1 ? grades.tab : (grades.repos[0]?.path ?? 'overview'))
+
+// Not set up: the kit answered, but with no quality, architecture or security data.
+const isNotSetUp = (current: RepoGrade | null) =>
+  current !== null && current.overall === null && current.dimensions.every(d => d.missing === true || d.name === 'known issues')
+
+const overviewFacts = (grades: Grades) => {
+  const overalls = grades.repos.map(r => overallIn(grades, r.path))
+  return {
+    headline: overalls.join(' / ') || 'not graded',
+    colour: toneOf([...overalls].sort().pop()),
+    gradedAt: Math.min(...grades.repos.map(r => resultIn(grades, r.path)?.at ?? Infinity)),
+    hasGrades: grades.repos.some(r => resultIn(grades, r.path) !== null),
+  }
+}
+
+const repoFacts = (current: RepoGrade | null) => ({
+  headline: current?.overall?.grade ?? 'not graded',
+  colour: toneOf(current?.overall?.grade),
+  gradedAt: current?.at ?? Infinity,
+  hasGrades: current !== null,
+})
+
+/** Every fact the Health block shows, derived once from the stored grades. */
+export function healthModel(grades: Grades) {
+  const isMulti = grades.repos.length > 1
+  const tab = tabOf(grades)
+  const isOverview = tab === 'overview'
+  const current = isOverview ? null : resultIn(grades, tab)
+  const facts = isOverview ? overviewFacts(grades) : repoFacts(current)
+  const isRootTab = !isOverview && (!isMulti || tab === grades.repos[0]?.path)
+  const repoName = isOverview ? 'every repository of this workspace' : tab
+  return { isMulti, tab, isOverview, current, notSetUp: isNotSetUp(current), isRootTab, repoName, ...facts }
+}
+export type HealthModel = ReturnType<typeof healthModel>
+
+const DIM_ICON: Record<string, keyof Icons> = { quality: 'quality', architecture: 'architecture', security: 'security', 'known issues': 'issues' }
+// A row: icon 2 + label + bar + " 100%" 5 + "  A+" 4. The label column leaves one space after "architecture".
+export const LABEL_W = 13
+const ROW_FIXED = 2 + LABEL_W + 5 + 4
+
+/** The bar takes the rest of the panel's inner width, so the grades sit at the right edge; at least 8 cells. */
+export const barCellsFor = (width: number) => Math.max(8, width - ROW_FIXED)
+
+/** label, a thin bar in the grade's colour, the percent, the grade code; one Text, never wraps. */
+export function dimensionRow(el: El, I: Icons, d: GradeDimension, i: number, barCells: number): RenderChildren {
+  const { Text } = el
+  const bar = scoreBar(d.score, barCells)
+  const colour = toneOf(d.grade)
+  const percent = d.score === null ? '  --' : `${String(d.score).padStart(3)}%`
+  const icon = I[DIM_ICON[d.name] ?? 'quality']
+  return (
+    <Text key={`dim-${i}`} wrap="truncate-end">
+      <Text color={d.score === null ? MUTED : colour}>{`${icon} `}</Text>
+      <Text dimColor>{d.name.padEnd(LABEL_W)}</Text>
+      <Text color={colour}>{bar.fill}</Text>
+      <Text color={SEPARATOR}>{bar.track}</Text>
+      <Text dimColor={d.score === null}>{` ${percent}`}</Text>
+      <Text color={colour} weight="bold">{`  ${d.grade ?? '—'}`}</Text>
+    </Text>
+  )
+}
+
+/** The live line: new issues in the working tree's changes, and up to 3 of them as buttons. */
+export function liveLines(el: El, I: Icons, health: Health, width: number, onFix: (f: Finding) => () => void): RenderChildren {
+  const { Box, Text, Button } = el
+  const errors = health.findings.filter(f => f.level === 'error').length
+  const text = {
+    unknown: `${I.clock} not reviewed yet`,
+    running: `${I.running} reviewing your changes`,
+    clean: `${I.ok} no new issues in your changes`,
+    findings: errors > 0 ? `${I.error} ${errors} blocking · ${health.findings.length} new in your changes` : `${I.warn} ${health.findings.length} new in your changes`,
+    'not-set-up': '',
+    'not-verified': `${I.warn} not verified: ${health.notVerified.join('; ')}`,
+    'no-shark': `${I.off} shark is not loaded in this session`,
+  }[health.status]
+  if (text === '') return null
+  const colour = health.status === 'findings' ? (errors > 0 ? CORAL : AMBER) : health.status === 'clean' ? GREEN : MUTED
+  return (
+    <Box key="live" flexDirection="column">
+      <Text color={colour} wrap="truncate-end">{`${I.live} ${text}`}</Text>
+      {health.findings.slice(0, 3).map((f, i) => (
+        <Box key={`h-${i}`} flexDirection="row">
+          <Text color={f.level === 'error' ? CORAL : AMBER}>{`  ${f.level === 'error' ? I.error : I.warn} `}</Text>
+          <Button
+            key={`fix-${i}`}
+            plain
+            hover={{ inverse: true }}
+            label={fit(`${f.file.split('/').pop() ?? f.file}:${f.line} ${f.message.replace(/`/g, '')}`, width - 6)}
+            onPress={onFix(f)}
+          />
+        </Box>
+      ))}
+    </Box>
+  )
+}
+
+/** The workspace tab row: overview, then each repository; the open one inverse. */
+export function tabRow(el: El, grades: Grades, tab: string): RenderChildren {
+  const { Box, Text } = el
+  const tabs = [{ path: 'overview', label: 'overview' }, ...grades.repos.map(r => ({ path: r.path, label: r.name }))]
+  return (
+    <Box key="tabs" flexDirection="row" gap={1}>
+      {tabs.map(t => (
+        <Text key={`tab-${t.label}`} inverse={t.path === tab} color={t.path === tab ? ACCENT : undefined} dimColor={t.path !== tab}>
+          {` ${t.label} `}
+        </Text>
+      ))}
+    </Box>
+  )
+}
+
+/** Overview: one row of grades for each repository. */
+export function overviewTable(el: El, grades: Grades): RenderChildren {
+  const { Box, Text } = el
+  const cell = (grade: string | null | undefined, key: string) => (
+    <Text key={key} color={toneOf(grade)} weight="bold">{(grade ?? '—').padEnd(5)}</Text>
+  )
+  return (
+    <Box key="overview" flexDirection="column">
+      <Text dimColor>{`${'repo'.padEnd(12)} all  qual arch sec  issues`}</Text>
+      {grades.repos.map(r => {
+        const g = resultIn(grades, r.path)
+        return (
+          <Text key={`ov-${r.path}`} wrap="truncate-end">
+            <Text>{`${r.name.padEnd(12).slice(0, 12)} `}</Text>
+            {cell(g?.overall?.grade, 'all')}
+            {(g?.dimensions ?? []).map(d => cell(d.grade, d.name))}
+            {errorIn(grades, r.path) !== null ? <Text color={CORAL}> not graded</Text> : null}
+          </Text>
+        )
+      })}
+    </Box>
+  )
+}
+
+/** One repository: its four dimensions, or one plain line when it is not set up or not graded yet. */
+export function repoBody(el: El, I: Icons, m: HealthModel, grades: Grades, barCells: number): RenderChildren {
+  const { Text } = el
+  if (m.current === null) {
+    const failed = errorIn(grades, m.tab) !== null
+    return <Text key="state" dimColor wrap="truncate-end">{failed ? `${I.error} could not grade this repository` : `${I.running} grading…`}</Text>
+  }
+  if (m.notSetUp) {
+    return (
+      <Text key="state" wrap="truncate-end">
+        <Text color={MUTED}>{`${I.off} `}</Text>
+        <Text dimColor>Code health is not set up here.</Text>
+      </Text>
+    )
+  }
+  const unverified = m.current.notVerified.length > 0 ? (
+    <Text key="unverified" color={AMBER} wrap="truncate-end">{`${I.warn} not verified: ${m.current.notVerified.join('; ')}`}</Text>
+  ) : null
+  return [...m.current.dimensions.map((d, i) => dimensionRow(el, I, d, i, barCells)), unverified]
+}
+
+export type HealthData = {
+  model: HealthModel
+  grades: Grades
+  health: Health
+  width: number
+  onFix: (f: Finding) => () => void
+  onDetails: () => void
+  onSetUp: () => void
+  onRescan: () => void
+  onTab: () => void
+  onOverview: () => void
+}
+
+/** The area: tabs (workspace), then the overview or one repository, then the live line. */
+function healthArea(el: El, I: Icons, d: HealthData): RenderChildren {
+  const { Box } = el
+  const m = d.model
+  const barCells = barCellsFor(d.width)
+  return (
+    <Box flexDirection="column">
+      {m.isMulti ? tabRow(el, d.grades, m.tab) : null}
+      {m.isOverview ? overviewTable(el, d.grades) : repoBody(el, I, m, d.grades, barCells)}
+      {m.isRootTab ? liveLines(el, I, d.health, d.width, d.onFix) : null}
+    </Box>
+  )
+}
+
+/** The header keys: age, tabs (workspace), details or set up, rescan. */
+function healthKeys(el: El, I: Icons, d: HealthData): RenderChildren {
+  const { Box, Text, Button } = el
+  const m = d.model
+  const age = d.grades.running !== null ? 'grading…' : Number.isFinite(m.gradedAt) ? ago(m.gradedAt) : 'not graded'
+  return (
+    <Box flexDirection="row" gap={1}>
+      {m.notSetUp ? null : <Text dimColor>{`${I.clock} ${age}`}</Text>}
+      {m.isMulti ? <Button key="tab" hotkey="t" plain dimColor label="tab" onPress={d.onTab} /> : null}
+      {m.isMulti ? <Button key="overview" hotkey="o" plain dimColor label="all" onPress={d.onOverview} /> : null}
+      {m.notSetUp ? (
+        <Button key="setup" hotkey="s" plain dimColor label="set up" onPress={d.onSetUp} />
+      ) : (
+        <Button key="details" hotkey="d" plain dimColor label="details" onPress={d.onDetails} />
+      )}
+      <Button key="rescan" hotkey="h" plain dimColor label="rescan" onPress={d.onRescan} />
+    </Box>
+  )
+}
+
+export function healthPanel(el: El, I: Icons, d: HealthData): PanelSpec {
+  const m = d.model
+  return {
+    key: 'health',
+    icon: I.health,
+    title: 'CODE HEALTH',
+    status: m.notSetUp ? { text: 'not set up', colour: MUTED } : { text: m.headline, colour: m.colour },
+    colour: m.colour,
+    hasContent: m.hasGrades && !m.notSetUp,
+    keys: healthKeys(el, I, d),
+    area: healthArea(el, I, d),
+  }
+}

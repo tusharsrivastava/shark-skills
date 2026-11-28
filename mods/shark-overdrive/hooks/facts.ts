@@ -1,0 +1,19 @@
+// Session facts that register.ts learns from events and the side panel draws:
+// one shared object, so the panel's header and the status line agree.
+export const facts = {
+  operatorOn: false, // shark:operator ran in this session
+  sharkAgents: 0, // shark:* agents that run now
+  working: false, // a main-session turn runs now
+}
+
+// "claude-opus-5-5" -> "Opus 5.5"; any other name stays as it is.
+export const prettyModel = (id: string) => {
+  const m = /^claude-([a-z]+)-(\d+)-(\d+)/.exec(id)
+  if (m === null) return id
+  const family = m[1] ?? ''
+  return `${family.charAt(0).toUpperCase()}${family.slice(1)} ${m[2]}.${m[3]}`
+}
+
+// The mode word of the status line and the panel header.
+export const modeWord = () =>
+  !facts.operatorOn ? 'operator off' : facts.sharkAgents > 0 ? `orchestrated · ${facts.sharkAgents}` : 'direct'

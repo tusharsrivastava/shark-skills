@@ -1,0 +1,19 @@
+// Short text helpers of the side panel.
+
+/** Cuts `s` to `width` columns with an ellipsis. */
+export const fit = (s: string, width: number) => (s.length > width ? `${s.slice(0, Math.max(1, width - 1))}…` : s)
+
+/** "18 s" under a minute, else "3 min". */
+export const seconds = (ms: number) => (ms < 60_000 ? `${Math.round(ms / 1000)} s` : `${Math.round(ms / 60_000)} min`)
+
+/** Whole minutes: "4 min". */
+export const minutes = (ms: number) => `${Math.max(0, Math.floor(ms / 60_000))} min`
+
+/** "12s ago", "4m ago", "2h ago". */
+export const ago = (at: number) => {
+  const s = Math.max(0, Math.round((Date.now() - at) / 1000))
+  return s < 60 ? `${s}s ago` : s < 3600 ? `${Math.round(s / 60)}m ago` : `${Math.round(s / 3600)}h ago`
+}
+
+/** "shark:code-writer" -> "code-writer". */
+export const laneName = (type: string) => type.replace(/^shark:/, '')

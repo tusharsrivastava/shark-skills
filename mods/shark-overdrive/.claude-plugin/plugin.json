@@ -1,0 +1,117 @@
+{
+  "name": "shark-overdrive",
+  "version": "0.1.0",
+  "description": "Optional add-on for shark that uses Claude Code features (mods: function hooks, panes, prompt sections). Claude Code only. The shark plugin works without it in Codex, Cursor and Claude Code.",
+  "author": {
+    "name": "Tushar Srivastava",
+    "url": "https://github.com/tusharsrivastava"
+  },
+  "homepage": "https://github.com/tusharsrivastava/shark-skills/tree/main/mods/shark-overdrive",
+  "repository": "https://github.com/tusharsrivastava/shark-skills",
+  "license": "MIT",
+  "userConfig": {
+    "statusLine": {
+      "type": "string",
+      "title": "Status line",
+      "description": "shark: the shark line only. shark+command: the shark line, then your statusLine command's output. command: your command's output only.",
+      "options": [
+        "shark",
+        "shark+command",
+        "command"
+      ],
+      "default": "shark"
+    },
+    "operatorStart": {
+      "type": "boolean",
+      "title": "Start the operator",
+      "description": "When the project's Session harness names /shark:operator, ask the model to load it before its first answer.",
+      "default": true
+    },
+    "spinnerVerbs": {
+      "type": "boolean",
+      "title": "Shark spinner words",
+      "description": "Shark verbs on the spinner and on the line that ends a turn.",
+      "default": true
+    },
+    "tips": {
+      "type": "boolean",
+      "title": "Shark tips",
+      "description": "Show the shark working rules as the tips between turns.",
+      "default": true
+    },
+    "theme": {
+      "type": "string",
+      "title": "Desktop theme",
+      "description": "deep-water: the shark theme in the desktop and mobile apps. off: the app's own theme.",
+      "options": [
+        "deep-water",
+        "off"
+      ],
+      "default": "deep-water"
+    },
+    "panesOnStartup": {
+      "type": "boolean",
+      "title": "Open the board at start",
+      "description": "In the fullscreen layout, open the shark board docked beside the transcript when the session starts. The main-screen layout never opens it by itself.",
+      "default": false
+    },
+    "dockSections": {
+      "type": "string",
+      "title": "Side panel blocks",
+      "description": "The blocks of the shark side panel, top to bottom.",
+      "options": [
+        "health,waiting,session",
+        "waiting,health,session",
+        "waiting,session",
+        "waiting,health,lanes,session"
+      ],
+      "default": "health,waiting,session"
+    },
+    "icons": {
+      "type": "string",
+      "title": "Panel icons",
+      "description": "nerd: Nerd Font icons (needs a Nerd Font in the terminal). plain: Unicode symbols that every font draws.",
+      "options": [
+        "nerd",
+        "plain"
+      ],
+      "default": "nerd"
+    },
+    "layout": {
+      "type": "string",
+      "title": "Side panel layout",
+      "description": "auto: the terminal's share, framed blocks when docked. compact: 52 columns. wide: 72 columns. mini: 40 columns, a summary without frames.",
+      "options": [
+        "auto",
+        "compact",
+        "wide",
+        "mini"
+      ],
+      "default": "auto"
+    },
+    "renderDiagrams": {
+      "type": "boolean",
+      "title": "Draw diagrams in replies",
+      "description": "Draw ```mermaid flowcharts and timelines and ```shark-zones boards in replies (terminal). Off: the source shows as code.",
+      "default": true
+    },
+    "reader": {
+      "type": "string",
+      "title": "Document reader",
+      "description": "auto: typeset pictures in kitty and Ghostty (when Typst is installed), text elsewhere. typeset: pictures in any terminal; iTerm2 asks once to allow them (tick Remember my choice). text: always text.",
+      "options": [
+        "auto",
+        "typeset",
+        "text"
+      ],
+      "default": "auto"
+    },
+    "readerShowFiles": {
+      "type": "boolean",
+      "title": "Show files in the reader",
+      "description": "When you ask to show, open or display a Markdown file, Claude opens it in the document reader (as /shark-read does). Off: Claude shows it the usual way.",
+      "default": true
+    }
+  },
+  "types": "./types/index.d.ts"
+}

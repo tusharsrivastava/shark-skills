@@ -1,0 +1,132 @@
+import type { RenderChildren } from 'claude-code'
+
+import { SEPARATOR } from './palette'
+
+// The one pane pattern of the side panel. Every block is a PanelSpec: a header
+// (icon, TITLE, a status word; keys and a stat on the right), an area, and an
+// optional footer. panel() draws it the same way for all: a frame in the
+// block's colour when docked, a thin rule under the header, nothing more.
+
+// The surface's element constructors, as `$.ui.resolve(e)` gives them; the
+// table differs per surface, and JSX only needs callables.
+// biome-ignore lint: see above
+export type El = { Box: any; Text: any; Button: any; Raster?: any }
+
+export type PanelSpec = {
+  key: string
+  icon: string
+  title: string
+  status?: { text: string; colour?: string } // after the title; the block colour by default
+  colour: string // frame, title and the default status colour
+  hasContent: boolean // false dims the frame and the title
+  keys?: RenderChildren // right side of the header: a stat and the key buttons
+  area: RenderChildren
+  footer?: RenderChildren
+}
+
+export type PanelFrame = {
+  framed: boolean // docked: a frame and a rule; inline or mini: the summary
+  focused: boolean // the block that holds the keys draws a bold frame
+  width: number // the columns inside the frame
+  height?: number // a fixed height when docked (the split), else the content's
+  grows?: boolean // takes the rows left over in the dock, so no empty row stays under the footer
+}
+
+/** A thin dull line across `columns`: the rule under a header, or between blocks. */
+export function rule(el: El, key: string, columns: number): RenderChildren {
+  const { Text } = el
+  return (
+    <Text key={key} color={SEPARATOR} wrap="truncate-end">
+      {'─'.repeat(Math.max(1, columns))}
+    </Text>
+  )
+}
+
+function header(el: El, spec: PanelSpec): RenderChildren {
+  const { Box, Text } = el
+  const status = spec.status
+  return (
+    <Box key="header" flexDirection="row" justifyContent="space-between">
+      <Text wrap="truncate-end">
+        <Text weight="bold" color={spec.colour} dimColor={!spec.hasContent}>{`${spec.icon} ${spec.title}`}</Text>
+        {status === undefined ? null : (
+          <Text color={status.colour ?? spec.colour} dimColor={status.colour === undefined && !spec.hasContent}>{`  ${status.text}`}</Text>
+        )}
+      </Text>
+      {spec.keys ?? null}
+    </Box>
+  )
+}
+
+/** Draws one block: header, rule, area, footer; framed when docked. */
+export function panel(el: El, spec: PanelSpec, frame: PanelFrame): RenderChildren {
+  const { Box } = el
+  const footer = spec.footer === undefined ? null : spec.footer
+  if (!frame.framed) {
+    return (
+      <Box key={spec.key} flexDirection="column">
+        {header(el, spec)}
+        {spec.area}
+        {footer}
+      </Box>
+    )
+  }
+  return (
+    <Box
+      key={spec.key}
+      flexDirection="column"
+      borderStyle={frame.focused ? 'bold' : 'round'}
+      borderColor={spec.colour}
+      borderDimColor={!spec.hasContent}
+      paddingX={1}
+      height={frame.height}
+      flexGrow={frame.grows === true ? 1 : 0}
+      flexShrink={0}
+      overflow="hidden"
+    >
+      {header(el, spec)}
+      {rule(el, 'rule', frame.width)}
+      {spec.area}
+      {footer}
+    </Box>
+  )
+}
+
+// ---- Table -------------------------------------------------------------------
+
+/** A column: fixed `width`, or none for the one flexible column. */
+export type Column = { title: string; width?: number }
+
+/**
+ * A small table: a bold header row in `colour`, a rule, then the rows. Each cell
+ * is its own box, clipped to its width, so a long value never wraps the row.
+ */
+export function table(el: El, key: string, columns: Column[], rows: RenderChildren[][], d: { colour: string; width: number }): RenderChildren {
+  const { Box, Text } = el
+  const cell = (c: Column, i: number, content: RenderChildren) => (
+    <Box key={`c-${i}`} width={c.width} flexGrow={c.width === undefined ? 1 : 0} flexShrink={c.width === undefined ? 1 : 0} overflow="hidden">
+      {content}
+    </Box>
+  )
+  return (
+    <Box key={key} flexDirection="column">
+      <Box flexDirection="row">
+        {columns.map((c, i) =>
+          cell(
+            c,
+            i,
+            <Text weight="bold" color={d.colour} wrap="truncate-end">
+              {c.title}
+            </Text>,
+          ),
+        )}
+      </Box>
+      {rule(el, `${key}-rule`, d.width)}
+      {rows.map((row, r) => (
+        <Box key={`${key}-r${r}`} flexDirection="row">
+          {columns.map((c, i) => cell(c, i, row[i] ?? null))}
+        </Box>
+      ))}
+    </Box>
+  )
+}
