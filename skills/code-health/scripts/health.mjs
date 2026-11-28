@@ -14,7 +14,7 @@
  *   health.mjs sarif --out <file> [--only sec,arch,cx]
  *   health.mjs grade [--force] [--json]
  *
- * Commands come from the `## Commands` table of AGENTS.md (or CLAUDE.md): `analyze:file`, `analyze:diff`,
+ * Commands come from the `## Commands` table of AGENTS.md (or CLAUDE.md; AGENTS.local.md rows win): `analyze:file`, `analyze:diff`,
  * `arch:check`, `analyze:full`. A cell can hold several commands (several code spans, or `&&`). Each command writes
  * SARIF or Lizard output to stdout, or to `{out}`. Placeholders: `{file}`, `{base}`, `{out}`.
  *
@@ -49,6 +49,9 @@ export const DEFAULT_BUDGETS = {
 export const SOURCE_EXT =
   /\.(py|pyi|js|mjs|cjs|jsx|ts|tsx|mts|cts|go|rs|java|kt|kts|scala|rb|php|cs|c|h|cc|cpp|cxx|hpp|swift|m|mm|lua|dart|vue|svelte|sol|ex|exs|erl)$/i;
 const PROJECT_FILES = ["CLAUDE.md", "AGENTS.md", ".claude/CLAUDE.md"];
+// A file of this machine, not committed: its `## Commands` rows and `## Quality budgets` win, key by key, over the
+// project file's. For a repository whose project file is shared text (a template), or a person who tries rows first.
+const LOCAL_FILES = ["AGENTS.local.md", "CLAUDE.local.md"];
 const DIGEST_CHARS = 1500;
 const MESSAGE_CHARS = 120;
 
@@ -101,7 +104,12 @@ export function readCommands(text) {
 
 /** The `## Quality budgets` values merged over the defaults. */
 export function readBudgets(text) {
-  const out = { ...DEFAULT_BUDGETS };
+  return { ...DEFAULT_BUDGETS, ...ownBudgets(text) };
+}
+
+/** Only the budgets that `text` sets. */
+function ownBudgets(text) {
+  const out = {};
   const body = section(text, "Quality budgets");
   if (!body) return out;
   for (const line of body.split("\n")) {
@@ -117,7 +125,14 @@ export function readBudgets(text) {
 
 /** Whether the project opted in to code-health: an `analyze:*` or `arch:check` row with a real command. */
 export function optedIn(text) {
-  return Object.keys(readCommands(text)).some((k) => /^(analyze:|arch:)/.test(k));
+  return hasAnalyzeRow(readCommands(text));
+}
+
+const hasAnalyzeRow = (commands) => Object.keys(commands).some((k) => /^(analyze:|arch:)/.test(k));
+
+/** Whether a loaded project opted in, from the project file or the local file. */
+export function projectOptedIn(project) {
+  return hasAnalyzeRow(project.commands);
 }
 
 function git(root, args, opts = {}) {
@@ -146,7 +161,11 @@ export function loadProject(cwd) {
     }
   }
   const gitDir = top ? git(root, ["rev-parse", "--absolute-git-dir"])?.trim() : null;
-  return { root, text, file, commands: readCommands(text), budgets: readBudgets(text), gitDir };
+  const localFile = LOCAL_FILES.find((name) => existsSync(join(root, name))) ?? null;
+  const localText = localFile ? readFileSync(join(root, localFile), "utf8") : "";
+  const commands = { ...readCommands(text), ...readCommands(localText) };
+  const budgets = { ...readBudgets(text), ...ownBudgets(localText) };
+  return { root, text, file, localFile, commands, budgets, gitDir };
 }
 
 // ---------------------------------------------------------------- analyzers

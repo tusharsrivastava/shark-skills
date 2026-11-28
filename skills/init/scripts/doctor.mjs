@@ -17,7 +17,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, readdirSync, realpathSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { cmdFile, loadProject, optedIn, readCommands } from "../../code-health/scripts/health.mjs";
+import { cmdFile, loadProject, projectOptedIn } from "../../code-health/scripts/health.mjs";
 import { dataDir, debugpyEnv, PLUGIN_ROOT, toolEnv } from "../../code-health/scripts/toolenv.mjs";
 
 export { PLUGIN_ROOT };
@@ -198,8 +198,8 @@ export function checkCodeHealth(root, langs, { env = process.env, data = dataDir
   const items = [];
   const tenv = toolEnv(env, data);
   const project = loadProject(root);
-  const rows = readCommands(project.text);
-  const opted = optedIn(project.text);
+  const rows = project.commands;
+  const opted = projectOptedIn(project);
   const rowText = [...(rows["analyze:file"] ?? []), ...(rows["analyze:full"] ?? [])].join(" ");
   // A tool is needed when the project has no rows yet (init proposes it), or when a row runs it as a command.
   const wants = (tool) => !opted || new RegExp(`(^|[\\s/])${tool}(?=\\s|$)`).test(rowText);
@@ -297,7 +297,7 @@ export function checkGuards(root, files) {
   items.push(real ? item("guards", "invariants", "ok", "## Invariants has rules: shark:invariant-guard checks them")
     : item("guards", "invariants", "warn", "## Invariants has no rule: shark:invariant-guard has nothing to check"));
 
-  const rows = readCommands(text);
+  const rows = project.commands;
   if (rows["arch:check"]) items.push(item("guards", "arch:check row", "ok", rows["arch:check"].join(" and ")));
   else {
     let found = null;

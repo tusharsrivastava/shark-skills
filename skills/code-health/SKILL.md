@@ -85,7 +85,9 @@ or timed out.
 ## 4. Set it up in a project
 
 `/shark:init` does this setup and checks it (`skills/init/scripts/doctor.mjs`). By hand: add the rows to AGENTS.md ›
-Commands, and run `health.mjs rules add` to copy the starter rules of this skill to `.shark/rules/`:
+Commands, and run `health.mjs rules add` to copy the starter rules of this skill to `.shark/rules/`. To keep the rows
+on one machine only, put the same `## Commands` and `## Quality budgets` tables in `AGENTS.local.md` (or
+`CLAUDE.local.md`) and add that file to `.gitignore`: its rows and budgets win over AGENTS.md, key by key.
 
 | Key | Example (Python and TS) |
 | --- | --- |

@@ -176,7 +176,7 @@ export async function review(input, { budgetMs = BUDGET_MS } = {}) {
   const h = await health();
   const sid = input.session_id;
   const { session, all } = await projects(input.cwd || process.cwd());
-  const active = all.filter(({ project }) => h.optedIn(project.text) && String(project.budgets["hook.review"] ?? "on").toLowerCase() !== "off");
+  const active = all.filter(({ project }) => h.projectOptedIn(project) && String(project.budgets["hook.review"] ?? "on").toLowerCase() !== "off");
   if (!active.length) return null;
 
   const state = loadState(sid);

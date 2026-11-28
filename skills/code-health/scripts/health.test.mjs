@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { DEFAULT_BUDGETS, delta, digest, functionKeys, main, readBudgets, readCommands } from "./health.mjs";
+import { DEFAULT_BUDGETS, delta, digest, functionKeys, loadProject, main, projectOptedIn, readBudgets, readCommands } from "./health.mjs";
 
 const SCRIPT = fileURLToPath(new URL("./health.mjs", import.meta.url));
 const SAST = fileURLToPath(new URL("./testdata/fake-sast.mjs", import.meta.url));
@@ -65,6 +65,34 @@ describe("AGENTS.md rows", () => {
     assert.equal(b["hook.review"], "off");
     assert.equal(b["hook.edit"], undefined, "the per-edit hook is gone: its key is not read");
     assert.equal(b["ccn.block"], 20);
+  });
+});
+
+describe("local rows (AGENTS.local.md)", () => {
+  const LOCAL = `## Commands\n\n| Key | Command | Limit or note |\n| --- | --- | --- |\n| \`analyze:file\` | \`node ${SAST} {file}\` | local |\n\n## Quality budgets\n\n| Key | Default | Meaning |\n| --- | --- | --- |\n| \`ccn.warn\` | 7 | x |\n`;
+  test("a local file alone opts the project in; its rows and budgets apply, the project file's text stays its own", () => {
+    const dir = repo({ "src/q.py": SAFE }, { file: false });
+    assert.equal(projectOptedIn(loadProject(dir)), false);
+    write(dir, { "AGENTS.local.md": LOCAL });
+    const p = loadProject(dir);
+    assert.equal(projectOptedIn(p), true);
+    assert.deepEqual(p.commands["analyze:file"], [`node ${SAST} {file}`]);
+    assert.deepEqual(p.commands["gate:fast"], ["pytest"], "rows the local file does not name come from the project file");
+    assert.equal(p.budgets["ccn.warn"], 7);
+    assert.equal(p.budgets["ccn.block"], 20);
+    assert.equal(p.localFile, "AGENTS.local.md");
+    assert.doesNotMatch(p.text, /local \|/, "the project text is not mixed with the local file");
+    write(dir, { "src/q.py": UNSAFE });
+    assert.equal(main(["file", "src/q.py"], dir).code, 1, "the local row runs");
+  });
+  test("a local row wins over the project file's row with the same key; a project budget the local file leaves out stays", () => {
+    const dir = repo({}, { budgets: "## Quality budgets\n\n| Key | Default | Meaning |\n| --- | --- | --- |\n| `nloc.warn` | 40 | x |\n" });
+    write(dir, { "CLAUDE.local.md": LOCAL });
+    const p = loadProject(dir);
+    assert.deepEqual(p.commands["analyze:file"], [`node ${SAST} {file}`]);
+    assert.equal(p.budgets["nloc.warn"], 40);
+    assert.equal(p.budgets["ccn.warn"], 7);
+    assert.equal(p.localFile, "CLAUDE.local.md");
   });
 });
 
