@@ -91,12 +91,70 @@ export function shellTokens(command) {
     .filter((t) => t && !t.startsWith("-") && !t.startsWith("$"));
 }
 
+/** The command without the bodies of its heredocs: the shell never expands a glob in a heredoc body. */
+function withoutHeredocBodies(command) {
+  const lines = command.split("\n");
+  const out = [];
+  for (let i = 0; i < lines.length; i++) {
+    out.push(lines[i]);
+    for (const m of lines[i].matchAll(/<<(-?)\s*(['"]?)([\w.-]+)\2/g)) {
+      const end = (l) => (m[1] ? l.replace(/^\t+/, "") : l) === m[3];
+      while (i + 1 < lines.length && !end(lines[i + 1])) i++;
+      i++;
+    }
+  }
+  return out.join("\n");
+}
+
+/**
+ * The words of a command that the shell expands as globs: a `*` or `?` outside quotes, not escaped, and not in a
+ * heredoc body. A regex such as `'s/.*=//'` is not one; `cat .*` is. Words split as shellTokens splits them.
+ */
+export function globWords(command) {
+  const words = [];
+  let word = [];
+  for (const ch of [...shellChars(withoutHeredocBodies(command)), null]) {
+    if (ch) {
+      word.push(ch);
+      continue;
+    }
+    // A quoted or escaped `*` or `?` is a plain character: `x` keeps it from acting as a wildcard below.
+    if (word.some((x) => x.wild)) words.push(word.map((x) => (x.wild || !isWild(x.c) ? x.c : "x")).join(""));
+    word = [];
+  }
+  return words.filter((w) => !w.startsWith("-") && !w.startsWith("$"));
+}
+
+const isWild = (c) => c === "*" || c === "?";
+
+/**
+ * The characters that the shell sees after quotes and escapes, in order: { c, wild } (wild: a `*` or `?` outside
+ * quotes and not escaped), or null where a word ends (as shellTokens splits).
+ */
+function shellChars(s) {
+  const out = [];
+  let quote = null;
+  for (let i = 0; i < s.length; i++) {
+    const c = s[i];
+    if (quote) {
+      if (c === quote) quote = null;
+      else out.push({ c, wild: false });
+    } else if (c === "\\") out.push({ c: s[++i] ?? "", wild: false });
+    else if (c === "'" || c === '"') quote = c;
+    else out.push(/[\s;&|<>()=`]/.test(c) ? null : { c, wild: isWild(c) });
+  }
+  return out;
+}
+
 export function checkBash(command, cwd, projectDir, policy, { wildcards = true } = {}) {
   for (const token of shellTokens(command)) {
     const rel = toRelative(token, cwd, projectDir);
     const hit = secretFor(rel, policy);
     if (hit) return { path: token, pattern: hit };
-    if (wildcards && /[*?]/.test(token) && basename(token).replace(/[*?]/g, "")) {
+  }
+  // Only the words that the shell expands can name a secret file by a wildcard.
+  for (const token of wildcards ? globWords(command) : []) {
+    if (basename(token).replace(/[*?]/g, "")) {
       const tokenRegex = globToRegExp(basename(token));
       for (const pattern of policy.secrets) {
         const sample = basename(sampleOf(pattern));

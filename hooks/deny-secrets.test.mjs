@@ -113,6 +113,25 @@ describe("Bash", () => {
   for (const command of allowed) test(`allows: ${command}`, () => assert.equal(call(dir, "Bash", { command }), null));
 });
 
+describe("Bash: a wildcard that the shell does not expand", () => {
+  // Seen 2026-11-28 and 2026-11-29: commands with a regex `.*` in quotes or in a heredoc were blocked as a glob of
+  // the secret files. The shell expands a `*` or `?` only outside quotes and outside a heredoc body; a secret name
+  // written out stays blocked everywhere.
+  const dir = project({ "AGENTS.md": AGENTS });
+  // `\.*` escapes only the dot: the shell still expands `.*`.
+  const blocked = ["cat .*", "cat \\.*", "cat .e*", "cat ./*.pem", 'cat ".env"', "cat '.env.local'", "python3 - <<'EOF'\nopen('.env').read()\nEOF"];
+  const allowed = [
+    "sed -n 's/.*=//p' notes.txt",
+    'grep -E "^x.*y$" src/a.py',
+    "python3 - <<'EOF'\nimport re\nre.sub(r'x.*', '', s)\nEOF",
+    "cat <<EOF > notes.txt\nany .* text\nEOF",
+    "grep -n 'a\\.*b' src",
+    "ls src/*.py",
+  ];
+  for (const command of blocked) test(`blocks: ${JSON.stringify(command)}`, () => assert.ok(call(dir, "Bash", { command }), command));
+  for (const command of allowed) test(`allows: ${JSON.stringify(command)}`, () => assert.equal(call(dir, "Bash", { command }), null));
+});
+
 describe("debugger tools", () => {
   const dir = project({ "AGENTS.md": AGENTS });
   const tools = ["mcp__plugin_shark_mcp-debugger__evaluate_expression", "mcp__mcp-debugger__evaluate_expression"];
