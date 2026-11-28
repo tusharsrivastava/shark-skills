@@ -46,6 +46,9 @@ Treat a digest like a failing test:
 3. **A layer violation (`arch/...`) is a shared decision.** Do not change the architecture rule and do not allow
    it. Return it to your caller with the import that you need and why.
 
+A file that a tool generates (its header says "do not edit") is not yours to fix: mark it in `.gitattributes` with
+`<path> linguist-generated=true`, and the review and the grade skip it. Never mark a file that people edit.
+
 A digest about a line that you did not change is still yours when your change caused it (for example, a function
 that crossed the complexity budget because you added a branch).
 

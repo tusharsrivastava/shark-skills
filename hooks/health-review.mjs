@@ -201,7 +201,7 @@ function pendingWork(h, active, state) {
     // Only the files that changed since their last review: a reviewed finding is claimed, so a file that did not
     // change has nothing new to tell.
     const seen = (state.reviewed[key] ??= {});
-    const files = changed(project.root, state.bases[key], isSource).filter((p) => seen[p] !== signature(project.root, p));
+    const files = h.withoutGenerated(project.root, changed(project.root, state.bases[key], isSource)).filter((p) => seen[p] !== signature(project.root, p));
     if (files.length) work.push({ project, key, files, base: state.bases[key] });
   }
   return work;

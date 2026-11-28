@@ -138,10 +138,28 @@ export function projectOptedIn(project) {
 }
 
 function git(root, args, opts = {}) {
-  const r = spawnSync("git", args, { cwd: root, encoding: opts.encoding ?? "utf8", maxBuffer: 256 * 1024 * 1024 });
+  const r = spawnSync("git", args, { cwd: root, encoding: opts.encoding ?? "utf8", maxBuffer: 256 * 1024 * 1024, input: opts.input });
   return r.status === 0 ? r.stdout : null;
 }
 
+/**
+ * The paths that `.gitattributes` marks generated (`linguist-generated`, the attribute that GitHub also reads). A tool
+ * writes such a file and nobody edits it, so code-health does not review or grade it.
+ */
+export function generatedPaths(root, paths) {
+  if (!paths.length) return new Set();
+  const out = git(root, ["check-attr", "-z", "--stdin", "linguist-generated"], { input: paths.join("\0") }) ?? "";
+  const parts = out.split("\0");
+  const marked = new Set();
+  for (let i = 0; i + 2 < parts.length; i += 3) if (parts[i + 2] === "true" || parts[i + 2] === "set") marked.add(parts[i]);
+  return marked;
+}
+
+/** `paths` without the generated ones (generatedPaths). */
+export function withoutGenerated(root, paths) {
+  const marked = generatedPaths(root, paths);
+  return paths.filter((p) => !marked.has(p));
+}
 
 export function loadProject(cwd) {
   const top = git(cwd, ["rev-parse", "--show-toplevel"]);
@@ -511,9 +529,10 @@ function changedFiles(project, base) {
   const { root } = project;
   const tracked = git(root, ["diff", "--name-only", "--no-renames", base]) ?? "";
   const untracked = git(root, ["ls-files", "--others", "--exclude-standard"]) ?? "";
-  return [...new Set([...tracked.split("\n"), ...untracked.split("\n")])]
+  const files = [...new Set([...tracked.split("\n"), ...untracked.split("\n")])]
     .map((s) => s.trim())
     .filter((p) => p && SOURCE_EXT.test(p) && existsSync(join(root, p)));
+  return withoutGenerated(root, files);
 }
 
 function saveLast(project, findings) {
@@ -586,7 +605,7 @@ export function cmdDiff(project, { base = "HEAD" } = {}) {
 }
 
 function trackedSources(project) {
-  return (git(project.root, ["ls-files"]) ?? "").split("\n").filter((p) => p && SOURCE_EXT.test(p));
+  return withoutGenerated(project.root, (git(project.root, ["ls-files"]) ?? "").split("\n").filter((p) => p && SOURCE_EXT.test(p)));
 }
 
 function fullFindings(project) {
@@ -596,7 +615,9 @@ function fullFindings(project) {
     const run = runRow(full, {}, { cwd: project.root, budgets: project.budgets });
     const fns = functionKeys(functionsOf(run.log, { root: project.root }), read);
     const flat = fingerprint(flatten(run.log, { root: project.root }), read, fns);
-    return { findings: flat, functions: fns, errors: run.errors, failed: run.failed };
+    const marked = generatedPaths(project.root, [...new Set([...flat, ...fns].map((x) => x.file))]);
+    const kept = (x) => !marked.has(x.file);
+    return { findings: flat.filter(kept), functions: fns.filter(kept), errors: run.errors, failed: run.failed };
   }
   const cmds = project.commands["analyze:file"];
   if (!cmds) return null;

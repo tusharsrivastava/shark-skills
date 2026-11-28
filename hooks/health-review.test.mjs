@@ -277,3 +277,16 @@ describe("the review base for other tools", () => {
     assert.equal(r.stdout, "");
   });
 });
+
+describe("generated files", () => {
+  test("a changed file that .gitattributes marks linguist-generated is not reviewed at the stop", async () => {
+    const dir = repo();
+    write(dir, { ".gitattributes": "gen/*.py linguist-generated=true\n", "gen/q.py": UNSAFE });
+    git(dir, "add", "-A");
+    git(dir, "commit", "-qm", "gen");
+    const input = stop(dir);
+    await start({ ...input, hook_event_name: "SessionStart" });
+    write(dir, { "gen/q.py": UNSAFE2 });
+    assert.equal(await review(input), null);
+  });
+});

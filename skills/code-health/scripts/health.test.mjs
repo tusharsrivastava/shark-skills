@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { DEFAULT_BUDGETS, delta, digest, functionKeys, loadProject, main, projectOptedIn, readBudgets, readCommands } from "./health.mjs";
+import { DEFAULT_BUDGETS, delta, digest, functionKeys, generatedPaths, loadProject, main, projectOptedIn, readBudgets, readCommands } from "./health.mjs";
 
 const SCRIPT = fileURLToPath(new URL("./health.mjs", import.meta.url));
 const SAST = fileURLToPath(new URL("./testdata/fake-sast.mjs", import.meta.url));
@@ -375,5 +375,27 @@ describe("arch:check with import-linter", () => {
     const r = main(["arch"], dir);
     assert.equal(r.code, 0, r.text);
     assert.equal(r.findings.length, 0);
+  });
+});
+
+describe("generated files (.gitattributes linguist-generated)", () => {
+  // Seen 2026-11-29: the stop review blocked on 6 complexity findings in make-colors.js, a file that a tool generates
+  // and whose header says not to edit it. A file that .gitattributes marks linguist-generated is not reviewed or graded.
+  const ATTR = { ".gitattributes": "gen/*.py linguist-generated=true\n" };
+  test("generatedPaths lists only the marked files", () => {
+    const dir = repo({ ...ATTR, "gen/colors.py": SAFE, "src/q.py": SAFE });
+    assert.deepEqual([...generatedPaths(dir, ["gen/colors.py", "src/q.py"])], ["gen/colors.py"]);
+    assert.deepEqual([...generatedPaths(dir, [])], []);
+  });
+  test("diff does not review a changed generated file", () => {
+    const dir = repo({ ...ATTR, "gen/colors.py": SAFE, "src/q.py": SAFE });
+    write(dir, { "gen/colors.py": branches("unpack", 30), "src/q.py": branches("mine", 30) });
+    const r = main(["diff"], dir);
+    assert.deepEqual([...new Set(r.findings.map((f) => f.file))], ["src/q.py"]);
+  });
+  test("the grade does not count a generated file", () => {
+    const dir = repo({ ...ATTR, "gen/colors.py": branches("unpack", 30), "src/q.py": SAFE });
+    const quality = main(["grade", "--force"], dir).grade.dimensions.find((d) => d.name === "quality");
+    assert.equal(quality.score, 100);
   });
 });
