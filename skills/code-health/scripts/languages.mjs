@@ -87,7 +87,10 @@ export function coveredLanguages(cmds, root) {
   return out;
 }
 
-/** The security languages of the files that have at least 10% of the source files and 3 files, largest first. */
+/**
+ * The security languages of the files that have at least 10% of the source files and 3 files, largest first; in a
+ * small project where no language has 3 files, its largest language.
+ */
 export function mainLanguages(files) {
   const counts = {};
   for (const f of files) {
@@ -95,10 +98,9 @@ export function mainLanguages(files) {
     if (lang) counts[SECURITY_LANG[lang] ?? lang] = (counts[SECURITY_LANG[lang] ?? lang] ?? 0) + 1;
   }
   const total = Object.values(counts).reduce((a, b) => a + b, 0);
-  return Object.entries(counts)
-    .filter(([, n]) => n >= 3 && n >= total * 0.1)
-    .sort((a, b) => b[1] - a[1])
-    .map(([l]) => l);
+  const ranked = Object.entries(counts).sort((a, b) => b[1] - a[1]);
+  const main = ranked.filter(([, n]) => n >= 3 && n >= total * 0.1).map(([l]) => l);
+  return main.length || !ranked.length ? main : [ranked[0][0]];
 }
 
 /** The main languages of `files` that no command of the row covers; none when the row has no command. */

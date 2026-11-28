@@ -25,6 +25,11 @@ describe("mainLanguages", () => {
     const files = [...Array(20).fill("a.go"), ...Array(3).fill("b.py"), "c.rb"];
     assert.deepEqual(mainLanguages(files), ["go", "python"]);
   });
+  test("a small project (no language with 3 files): its largest language is the main one", () => {
+    // Seen 2026-11-29: a 2-file JS project with no rule had no main language, so security graded A+ again.
+    assert.deepEqual(mainLanguages(["src/a.js", "test/a.test.js", "README.md"]), ["javascript"]);
+    assert.deepEqual(mainLanguages(["README.md"]), []);
+  });
   test("JavaScript and TypeScript count together as one language for security", () => {
     assert.deepEqual(mainLanguages(["a.ts", "b.tsx", "c.js", "d.mjs"]), ["javascript"]);
   });
