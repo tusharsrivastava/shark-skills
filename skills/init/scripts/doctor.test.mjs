@@ -149,6 +149,14 @@ describe("unsafe or broken tools", () => {
     const r = doctor(dir, { env: bin({}), smoke: false });
     assert.match(byItem(r, "arch:check row").fix.command, /depcruise --output-type json \./);
   });
+
+  // Seen 2026-11-29: the suggested golangci-lint row printed text, and health.mjs read only SARIF: the row always
+  // failed. golangci-lint v2 prints SARIF to stdout with these flags; --show-stats=false keeps its summary out of it.
+  test("a golangci-lint config with depguard gets a row that prints SARIF only", () => {
+    const dir = repo({ "go.mod": "module x\n", ".golangci.yml": "linters:\n  settings:\n    depguard:\n      rules: {}\n" });
+    const r = doctor(dir, { env: bin({}), smoke: false });
+    assert.match(byItem(r, "arch:check row").fix.command, /golangci-lint run --enable-only depguard --show-stats=false --output\.sarif\.path stdout \.\/\.\.\./);
+  });
 });
 
 describe("command line", () => {

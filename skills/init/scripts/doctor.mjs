@@ -343,7 +343,7 @@ export function checkCodeHealth(root, langs, { env = process.env, data = dataDir
 const ARCH_CONFIGS = [
   [/^\.importlinter$|^setup\.cfg$|^pyproject\.toml$/, /importlinter/, "import-linter", "lint-imports"],
   [/^\.dependency-cruiser\.(c?js|json|mjs)$/, null, "dependency-cruiser", "npx depcruise --output-type json ."],
-  [/^\.golangci\.ya?ml$/, /depguard/, "golangci-lint depguard", "golangci-lint run --enable-only depguard ./..."],
+  [/^\.golangci\.ya?ml$/, /depguard/, "golangci-lint depguard", "golangci-lint run --enable-only depguard --show-stats=false --output.sarif.path stdout ./..."],
 ];
 
 /**
