@@ -70,8 +70,8 @@ shark-overdrive puts the state of your session beside the chat, so you see it wi
 
 | Block | What it shows | Keys |
 | --- | --- | --- |
-| **Code health** | The grade (quality, architecture, security, known issues), the last test run, and the new issues in your changes since the session started (or only the uncommitted ones) | `d` details, `h` rescan, `v` session or live |
-| **Waiting** | The questions and the "taken by default" choices of Claude's last reply, and the open items of your handoff file | `1`-`9` explain, `a` answer |
+| **Code health** | The grade (quality, architecture, security, known issues; any blocker or failing test caps it at C), the last test run, and the new issues in your changes since the session started (or only the uncommitted ones) | `d` details, `h` rescan, `v` session or live |
+| **Waiting** | The open questions and "taken by default" choices in the decisions store (`.shark/decisions.jsonl`, written by `shark:handoff`) | `1`-`9` explain, `a` answer |
 | **Session** | Tool activity, the last gate and its time, the changed files and the branch | `r` refresh |
 
 It also adds a reader for Markdown files, with diagrams drawn in the terminal and a band to comment section by section:

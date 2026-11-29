@@ -1,0 +1,76 @@
+# shark kit and shark-overdrive
+
+**Outcome:** the shark kit (`shark-skills`) holds what shark does, and it works in any agent. shark-overdrive is a
+Claude mods interface that runs the kit's scripts and draws what they give. The two places where the pane computed
+facts itself (test results, the handoff file) moved into the kit on 2026-11-29; see "Closed gaps".
+
+Labels: **observed** = read in the code on 2026-11-29; **inferred** = my reading of the design.
+
+## The layers
+
+```mermaid
+flowchart TD
+  P[shark-overdrive: side pane, reader, status line] -->|fills a prompt line| U[Person]
+  P -->|runs, reads the JSON| K[Kit scripts: health, grade, decisions, doctor]
+  U -->|asks, answers| M[Model in any agent]
+  S[Kit skills, agents, output style] -->|say how to work| M
+  H[Kit hooks: secrets guard, stop review] -->|guard each step| M
+  M -->|runs| K
+  K -->|the only writer| R[Repository state: AGENTS.md, HANDOFF.md, .shark/]
+```
+
+How to read it (observed):
+
+- **The repository is the state.** `AGENTS.md` holds the commands and rules, `HANDOFF.md` holds Next and Queue,
+  `.shark/decisions.jsonl` holds questions and decisions, and `.shark/rules/` holds the security rules.
+- **The kit is the logic.** Only kit scripts write the state or turn it into facts: grades, findings, open questions.
+  Each one runs from a shell with no Claude Code present (`node skills/.../x.mjs`).
+- **The pane is a view.** It starts the kit scripts with `$.process.run`, reads their JSON, and draws it. A key or a
+  click puts a line in the prompt. The model then acts with the kit. The pane never writes the state.
+
+## What each side owns
+
+| Capability | Kit (shark-skills) | shark-overdrive | Pane-only logic? |
+| --- | --- | --- | --- |
+| Session harness | `skills/operator`, `## Session harness` rule | Adds the start line until the operator loads; shows "operator off" | No: it enforces a kit rule |
+| Code-health grade | `health.mjs grade`, `grade.mjs` (blocker cap at C) | `grades.ts` runs `grade --json`, `health-view.tsx` draws it | No |
+| Session review | `health.mjs diff`, `hooks/health-review.mjs` (stop review, `base`) | `health.ts` runs `diff`, `v` switches session or live | No |
+| Questions and decisions | `decisions.mjs` and `.shark/decisions.jsonl` | Waiting block: `list --open --json`; `1-9` explains, `a` answers | No |
+| Tests row and test cap | `hooks/test-results.mjs` records each test run; `grade` caps at C on failing tests | Draws the grade's `tests` | No |
+| Next and Queue | `skills/handoff` (format); `health.mjs handoff --json` | Runs `handoff --json` | No |
+| Secrets guard, wide commits | `hooks/deny-secrets.mjs`, `hooks/wide-commits.mjs` | none | No |
+| Tool setup | `doctor.mjs`, `skills/init` (fullscreen offer included) | none | No |
+| Document reader | none | `hooks/reader/`, `show_document` tool, Typst, diagrams | UI only: drawing, no project facts |
+| Lanes, activity sonar | Agent briefs (`skills/operator`) | Agent and tool events, drawn live | UI only: telemetry |
+| Status line, spinner, tips, theme | none | `register.ts`, settings pane | UI only |
+
+## Closed gaps
+
+1. **Test results and the test cap** (decision D-20261129-ed58). The pane read pass and fail counts from Bash output
+   and capped the grade itself, so `health.mjs grade` and the pane could disagree. Now the kit hook
+   `hooks/test-results.mjs` (PostToolUse and PostToolUseFailure on Bash) records the last test run in
+   `.git/shark-health/tests.json`. `grade` adds it on each read, outside its cache, and caps at C while tests fail.
+2. **The handoff Next and Queue** (decision D-20261129-3d9b). The pane parsed `HANDOFF.md` with its own parser, next
+   to the one in `health.mjs`. Now `health.mjs handoff --json` is the one reader, and the pane runs it.
+
+One small duplicate stays (observed): the pane still names the last gate command for the Session block
+(`gateName` in `board-pane.tsx`), with its own list of test runners, next to `test-runs.mjs`. It only labels a
+row; it decides no grade.
+
+## Rules for what we build next (inferred, for you to confirm)
+
+- **A new capability starts in the kit:** a script with a JSON output, tests, and a skill that tells the model when
+  to use it. It must work in a plain terminal.
+- **The pane only draws and prompts.** It runs kit scripts and reads repository files through them. It never
+  writes state, and it never decides a grade, a status or a question.
+- **Interaction goes through the model.** A key or a click fills a prompt line. The model then acts with the kit
+  (for example, `decisions.mjs answer`). Each change then also goes through the kit's own checks.
+- **UI-only features stay in the mod:** the reader, the sonar, the status line, the spinner and the theme.
+- **One format for each fact:** each piece of state has one file and one kit script that reads it.
+
+## Not verified
+
+- I didn't measure whether `$.process.run` on each turn end costs too much in a large repository. The grade and the
+  review use caches; `decisions.mjs list` reads one small file.
+- The mod finds the kit through the shark data folder (`plugin-root`). If shark isn't installed, the pane shows no
+  questions and no grade. I haven't tested that from a clean marketplace install.

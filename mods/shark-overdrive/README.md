@@ -15,7 +15,7 @@ only in Claude Code. The shark plugin works without it in Codex, Cursor and Clau
 
 | Part | What it does |
 | --- | --- |
-| Board (`/shark-pane`) | A side panel with three blocks: **Code health** (the grade of `shark:code-health` and the new issues in your changes), **Waiting** (the questions and the "taken by default" choices of the last reply, and the handoff items) and **Session** (tool activity, the last gate, the changed files). In Waiting, a click or `1`-`9` asks Claude to explain a question, and `a` adds an answer line to the prompt. |
+| Board (`/shark-pane`) | A side panel with three blocks: **Code health** (the grade of `shark:code-health` as the kit gives it, the last test run, and the new issues in your changes), **Waiting** (the open questions and the "taken by default" choices in the kit's decisions store, `.shark/decisions.jsonl`) and **Session** (tool activity, the last gate, the changed files). In Waiting, a click or `1`-`9` asks Claude to explain a question, and `a` adds an answer line to the prompt. |
 | Reader (`/shark-read <file.md>`) | Shows a Markdown file in the transcript, typeset when Typst is installed. A band above the prompt picks a section, and `c` starts a review comment on it. When you ask Claude to show a Markdown file, Claude opens it here (setting `readerShowFiles`). |
 | Diagrams | Draws ```` ```mermaid ```` flowcharts and timelines and ```` ```shark-zones ```` boards in replies. |
 | Look | The shark status line, spinner words, tips and the deep-water desktop theme. |
