@@ -46,14 +46,22 @@ function header(el: El, spec: PanelSpec): RenderChildren {
   const { Box, Text } = el
   const status = spec.status
   return (
+    // The title and status shrink and are cut at the end; the keys keep their width and one space before them.
+    // Seen 2026-11-29: "C · 2 failing tests" ran into "d: details" with no space.
     <Box key="header" flexDirection="row" justifyContent="space-between">
-      <Text wrap="truncate-end">
-        <Text weight="bold" color={spec.colour} dimColor={!spec.hasContent}>{`${spec.icon} ${spec.title}`}</Text>
-        {status === undefined ? null : (
-          <Text color={status.colour ?? spec.colour} dimColor={status.colour === undefined && !spec.hasContent}>{`  ${status.text}`}</Text>
-        )}
-      </Text>
-      {spec.keys ?? null}
+      <Box flexGrow={1} flexShrink={1} overflow="hidden">
+        <Text wrap="truncate-end">
+          <Text weight="bold" color={spec.colour} dimColor={!spec.hasContent}>{`${spec.icon} ${spec.title}`}</Text>
+          {status === undefined ? null : (
+            <Text color={status.colour ?? spec.colour} dimColor={status.colour === undefined && !spec.hasContent}>{`  ${status.text}`}</Text>
+          )}
+        </Text>
+      </Box>
+      {spec.keys === undefined ? null : (
+        <Box flexShrink={0} marginLeft={1}>
+          {spec.keys}
+        </Box>
+      )}
     </Box>
   )
 }
