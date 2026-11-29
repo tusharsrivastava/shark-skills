@@ -1,11 +1,11 @@
 {
-  "fingerprint": "sha256:5bf74f78b82cf0e9a59c59e232dbdbd6f6f5a41a686f9bd16090e3aefbd6638a",
-  "files": 272,
-  "ranAt": "2026-11-29T10:23:39.711Z",
+  "fingerprint": "sha256:3df68d991d5a0c1ca44af9ab2b3dbf4f0a3d196e5a281f8f7cec02525e58b507",
+  "files": 300,
+  "ranAt": "2026-11-29T20:35:53.817Z",
   "claudeVersion": "2.1.326",
-  "costUsd": 3.02,
-  "casesPassed": 17,
-  "casesTotal": 17,
+  "costUsd": 4.02,
+  "casesPassed": 19,
+  "casesTotal": 19,
   "cases": [
     {
       "name": "fix-no-comments",
@@ -133,6 +133,28 @@
       "tags": [
         "bash",
         "routing"
+      ],
+      "runs": 1,
+      "runsPassed": 1,
+      "score": 1,
+      "passed": true
+    },
+    {
+      "name": "review-nitpick-trap",
+      "tags": [
+        "bash",
+        "review"
+      ],
+      "runs": 1,
+      "runsPassed": 1,
+      "score": 1,
+      "passed": true
+    },
+    {
+      "name": "review-rubber-stamp",
+      "tags": [
+        "bash",
+        "review"
       ],
       "runs": 1,
       "runsPassed": 1,
