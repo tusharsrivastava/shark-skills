@@ -11,3 +11,4 @@
 {"v":1,"at":"2026-11-29T08:35:38.576Z","id":"D-20261129-6e08","op":"answer","answer":"yes: doc-writer defaults to mermaid flowchart or gantt","by":"owner"}
 {"v":1,"at":"2026-11-29T08:50:25.337Z","id":"D-20261129-b134","op":"answer","answer":"confirmed: the kit owns logic and state; the pane only draws and prompts","by":"owner"}
 {"v":1,"at":"2026-11-29T08:50:25.529Z","id":"D-20261129-73b0","op":"answer","answer":"commit and run the evals: yes; push: not asked yet","by":"owner"}
+{"v":1,"at":"2026-11-29T09:15:35.765Z","id":"D-20261129-29e5","op":"ask","question":"Test counts are lost when the model pipes the test output through tail or grep (Node prints its summary mid-output on a failure). Fix how?","options":["count the failing-tests section as a fallback (partial)","a code-authoring rule: run test commands whole","both"],"recommend":"both: the rule prevents it, the fallback still catches the failing count","scope":"code-health"}
