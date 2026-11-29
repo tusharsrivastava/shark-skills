@@ -66,6 +66,29 @@ describe("create", () => {
     assert.equal(git("worktree", "list").split("\n").length, 1);
   });
 
+  test("a repository whose .git is read-only still gets a review tree, with its branches", () => {
+    const { dir, git } = repo();
+    git("checkout", "-qb", "change");
+    writeFileSync(join(dir, "price.txt"), "rounding=half-up\n");
+    git("commit", "-qam", "change");
+    git("checkout", "-q", "main");
+    writeFileSync(join(dir, "new.txt"), "uncommitted\n");
+    const lock = (mode) => spawnSync("chmod", ["-R", mode, join(dir, ".git")]);
+    lock("a-w");
+    let tree;
+    try {
+      tree = create(dir, { id: "ro" });
+      assert.equal(tree.snapshot, true);
+      const changed = (range) => spawnSync("git", ["diff", "--name-only", range], { cwd: tree.path, encoding: "utf8" }).stdout.trim();
+      assert.equal(changed("main...HEAD"), "new.txt");
+      assert.equal(changed("main...change"), "price.txt");
+    } finally {
+      lock("u+w");
+      if (tree) remove(dir, tree.path);
+    }
+    assert.equal(git("status", "--porcelain"), "?? new.txt");
+  });
+
   test("test-bite and the gate see the uncommitted files of the review tree", () => {
     const { dir, git } = repo();
     writeFileSync(

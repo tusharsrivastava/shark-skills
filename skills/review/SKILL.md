@@ -52,11 +52,13 @@ The files of the user, in `.shark/local/` (not in git):
    main branch, plus the working tree. Default: the working tree plus the commits since the main branch.
 3. Make the **review worktree** at the head with
    `node ${CLAUDE_PLUGIN_ROOT}/skills/review/scripts/review-tree.mjs create --root <repository> [--head <ref>] [--link .venv,node_modules]`.
-   It prints the tree `path` and its `head` sha. It makes a new detached worktree for each call. When the working tree
+   It prints the tree `path` and its `head` sha. It makes a new shared clone for each call, with the same branch
+   names, and it only reads your `.git` folder (a read-only `.git` in a sandbox is fine). When the working tree
    has uncommitted work, it copies that work into the review worktree and makes one snapshot commit there, so that
    HEAD holds the change and the scripts read it as `<base>...HEAD`. Your own tree and branch do not change. For a
    pull request, give `--head <the fetched ref>`. The reviewer works only in the review worktree. The base of the
-   brief is the merge-base sha: `git merge-base <main branch> <head>`.
+   brief is the merge-base sha: `git merge-base <main branch> <head>`. **If `create` fails, stop:** report its error
+   line and the verdict "not reviewed". Never review the change in this session instead.
 4. In a workspace, list the repositories that the change touches. Each gets its own review and its own pointer. A
    contract that two repositories share (an API, an event, a schema) gets one more finding row in each review if
    the two sides do not change together (`## Invariants` › contracts).
@@ -179,7 +181,8 @@ Read the replies (`pr:comments` or `mcp:comments`, or the owner relays them) and
 
 ## Rules
 
-- The session that wrote the change does not review it. Always a `shark:reviewer` agent.
+- The session that wrote the change does not review it. Always a `shark:reviewer` agent. When a step before the agent fails, the review stops with the error; this session never
+  gives the verdict itself.
 - A review is a file. The reply to the owner gives the verdict and the path, not the whole file.
 - Never post, approve, merge or close on the host without the pointer and, for `ask`, the owner's yes.
 - No praise and no summary of what the diff does. A Keep row says what to keep and why.

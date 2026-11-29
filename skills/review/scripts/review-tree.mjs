@@ -1,14 +1,15 @@
 #!/usr/bin/env node
 /**
- * Makes and removes the review worktree of shark:review. The reviewer works only in this tree, so the tree of the
+ * Makes and removes the review tree of shark:review. The reviewer works only in this tree, so the tree of the
  * user is never touched.
  *
  * Usage:
  *   review-tree.mjs create [--root <repository>] [--head <ref>] [--link <path,path>]   print the tree as JSON
  *   review-tree.mjs remove <tree path> [--root <repository>]
  *
- * `create` makes a detached git worktree at the head, in a new folder of the temporary directory (one folder for
- * each call, so two reviews of one repository never meet). When the working tree of the repository has uncommitted
+ * `create` makes a shared clone of the repository at the head, in a new folder of the temporary directory (one folder
+ * for each call, so two reviews of one repository never meet). The clone only reads the `.git` folder of the user, so
+ * it works also when that folder is read-only (a sandbox), and it has the same branch and tag names. When the working tree of the repository has uncommitted
  * work (changed, deleted or untracked files), it copies that work into the review tree and makes one snapshot commit
  * there. Then HEAD of the review tree holds the change, and `review-gate.mjs` and `test-bite.mjs` read it as
  * `<base>...HEAD`. The commit exists only in the review tree. `--link` links ignored folders (`.venv`,
@@ -58,7 +59,10 @@ export function uncommitted(root) {
 export function create(root, { head = "HEAD", link = [], id } = {}) {
   const parent = mkdtempSync(join(tmpdir(), `review-${id ?? ""}`));
   const path = join(parent, "tree");
-  git(["worktree", "add", "--detach", "--quiet", path, head], root);
+  const sha = git(["rev-parse", "--verify", `${head}^{commit}`], root).trim();
+  git(["clone", "--quiet", "--shared", "--no-checkout", root, path], parent);
+  git(["fetch", "--quiet", "--no-tags", "--update-head-ok", "origin", "+refs/heads/*:refs/heads/*", "+refs/tags/*:refs/tags/*"], path);
+  git(["checkout", "--detach", "--quiet", sha], path);
   linkFolders(root, path, link);
   const snapshot = head === "HEAD" && snapshotWork(root, path);
   return { path, head: git(["rev-parse", "HEAD"], path).trim(), snapshot };
@@ -90,17 +94,15 @@ function snapshotWork(root, path) {
 }
 
 /**
- * Removes a review tree.
+ * Removes a review tree. The clone is its own folder, so the repository needs no change.
  *
- * @param {string} root The repository.
+ * @param {string} root The repository (kept for the command line; not used).
  * @param {string} path The tree that `create` made.
  * @returns {boolean} True when a tree was removed.
  */
 export function remove(root, path) {
   const existed = existsSync(path);
-  spawnSync("git", ["worktree", "remove", "--force", path], { cwd: root });
   rmSync(dirname(path), { recursive: true, force: true });
-  spawnSync("git", ["worktree", "prune"], { cwd: root });
   return existed;
 }
 
