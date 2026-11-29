@@ -18,6 +18,8 @@
  * write a JUnit XML report to `{junit}`, for example:
  *   --cmd '.venv/bin/python -m pytest {files} --junitxml={junit}'
  *   --cmd 'pnpm vitest run {files} --reporter=junit --outputFile={junit}'
+ *   --cmd 'JEST_JUNIT_OUTPUT_FILE={junit} JEST_JUNIT_CLASSNAME={filepath} npx jest --ci {files} --reporters=jest-junit'
+ *   (jest: give the files before --reporters, and the file path as the class name, so two files never share a key)
  * The worktrees have no ignored files: `--link .venv,node_modules` links them from the repository, and `--setup`
  * runs a command in each worktree first (for example `uv sync --frozen`).
  * A test that is changed but keeps its name counts as old: the check covers new test cases only.
