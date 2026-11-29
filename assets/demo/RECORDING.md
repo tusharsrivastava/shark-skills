@@ -31,11 +31,13 @@ show in the recording.
 Record a tmux session, so that a script (or you, from a second terminal) can type into it at a steady pace:
 
 ```bash
-asciinema rec --headless --window-size 200x50 --idle-time-limit 2 demo.cast \
-  -c "tmux -L rec new-session -s rec -x 200 -y 50 'cd ~/ledger-demo && claude --plugin-dir <kit> --plugin-dir <kit>/mods/shark-overdrive --permission-mode acceptEdits --allowedTools \"Bash(npm test:*)\" \"Bash(node:*)\" Read Grep Glob mcp__shark-overdrive__show_document'"
+asciinema rec --headless --window-size 120x44 --idle-time-limit 2 demo.cast \
+  -c "tmux -L rec new-session -s rec -x 120 -y 44 'cd ~/ledger-demo && claude --plugin-dir <kit> --plugin-dir <kit>/mods/shark-overdrive --permission-mode acceptEdits --allowedTools \"Bash(npm test:*)\" \"Bash(node:*)\" Read Grep Glob mcp__shark-overdrive__show_document'"
 ```
 
-Then type each line with `tmux -L rec send-keys -t rec`. Wait for each answer and for the pane to settle before the
+120 x 44 is the smallest size that keeps the side pane docked with every row of its blocks: under 110 columns
+the pane moves below the chat, and under about 44 rows Code health drops rows. Then type each line with
+`tmux -L rec send-keys -t rec`. Wait for each answer and for the pane to settle before the
 next line.
 
 | # | Type | What the viewer sees |
@@ -53,8 +55,10 @@ Stop with `tmux -L rec kill-server`.
 Cut the last events (tmux prints "[server exited]") and the header's `command` field, which holds local paths. Then:
 
 ```bash
+# Monokai colours on a black background
+THEME=000000,f8f8f2,000000,f92672,a6e22e,f4bf75,66d9ef,ae81ff,a1efe4,f8f8f2,75715e,f92672,a6e22e,f4bf75,66d9ef,ae81ff,a1efe4,f9f8f5
 agg --font-family "JetBrainsMono Nerd Font Mono" --font-size 14 --speed 1.5 --idle-time-limit 2 \
-  --last-frame-duration 5 --theme monokai demo.cast assets/overdrive.gif
+  --last-frame-duration 5 --theme "$THEME" demo.cast assets/overdrive.gif
 ```
 
 Before you commit the GIF, search the cast for your user name and home path, and look at the first and the last
