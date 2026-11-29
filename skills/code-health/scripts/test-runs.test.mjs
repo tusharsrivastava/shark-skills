@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import { testCommand, testCounts } from "./test-runs.mjs";
+import { readTestRun, testCommand, testCounts } from "./test-runs.mjs";
 
 // Owner decision 2026-11-29: the kit owns the test results and their cap on the grade, so the side pane and
 // `health.mjs grade` read one source. These readers moved here from the pane (test-counts.ts).
@@ -44,5 +44,29 @@ describe("testCommand", () => {
   test("a test word inside a cat, a grep or a heredoc is not a test run", () => {
     assert.equal(testCommand("cat test.log | grep 'ℹ pass'"), null);
     assert.equal(testCommand("python3 - <<'PY'\nnode --test x\nPY"), null);
+  });
+});
+
+// Decision D-20261129-29e5 (2026-11-29): a test run whose summary was cut (`| tail`, `| grep`) is recorded as not
+// counted, so an older green run never stands for it; failure markers that are still in the output cap the grade.
+describe("readTestRun", () => {
+  test("a summary: the exact counts", () => {
+    assert.deepEqual(readTestRun("ℹ pass 4\nℹ fail 2\n"), { passed: 4, failed: 2 });
+  });
+  test("no summary, failure markers left: not counted, failing", () => {
+    // `npm test 2>&1 | tail -40` on Node's spec output keeps only the failure details.
+    const cut = "✖ failing tests:\n\ntest at test/money.test.js:25:3\n✖ an uneven total keeps every cent (1.4ms)\n  AssertionError\n";
+    assert.deepEqual(readTestRun(cut), { passed: null, failed: null, cut: true, failing: true });
+    assert.equal(readTestRun("not ok 3 - the extra cents\n").failing, true);
+    assert.equal(readTestRun("FAILED tests/test_money.py::test_split - AssertionError\n").failing, true);
+    // go test -v lines are counts already (one line for each test), so a cut go run still counts what it shows.
+    assert.deepEqual(readTestRun("--- FAIL: TestSplit (0.00s)\n"), { passed: 0, failed: 1 });
+    assert.equal(readTestRun(" FAIL  src/money.test.ts > split\n").failing, true);
+  });
+  test("no summary and no failure marker: not counted, not known to fail", () => {
+    assert.deepEqual(readTestRun("  at Test.run (node:internal/test_runner/test:1201:25)\n"), { passed: null, failed: null, cut: true, failing: false });
+  });
+  test("the header of Node's failing list alone is not a failure", () => {
+    assert.equal(readTestRun("✖ failing tests:\n").failing, false);
   });
 });

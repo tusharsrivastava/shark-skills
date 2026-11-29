@@ -33,7 +33,7 @@ import { fileURLToPath } from "node:url";
 import { depcruiseToSarif, isDepcruise } from "./depcruise2sarif.mjs";
 import { importLinterToSarif, isImportLinter } from "./importlinter2sarif.mjs";
 import { securityGaps } from "./languages.mjs";
-import { testCommand, testCounts } from "./test-runs.mjs";
+import { readTestRun, testCommand } from "./test-runs.mjs";
 // Other skills reach languages.mjs through this shared file (.dependency-cruiser.cjs, SHARED): doctor uses them.
 export { coveredLanguages, LANGS, mainLanguages, SECURITY_TOOLS } from "./languages.mjs";
 import { isLizard, lizardToSarif, parseLizard } from "./lizard2sarif.mjs";
@@ -837,7 +837,8 @@ const testRunFile = (project) => join(cacheDir(project), "tests.json");
 
 /**
  * Records the last test run of a shell command (hooks/test-results.mjs): its name, and the pass and fail counts of
- * its output. A command that runs no tests, or output with no summary, records nothing. Returns the record or null.
+ * its output, or `cut` (and `failing`) when the summary is not in the output. A command that runs no tests records
+ * nothing. Returns the record or null.
  */
 export function recordTestRun(cwd, command, output) {
   const project = loadProject(cwd);
@@ -846,9 +847,9 @@ export function recordTestRun(cwd, command, output) {
     .filter(([key]) => /^(gate|test)\b/.test(key))
     .flatMap(([key, cmds]) => cmds.map((c) => ({ key, command: c })));
   const name = testCommand(command, rows);
-  const counts = name ? testCounts(output) : null;
-  if (!counts) return null;
-  const run = { command: name, ...counts, at: Date.now() };
+  if (!name) return null;
+  // A cut summary is recorded as not counted, so the last counted run never stands for this one (D-20261129-29e5).
+  const run = { command: name, ...readTestRun(output), at: Date.now() };
   writeJson(testRunFile(project), run);
   return run;
 }

@@ -152,8 +152,10 @@ export function blockersOf(inputs, budgets = {}) {
 export function withTests(result, run) {
   if (!run) return result;
   const out = { ...result, tests: run };
-  if (run.failed > 0 && result.overall) {
-    const cap = capOverall(result.overall, [plural(run.failed, "failing test")]);
+  // A run whose summary was cut (`run.cut`) caps only when its output still shows a failure (D-20261129-29e5).
+  const cause = run.failed > 0 ? plural(run.failed, "failing test") : run.cut && run.failing ? "failing tests (output cut)" : null;
+  if (cause && result.overall) {
+    const cap = capOverall(result.overall, [cause]);
     out.overall = { ...cap, cappedBy: [...(result.overall.cappedBy ?? []), ...cap.cappedBy] };
   }
   return out;

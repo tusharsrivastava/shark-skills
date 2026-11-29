@@ -503,6 +503,19 @@ describe("the last test run", () => {
   });
 });
 
+describe("a cut test run (D-20261129-29e5)", () => {
+  test("it replaces an older green run: never a stale A+; visible failures cap the grade", () => {
+    const dir = repo({ "a.py": SAFE });
+    main(["grade", "--force"], dir);
+    recordTestRun(dir, "pytest", "==== 10 passed in 1.0s ====");
+    const cut = recordTestRun(dir, "pytest | tail -5", "FAILED tests/test_a.py::test_x - AssertionError\n");
+    assert.deepEqual([cut.cut, cut.failing, cut.passed], [true, true, null]);
+    const g = main(["grade"], dir).grade;
+    assert.equal(g.overall.grade, "C");
+    assert.deepEqual(g.overall.cappedBy, ["failing tests (output cut)"]);
+  });
+});
+
 describe("handoff", () => {
   test("Next items and the Queue size of the handoff file; null without one", () => {
     const dir = repo({ "a.py": SAFE });

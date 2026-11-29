@@ -35,6 +35,20 @@ export function testCounts(output) {
   return reader === undefined ? null : reader.read(output);
 }
 
+// The lines that mark one failed test in the common runners: Node's spec (✖, but not the header of its failing
+// list), TAP (not ok), pytest's short summary (FAILED), go test -v (--- FAIL:), vitest and jest (FAIL).
+const FAILURE = /^\s*(✖ (?!failing tests:)|not ok \d+|FAILED |--- FAIL: |FAIL\s)/m;
+
+/**
+ * What the output of one test run says (decision D-20261129-29e5): the exact counts when a summary is in it; else a
+ * run that is not counted (`cut`, the summary was cut by `| tail` or `| grep`), which is `failing` when a failure
+ * marker is still there. A cut run is recorded too, so that an older green run never stands for it.
+ */
+export function readTestRun(output) {
+  const counts = testCounts(output);
+  return counts ?? { passed: null, failed: null, cut: true, failing: FAILURE.test(output) };
+}
+
 // Test runners, matched at the start of one command step.
 const RUNNERS = [
   [/^node\b.*\s--test\b/, "node --test"],

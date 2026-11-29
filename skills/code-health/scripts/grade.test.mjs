@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { DEFAULT_GRADE_BUDGETS, grade, gradeOf, scoreArchitecture, scoreKnownIssues, scoreOverall, scoreQuality, scoreSecurity } from "./grade.mjs";
+import { DEFAULT_GRADE_BUDGETS, grade, gradeOf, withTests, scoreArchitecture, scoreKnownIssues, scoreOverall, scoreQuality, scoreSecurity } from "./grade.mjs";
 
 const budgets = { "ccn.warn": 10, "ccn.block": 20, "nloc.warn": 60, "params.warn": 5, ...DEFAULT_GRADE_BUDGETS };
 const fn = (ccn, nloc = 10, params = 1) => ({ ccn, nloc, params });
@@ -101,4 +101,16 @@ test("no blocker: no cap; a worse grade than C stays", () => {
   const bad = grade({ functions: [...fns(10), ...fns(10, 15)], securityFindings: [], archBreaks: 3 }, budgets);
   assert.equal(bad.overall.grade, gradeOf(bad.overall.score));
   assert.ok(bad.overall.score < 73);
+});
+
+// Decision D-20261129-29e5: a cut test run caps the grade when failures are still visible, and never counts as green.
+test("withTests: counted failures, a cut run with failures, a cut run without", () => {
+  const ok = grade({ functions: fns(100), securityFindings: [] }, budgets);
+  assert.deepEqual(withTests(ok, { command: "t", passed: 4, failed: 2, at: 1 }).overall.cappedBy, ["2 failing tests"]);
+  const cutRed = withTests(ok, { command: "t", passed: null, failed: null, cut: true, failing: true, at: 1 });
+  assert.equal(cutRed.overall.grade, "C");
+  assert.deepEqual(cutRed.overall.cappedBy, ["failing tests (output cut)"]);
+  const cutUnknown = withTests(ok, { command: "t", passed: null, failed: null, cut: true, failing: false, at: 1 });
+  assert.equal(cutUnknown.overall.grade, "A+");
+  assert.equal(cutUnknown.tests.cut, true);
 });
