@@ -812,6 +812,7 @@ function queuedItems(project) {
 
 const gradeText = (g) =>
   `code-health: grade ${g.overall?.grade ?? "none"} (${g.dimensions.map((d) => `${d.name} ${d.grade ?? "-"}`).join(", ")})` +
+  (g.overall?.cappedBy?.length ? `; capped at C by ${g.overall.cappedBy.join(", ")}` : "") +
   (g.notVerified?.length ? `; not verified: ${g.notVerified.join("; ")}` : "") +
   ".";
 
@@ -821,11 +822,14 @@ const gradeText = (g) =>
  * result for the same HEAD younger than grade.max_age_min is returned without a scan, unless `force`.
  */
 /** A cached grade for this HEAD that is younger than `grade.max_age_min`, or null. */
+// 2: the overall grade carries the blocker cap (cappedBy); a grade cached before it is graded again.
+const GRADE_FORMAT = 2;
+
 function cachedGrade(file, head, maxAgeMs) {
   if (!existsSync(file)) return null;
   try {
     const cached = JSON.parse(readFileSync(file, "utf8"));
-    return cached.head === head && Date.now() - cached.at < maxAgeMs ? cached : null;
+    return cached.format === GRADE_FORMAT && cached.head === head && Date.now() - cached.at < maxAgeMs ? cached : null;
   } catch {
     return null; // a broken cache counts as none
   }
@@ -858,7 +862,7 @@ export function cmdGrade(project, { force = false } = {}) {
   const cached = force ? null : cachedGrade(file, head, Number(project.budgets["grade.max_age_min"]) * 60_000);
   if (cached) return { code: EXIT.CLEAN, grade: { ...cached, cached: true }, text: gradeText(cached) };
   const notVerified = [];
-  const result = { ...grade(gradeInputs(project, notVerified), project.budgets), at: Date.now(), head, notVerified };
+  const result = { ...grade(gradeInputs(project, notVerified), project.budgets), format: GRADE_FORMAT, at: Date.now(), head, notVerified };
   writeJson(file, result);
   return { code: EXIT.CLEAN, grade: result, notVerified, text: gradeText(result) };
 }

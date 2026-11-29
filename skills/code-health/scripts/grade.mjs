@@ -8,7 +8,9 @@
  *   security      100 - grade.sec_error x errors - grade.sec_warning x warnings; any error caps the grade at C
  *   known issues  100 - grade.queued x queued items - grade.accepted x accepted findings
  *   overall       the mean of the dimensions with data, capped at one band above the worst dimension; none
- *                 without quality or security data
+ *                 without quality or security data. Any blocker caps it at C (owner decision 2026-11-29): a security
+ *                 error, an arch:check break, a function over ccn.block, or a main language that no security
+ *                 analyzer checks. `overall.cappedBy` names each one, so the side pane shows this grade as it is.
  *
  * Each weight is a `## Quality budgets` key; DEFAULT_GRADE_BUDGETS holds the defaults.
  */
@@ -40,6 +42,7 @@ export const BANDS = [
 ];
 
 const SECURITY_CAP = "C"; // a repository with a security error grades at most C for security
+const BLOCKER_CAP = "C"; // a repository with any blocker grades at most C overall
 
 const clamp = (n) => Math.max(0, Math.min(100, Math.round(n)));
 const num = (budgets, key) => Number(budgets[key] ?? DEFAULT_GRADE_BUDGETS[key]);
@@ -125,5 +128,24 @@ export function grade(inputs, budgets = {}) {
   ].map(([name, r, missing]) => (r ? { name, ...r } : { name, score: null, grade: null, reason: missing, missing: true }));
   // Quality and security carry the overall grade: without either, it would claim more than was measured.
   const core = dims.filter((d) => (d.name === "quality" || d.name === "security") && !d.missing);
-  return { overall: core.length ? scoreOverall(dims) : null, dimensions: dims };
+  return { overall: core.length ? capOverall(scoreOverall(dims), blockersOf(inputs, budgets)) : null, dimensions: dims };
+}
+
+/** What blocks a merge in the inputs, one phrase each (grade.mjs header); none, an empty list. */
+export function blockersOf(inputs, budgets = {}) {
+  const errors = (inputs.securityFindings ?? []).filter((f) => f.level === "error").length;
+  const overBlock = (inputs.functions ?? []).filter((fn) => fn.ccn > num(budgets, "ccn.block")).length;
+  const breaks = inputs.archBreaks ?? 0;
+  return [
+    errors && plural(errors, "security error"),
+    breaks && plural(breaks, "rule break"),
+    overBlock && `${plural(overBlock, "function")} over ccn.block`,
+    inputs.securityGaps?.length && `security not checked for ${inputs.securityGaps.join(", ")}`,
+  ].filter(Boolean);
+}
+
+function capOverall(overall, blockers) {
+  if (!overall || !blockers.length) return overall;
+  const score = Math.min(overall.score, topOf(BLOCKER_CAP));
+  return { score, grade: gradeOf(score), cappedBy: blockers };
 }

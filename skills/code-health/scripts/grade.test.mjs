@@ -69,3 +69,36 @@ test("no overall grade without quality or security data: one minor dimension doe
   const onlyArch = grade({ functions: null, securityFindings: null, archBreaks: 0, queued: 2, accepted: null }, budgets);
   assert.equal(onlyArch.overall, null);
 });
+
+// Owner decision 2026-11-29: any blocker caps the overall grade at C, in the kit grade itself, so the side pane and
+// the CLI read one source. Seen the same day: one arch:check break (error) left the overall grade at A.
+const fns = (n, ccn = 3) => Array.from({ length: n }, () => ({ ccn, nloc: 10, params: 1 }));
+
+test("a blocker caps the overall grade at C and names the cause", () => {
+  const archBreak = grade({ functions: fns(100), securityFindings: [], archBreaks: 1 }, budgets);
+  assert.equal(archBreak.overall.grade, "C");
+  assert.deepEqual(archBreak.overall.cappedBy, ["1 rule break"]);
+
+  const secError = grade({ functions: fns(100), securityFindings: [{ level: "error" }], archBreaks: 0 }, budgets);
+  assert.equal(secError.overall.grade, "C");
+  assert.deepEqual(secError.overall.cappedBy, ["1 security error"]);
+
+  const overBlock = grade({ functions: [...fns(199), { ccn: 25, nloc: 10, params: 1 }], securityFindings: [] }, budgets);
+  assert.equal(overBlock.overall.grade, "C");
+  assert.deepEqual(overBlock.overall.cappedBy, ["1 function over ccn.block"]);
+});
+
+test("a main language that no security analyzer checks caps the overall grade at C", () => {
+  const r = grade({ functions: fns(100), securityFindings: [], securityGaps: ["go"] }, budgets);
+  assert.equal(r.overall.grade, "C");
+  assert.deepEqual(r.overall.cappedBy, ["security not checked for go"]);
+});
+
+test("no blocker: no cap; a worse grade than C stays", () => {
+  const clean = grade({ functions: fns(100), securityFindings: [{ level: "warning" }], archBreaks: 0 }, budgets);
+  assert.equal(clean.overall.grade, "A+");
+  assert.equal(clean.overall.cappedBy, undefined);
+  const bad = grade({ functions: [...fns(10), ...fns(10, 15)], securityFindings: [], archBreaks: 3 }, budgets);
+  assert.equal(bad.overall.grade, gradeOf(bad.overall.score));
+  assert.ok(bad.overall.score < 73);
+});
