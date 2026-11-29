@@ -12,7 +12,10 @@ export type Board = {
   changed: number | null
 }
 
-export type Gate = { command: string; isOk: boolean; ms: number; tests?: { passed: number; failed: number } | null } // tests: the counts in its output (test-counts.ts)
+export type Gate = { command: string; isOk: boolean; ms: number }
+
+// The last test run that the kit recorded (hooks/test-results.mjs), as `health.mjs grade` gives it.
+export type TestRun = { command: string; passed: number; failed: number; at: number }
 
 // Tool calls per 10-second bucket: bucket number (epoch ms / 10 000) -> count.
 export type Activity = Record<string, number>
@@ -35,10 +38,12 @@ export type Health = {
 // `health.mjs grade --json` (the kit's grade rule), for one repository.
 export type GradeDimension = { name: string; score: number | null; grade: string | null; reason: string; missing?: boolean }
 export type RepoGrade = {
-  overall: { score: number; grade: string } | null
+  // cappedBy: the blockers that cap the kit's grade at C (grade.mjs, since 2026-11-29)
+  overall: { score: number; grade: string; cappedBy?: string[] } | null
   dimensions: GradeDimension[]
   at: number
   notVerified: string[]
+  tests?: TestRun // the last recorded test run; failing tests are in overall.cappedBy
 }
 
 // The repositories the Health block grades: one, or the workspace's `## Repositories`.

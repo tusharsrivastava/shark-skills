@@ -11,7 +11,6 @@ import { EMPTY_HEALTH, runHealth, switchScope } from './health'
 import { EMPTY_GRADES, nextTab, overviewTab, refreshGrades } from './grades'
 import { healthModel, healthPanel } from './health-view'
 import { panel, type El, type PanelSpec } from './panel'
-import { testCounts } from './test-counts'
 import { lanesPanel, sessionPanel, sonarRow, topHeader, waitingPanel, widgetLine } from './panel-views'
 
 // The side panel (`/shark-pane`): stacked blocks, like split panes in an IDE.
@@ -460,9 +459,7 @@ export const registerBoard = (on: On, chosen: Layout, openAtStart: boolean, orde
     const ran = await next(e)
     try {
       const ms = (await $.clock.now()) - started
-      const out = ran.result as { stdout?: unknown; stderr?: unknown } | undefined
-      const text = `${typeof out?.stdout === 'string' ? out.stdout : ''}\n${typeof out?.stderr === 'string' ? out.stderr : ''}`
-      const gate: Gate = { command: name, isOk: ran.deny === undefined && ran.isError !== true, ms, tests: testCounts(text) }
+      const gate: Gate = { command: name, isOk: ran.deny === undefined && ran.isError !== true, ms }
       await update($, gateState, () => gate)
     } catch {
       // Observing failed; the call's own result stands.

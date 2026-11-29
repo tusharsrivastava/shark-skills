@@ -1,12 +1,11 @@
 import type { RenderChildren } from 'claude-code'
 
-import type { Gate, GradeDimension, Grades, Health, RepoGrade } from '../types'
+import type { Gate, GradeDimension, Grades, Health, RepoGrade, TestRun } from '../types'
 import { gradeTone, scoreBar } from './grades'
 import { reviewedScope, scopeLook, switchedScope } from './health'
 
 export { reviewedScope }
 import { ago, fit } from './format'
-import { capGrade } from './test-counts'
 import type { Icons } from './icons'
 import { ACCENT, AMBER, CORAL, GREEN, MUTED, SEPARATOR } from './palette'
 import type { El, PanelSpec } from './panel'
@@ -46,24 +45,12 @@ const overviewFacts = (grades: Grades) => {
 }
 
 const repoFacts = (current: RepoGrade | null) => ({
+  kitCaps: current?.overall?.cappedBy ?? [],
   headline: current?.overall?.grade ?? 'not graded',
   colour: toneOf(current?.overall?.grade),
   gradedAt: current?.at ?? Infinity,
   hasGrades: current !== null,
 })
-
-/**
- * The headline with the cap of failing tests (test-counts.ts): the tests ran in the session folder, so the cap goes
- * on the first repository's grade.
- */
-function cappedFacts<F extends { headline: string; colour: string }>(facts: F, failing: number, isOverview: boolean, isRootTab: boolean) {
-  if (failing <= 0 || (!isOverview && !isRootTab)) return { ...facts, cappedBy: null as string | null }
-  const parts = facts.headline.split(' / ')
-  const first = capGrade(parts[0] ?? '', failing)
-  if (first === parts[0]) return { ...facts, cappedBy: null as string | null }
-  const headline = [first, ...parts.slice(1)].join(' / ')
-  return { ...facts, headline, colour: toneOf(first), cappedBy: `${failing} failing test${failing === 1 ? '' : 's'}` as string | null }
-}
 
 /** Every fact the Health block shows, derived once from the stored grades and the last test run. */
 export function healthModel(grades: Grades, gate: Gate | null = null) {
@@ -72,7 +59,10 @@ export function healthModel(grades: Grades, gate: Gate | null = null) {
   const isOverview = tab === 'overview'
   const current = isOverview ? null : resultIn(grades, tab)
   const isRootTab = !isOverview && (!isMulti || tab === grades.repos[0]?.path)
-  const facts = cappedFacts(isOverview ? overviewFacts(grades) : repoFacts(current), gate?.tests?.failed ?? 0, isOverview, isRootTab)
+  // The kit grade caps itself at C for each blocker, failing tests included, and names them (grade.mjs `cappedBy`):
+  // the pane shows the grade as the kit gives it (owner decision 2026-11-29).
+  const base = isOverview ? { ...overviewFacts(grades), kitCaps: [] as string[] } : repoFacts(current)
+  const facts = { ...base, cappedBy: base.kitCaps.length > 0 ? base.kitCaps.join(' · ') : (null as string | null) }
   const repoName = isOverview ? 'every repository of this workspace' : tab
   return { isMulti, tab, isOverview, current, notSetUp: isNotSetUp(current), isRootTab, repoName, gate, ...facts }
 }
@@ -106,17 +96,16 @@ export function dimensionRow(el: El, I: Icons, d: GradeDimension, i: number, bar
 }
 
 
-/** The tests row: the last test run's pass share as a bar, and its failing count; `--` before any counted run. */
-export function testsRow(el: El, I: Icons, gate: Gate | null, barCells: number): RenderChildren {
+/** The tests row: the last recorded test run (the kit grade's `tests`) as a pass share and a mark; `--` before any. */
+export function testsRow(el: El, I: Icons, t: TestRun | null, barCells: number): RenderChildren {
   const { Text } = el
-  const t = gate?.tests ?? null
   const total = t === null ? 0 : t.passed + t.failed
   const score = t === null || total === 0 ? null : Math.floor((t.passed / total) * 100)
   const bar = scoreBar(score, barCells)
   const colour = t === null ? MUTED : t.failed > 0 ? CORAL : GREEN
   const percent = score === null ? '  --' : `${String(score).padStart(3)}%`
   // Only the mark: a count next to the error icon read as "10" on screen; the header names the count.
-  const mark = t === null ? (gate === null ? '—' : gate.isOk ? I.ok : I.error) : t.failed > 0 ? I.error : I.ok
+  const mark = t === null ? '—' : t.failed > 0 ? I.error : I.ok
   return (
     <Text key="tests" wrap="truncate-end">
       <Text color={colour}>{`${I.gate} `}</Text>
@@ -227,7 +216,7 @@ export function repoBody(el: El, I: Icons, m: HealthModel, grades: Grades, barCe
   const unverified = m.current.notVerified.length > 0 ? (
     <Text key="unverified" color={AMBER} wrap="truncate-end">{`${I.warn} not verified: ${m.current.notVerified.join('; ')}`}</Text>
   ) : null
-  const tests = m.isRootTab ? testsRow(el, I, m.gate, barCells) : null
+  const tests = testsRow(el, I, m.current.tests ?? null, barCells)
   return [...m.current.dimensions.map((d, i) => dimensionRow(el, I, d, i, barCells)), tests, unverified]
 }
 
