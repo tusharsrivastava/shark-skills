@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, test } from "node:test";
@@ -64,6 +64,24 @@ describe("create", () => {
     }
     assert.equal(existsSync(a.path), false);
     assert.equal(git("worktree", "list").split("\n").length, 1);
+  });
+
+  test("uncommitted symbolic links keep their relative targets, and binary files stay byte-equal", () => {
+    const { dir } = repo();
+    symlinkSync("price.txt", join(dir, "current.txt"));
+    symlinkSync("tests", join(dir, "linked-tests"));
+    const bytes = Buffer.from([0, 255, 1, 254, 10, 13, 0]);
+    writeFileSync(join(dir, "logo.bin"), bytes);
+    const tree = create(dir, { id: "links" });
+    try {
+      assert.equal(readlinkSync(join(tree.path, "current.txt")), "price.txt");
+      assert.equal(readlinkSync(join(tree.path, "linked-tests")), "tests");
+      const blob = spawnSync("git", ["cat-file", "-p", "HEAD:current.txt"], { cwd: tree.path, encoding: "utf8" }).stdout;
+      assert.equal(blob, "price.txt");
+      assert.deepEqual(readFileSync(join(tree.path, "logo.bin")), bytes);
+    } finally {
+      remove(dir, tree.path);
+    }
   });
 
   test("a repository whose .git is read-only still gets a review tree, with its branches", () => {

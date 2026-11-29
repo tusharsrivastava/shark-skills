@@ -76,7 +76,8 @@ function linkFolders(root, path, link) {
 /**
  * Copies the uncommitted work of the repository into the tree and commits it there, so that HEAD of the tree holds
  * the change. The commit is made with plumbing (write-tree, commit-tree): no commit hook runs on this throwaway
- * snapshot, and no hook is skipped by a flag. Returns true when there was work to copy.
+ * snapshot, and no hook is skipped by a flag. A symbolic link is copied as a link with its own target (a relative
+ * target stays relative, so the copy never points into the tree of the user). Returns true when there was work to copy.
  */
 function snapshotWork(root, path) {
   const work = uncommitted(root);
@@ -84,7 +85,7 @@ function snapshotWork(root, path) {
   for (const f of work.remove) rmSync(join(path, f), { force: true });
   for (const f of work.copy) {
     mkdirSync(dirname(join(path, f)), { recursive: true });
-    cpSync(join(root, f), join(path, f), { recursive: true });
+    cpSync(join(root, f), join(path, f), { recursive: true, verbatimSymlinks: true });
   }
   git(["add", "-A"], path);
   const tree = git(["write-tree"], path).trim();
