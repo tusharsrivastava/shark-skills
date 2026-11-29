@@ -176,7 +176,7 @@ methods are in the `shark:operator` references; agents get them in their briefs.
   `shark:lead-engineer` merges, and `shark:invariant-guard` checks a diff that touches `## Invariants`.
 - **Ask the design question before the build.** When two designs are sensible, or a trade-off changes behaviour,
   latency, cost or data safety, ask the owner with a recommendation. A default that you build on is marked "taken by
-  default, owner to confirm".
+  default, owner to confirm". Record both in the decisions store (Working rules 6).
 
 ### 2. Split, timebox, merge
 
@@ -226,6 +226,8 @@ passing) and the fix. Ask the owner first only when the fix:
 
 A newer decision supersedes an older one: never call the older one "wrong", and never delete it. Record the link
 both ways, with the date and the scope. Read each row before you mark it superseded.
+The open questions and the decisions live in `.shark/decisions.jsonl`, written only with `decisions.mjs`
+(shark:handoff, "The decisions store"); `decide --supersedes <id>` records the link both ways.
 
 ### 7. Reports
 

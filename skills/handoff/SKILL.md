@@ -23,6 +23,32 @@ Everything else has a home already:
 
 A copy of these in the handoff file is a **cache**, and a cache becomes stale.
 
+## The decisions store
+
+The questions that wait on the user, the defaults taken for the user to confirm, and the decisions taken live in
+one committed file: `.shark/decisions.jsonl` at the repository root. It is append-only JSON lines. Write it **only**
+with the script next to this skill, never by hand:
+
+```bash
+D="${CLAUDE_PLUGIN_ROOT:-<directory of this skill>/../..}/skills/handoff/scripts/decisions.mjs"
+node "$D" ask --question "<the question>" --option "<a>" --option "<b>" --recommend "<a, and why>" --scope <area>
+node "$D" ask --question "<the default you build on>" --default          # taken by default, owner to confirm
+node "$D" answer <id> --answer "<the user's answer>"                      # the user answered
+node "$D" decide --question "<what>" --answer "<the decision>" [--supersedes <id>]
+node "$D" withdraw <id> --reason "<why it no longer matters>"
+node "$D" list --open                                                     # what waits on the user
+node "$D" render                                                          # Markdown for people
+```
+
+- **Ask:** each question that you put to the user in a reply also goes to the store with `ask`, with your
+  recommendation. Say its id in the reply. The shark-overdrive side pane shows the open entries.
+- **Answer:** when the user answers (in words, or with the side pane line "Answer to decision <id>"), record it
+  with `answer` before you act on it. Then put the answer where it acts (spec, plan, code, `AGENTS.md`).
+- **Change a decision:** `decide --supersedes <old id>`. The old line stays; the script shows the link both ways.
+  An answered question never takes a second answer.
+- The first write marks the file `merge=union` in `.gitattributes`, so two branches that both append merge
+  cleanly. Commit the store with the work that the decision changes.
+
 **Do not copy the state of the repository.** git holds the commit, the branch, the distance to the remote, a
 clean or changed tree, and the worktrees, and git is never stale. A new session gets them with `git status -sb`,
 `git log -1 --oneline`, and `git worktree list`. Write a git fact only when its *reason* is not in git, for
@@ -45,7 +71,7 @@ the entry point to it.
 | Header line | `Last edited: <YYYY-MM-DD HH:MM> <time zone>`, nothing else. The local time of the edit, written before the commit | Write it again at each edit |
 | Start here | Session start steps that `AGENTS.md` does not give | `AGENTS.md` or a skill now gives the step: delete |
 | Next | The one thing to do first, then five more at most | Done: delete; the commit records it |
-| Waiting on the user | Questions that only the user can answer, each with the recommendation | Answered: the answer goes where it acts (spec, decisions log, plan, code, `AGENTS.md`); delete |
+| Waiting on the user | One line: `decisions.mjs list --open` (the questions live in the decisions store, not here) | Never: the store holds the questions and their answers |
 | Queue | Known defects and small fixes not done yet: what, where, the failure | Fixed: delete. A dated item ("on or after ...") is due: move it to Next |
 | Recently merged | Merges that the user has not tried by hand yet, one entry for each merge, with its commit range | The user's test round covered it, or 14 days passed: delete; `git log` holds it |
 | Direction | Pointers to the plans and to the stage status in the build plan | A plan is finished: its row says so in one word |

@@ -1,2 +1,4 @@
 # Files that a tool writes: GitHub collapses them in diffs, and shark:code-health does not review or grade them.
 mods/shark-overdrive/hooks/make-colors.js linguist-generated=true
+# shark decisions store: append-only, so a merge keeps the lines of both sides.
+.shark/decisions.jsonl merge=union

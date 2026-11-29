@@ -99,7 +99,9 @@ Report the defect after the fix: the defect, its regression test (failing, then 
 trade-off that changes visible behaviour, latency, cost, data safety or a business rule. It applies also when the
 user says "decide yourself". You can build on the recommended default; mark it "taken by default, owner to
 confirm". A change to a public interface is never taken by default: ask first. Internal choices (file layout, test
-style) need no question.
+style) need no question. Record each question, each default and each answer in the decisions store with
+`decisions.mjs` (shark:handoff, "The decisions store"): the store, not the reply, is what the next session and the
+side pane read.
 
 ## 10. Voice
 

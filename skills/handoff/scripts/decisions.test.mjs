@@ -1,0 +1,124 @@
+import assert from "node:assert/strict";
+import { execFileSync, spawnSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { after, describe, test } from "node:test";
+import { fileURLToPath } from "node:url";
+import { fold, renderMarkdown, STORE } from "./decisions.mjs";
+
+// Owner decision 2026-11-29: questions and decisions live in one committed, append-only JSONL store, written only by
+// this script. The side pane read questions from the replies before; it showed questions that were answered hours
+// earlier, and missed a question written in another style.
+
+const SCRIPT = fileURLToPath(new URL("./decisions.mjs", import.meta.url));
+const dirs = [];
+after(() => dirs.forEach((d) => rmSync(d, { recursive: true, force: true })));
+
+function repo() {
+  const dir = mkdtempSync(join(tmpdir(), "decisions-"));
+  dirs.push(dir);
+  execFileSync("git", ["init", "-q"], { cwd: dir });
+  return dir;
+}
+const run = (cwd, ...args) => spawnSync("node", [SCRIPT, ...args], { cwd, encoding: "utf8" });
+const ok = (cwd, ...args) => {
+  const r = run(cwd, ...args);
+  assert.equal(r.status, 0, r.stderr);
+  return r.stdout.trim();
+};
+const openOf = (cwd) => JSON.parse(ok(cwd, "list", "--open", "--json"));
+
+describe("the store", () => {
+  test("ask, then answer: the question leaves the open list and the decision keeps both", () => {
+    const cwd = repo();
+    const id = ok(cwd, "ask", "--question", "Cap the kit grade at C?", "--option", "yes", "--option", "pane only", "--recommend", "yes", "--scope", "code-health");
+    assert.match(id, /^D-\d{8}-[0-9a-f]{4}$/);
+    assert.deepEqual(openOf(cwd).map((d) => [d.id, d.status, d.question]), [[id, "open", "Cap the kit grade at C?"]]);
+    ok(cwd, "answer", id, "--answer", "yes, in the kit");
+    assert.deepEqual(openOf(cwd), []);
+    const all = JSON.parse(ok(cwd, "list", "--json"));
+    assert.deepEqual([all[0].status, all[0].answer, all[0].by, all[0].options], ["answered", "yes, in the kit", "owner", ["yes", "pane only"]]);
+  });
+
+  test("a default taken for the owner to confirm is open with status default", () => {
+    const cwd = repo();
+    const id = ok(cwd, "ask", "--question", "Store path: .shark/decisions.jsonl", "--default");
+    assert.deepEqual(openOf(cwd).map((d) => [d.id, d.status]), [[id, "default"]]);
+  });
+
+  test("a new decision supersedes an old one: the link shows both ways, nothing is deleted", () => {
+    const cwd = repo();
+    const old = ok(cwd, "decide", "--question", "Local file names", "--answer", "AGENTS.local.md");
+    const now = ok(cwd, "decide", "--question", "Local file names", "--answer", ".shark/local/", "--supersedes", old);
+    const all = JSON.parse(ok(cwd, "list", "--json"));
+    const byId = Object.fromEntries(all.map((d) => [d.id, d]));
+    assert.deepEqual([byId[old].status, byId[old].supersededBy], ["superseded", now]);
+    assert.deepEqual([byId[now].status, byId[now].supersedes], ["decided", old]);
+  });
+
+  test("withdraw: a question that no longer matters leaves the open list with its reason", () => {
+    const cwd = repo();
+    const id = ok(cwd, "ask", "--question", "Precedence of local rows?");
+    ok(cwd, "withdraw", id, "--reason", "the .shark/local/ decision answers it");
+    assert.deepEqual(openOf(cwd), []);
+  });
+
+  test("the store is append-only JSONL; the first write marks it merge=union in .gitattributes", () => {
+    const cwd = repo();
+    const id = ok(cwd, "ask", "--question", "Q?");
+    ok(cwd, "answer", id, "--answer", "A");
+    const lines = readFileSync(join(cwd, STORE), "utf8").trim().split("\n");
+    assert.deepEqual(lines.map((l) => JSON.parse(l).op), ["ask", "answer"]);
+    assert.match(readFileSync(join(cwd, ".gitattributes"), "utf8"), /^\.shark\/decisions\.jsonl merge=union$/m);
+    ok(cwd, "ask", "--question", "Q2?");
+    assert.equal(readFileSync(join(cwd, ".gitattributes"), "utf8").match(/merge=union/g).length, 1);
+  });
+
+  test("a wrong id, a second answer, or a missing question is refused with exit 2", () => {
+    const cwd = repo();
+    assert.equal(run(cwd, "answer", "D-20260101-0000", "--answer", "x").status, 2);
+    const id = ok(cwd, "ask", "--question", "Q?");
+    ok(cwd, "answer", id, "--answer", "A");
+    const again = run(cwd, "answer", id, "--answer", "B");
+    assert.equal(again.status, 2);
+    assert.match(again.stderr, /already answered.*--supersedes/);
+    assert.equal(run(cwd, "ask").status, 2);
+  });
+
+  test("no store yet: the open list is empty", () => {
+    assert.deepEqual(openOf(repo()), []);
+  });
+});
+
+describe("fold", () => {
+  test("a broken line (a cut write, a bad merge) is skipped and reported, the rest still reads", () => {
+    const text = '{"v":1,"id":"D-1","op":"ask","question":"Q?","at":"t"}\n{"v":1,"id":"D-2","op":"as\n';
+    const { decisions, broken } = fold(text);
+    assert.deepEqual([decisions.map((d) => d.id), broken], [["D-1"], [2]]);
+  });
+
+  test("a union merge can repeat a line: the same event twice counts once", () => {
+    const line = '{"v":1,"id":"D-1","op":"ask","question":"Q?","at":"t"}\n';
+    assert.equal(fold(line + line).decisions.length, 1);
+  });
+});
+
+describe("render", () => {
+  test("Markdown for people: open questions first, then the decisions, newest first", () => {
+    const cwd = repo();
+    const a = ok(cwd, "decide", "--question", "Grade cap", "--answer", "C in the kit");
+    ok(cwd, "ask", "--question", "Run the evals?", "--recommend", "yes");
+    const md = ok(cwd, "render");
+    assert.match(md, /## Waiting on the user\n\n- \*\*D-\d{8}-[0-9a-f]{4}\*\* Run the evals\? Recommended: yes\./);
+    assert.match(md, new RegExp(`## Decisions\\n\\n\\| ID \\| Date \\| Decision \\| Answer \\|\\n[^\\n]+\\n\\| ${a} \\|`));
+    assert.equal(renderMarkdown([]).includes("No open questions."), true);
+  });
+});
+
+test("writes go to the repository root, also from a subfolder", () => {
+  const cwd = repo();
+  execFileSync("mkdir", ["-p", join(cwd, "a/b")]);
+  ok(join(cwd, "a/b"), "ask", "--question", "Q?");
+  assert.equal(openOf(cwd).length, 1);
+});
