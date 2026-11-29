@@ -169,11 +169,16 @@ methods are in the `shark:operator` references; agents get them in their briefs.
 
 - **The session harness runs first**, before the first answer. `## Session harness` names it; the default is
   `/shark:operator`.
-- **Small and medium work stays in the main session:** a question, a review, or a change with a clear expected
-  result in 3 modules or fewer and about 10 files or fewer, with no migration and no unapproved public-interface
-  change. The main session checks its own diff against `## Invariants`. Larger work goes to agents:
-  `shark:code-writer` writes production code, `shark:code-debugger` finds a cause that is not clear,
-  `shark:lead-engineer` merges, and `shark:invariant-guard` checks a diff that touches `## Invariants`.
+- **Small code changes stay in the main session:** a question, a quick look at a small diff, or a change with a
+  clear expected result in 3 modules or fewer and about 10 files or fewer, with no migration and no unapproved
+  public-interface change. The main session checks its own diff against `## Invariants`.
+- **A full review goes to a fresh `shark:reviewer`** (`/shark:review`): the session that wrote the change does not
+  review it.
+- **Reading or analysis across many files goes to an agent** that returns only the conclusion, so the main session
+  keeps its context.
+- **Larger work goes to agents:** `shark:code-writer` writes production code, `shark:code-debugger` finds a cause
+  that is not clear, `shark:lead-engineer` merges, and `shark:invariant-guard` checks a diff that touches
+  `## Invariants`.
 - **Ask the design question before the build.** When two designs are sensible, or a trade-off changes behaviour,
   latency, cost or data safety, ask the owner with a recommendation. A default that you build on is marked "taken by
   default, owner to confirm". Record both in the decisions store (Working rules 6).
