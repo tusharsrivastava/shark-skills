@@ -12,6 +12,8 @@ const count = (text, re) => (text.match(re) ?? []).length;
 const READERS = [
   // node --test: "ℹ pass 5" and "ℹ fail 0", one pair for each file of the command.
   { test: /^ℹ (pass|fail) \d+$/m, read: (t) => ({ passed: sum(t, /^ℹ pass (\d+)$/gm), failed: sum(t, /^ℹ fail (\d+)$/gm) }) },
+  // TAP (node --test-reporter=tap, tap, many runners): "# pass 4" and "# fail 2", last in the output.
+  { test: /^# (pass|fail) \d+$/m, read: (t) => ({ passed: sum(t, /^# pass (\d+)$/gm), failed: sum(t, /^# fail (\d+)$/gm) }) },
   // vitest: "Tests  2 failed | 118 passed (120)".
   {
     test: /^\s*Tests\s+(\d+ failed \| )?\d+ passed/m,

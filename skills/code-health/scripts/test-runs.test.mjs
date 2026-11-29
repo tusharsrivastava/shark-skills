@@ -20,6 +20,10 @@ describe("testCounts", () => {
     assert.deepEqual(testCounts(" 76 pass\n 0 fail\n"), { passed: 76, failed: 0 });
     assert.deepEqual(testCounts("--- PASS: TestA (0.00s)\n--- FAIL: TestB (0.01s)\n--- PASS: TestC (0.00s)\nFAIL\n"), { passed: 2, failed: 1 });
   });
+  test("TAP (node --test-reporter=tap and other TAP runners): the summary comes last, so `| tail` keeps it", () => {
+    // Seen 2026-11-29: `npm test 2>&1 | tail -40` cut Node's spec summary, which sits mid-output on a failure.
+    assert.deepEqual(testCounts("not ok 2 - b\n# tests 6\n# suites 4\n# pass 4\n# fail 2\n# cancelled 0\n"), { passed: 4, failed: 2 });
+  });
   test("output with no counts: null", () => {
     assert.equal(testCounts("All checks passed!"), null);
     assert.equal(testCounts(""), null);
