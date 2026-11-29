@@ -96,16 +96,20 @@ export function dimensionRow(el: El, I: Icons, d: GradeDimension, i: number, bar
 }
 
 
-/** The tests row: the last recorded test run (the kit grade's `tests`) as a pass share and a mark; `--` before any. */
+/**
+ * The tests row: the last recorded test run (the kit grade's `tests`) as a pass share and a mark; `--` before any.
+ * A run whose summary was cut shows `?`, red when a failure was still visible (D-20261129-29e5).
+ */
 export function testsRow(el: El, I: Icons, t: TestRun | null, barCells: number): RenderChildren {
   const { Text } = el
-  const total = t === null ? 0 : t.passed + t.failed
-  const score = t === null || total === 0 ? null : Math.floor((t.passed / total) * 100)
+  const total = t === null || t.passed === null || t.failed === null ? 0 : t.passed + t.failed
+  const score = t === null || total === 0 ? null : Math.floor(((t.passed ?? 0) / total) * 100)
   const bar = scoreBar(score, barCells)
-  const colour = t === null ? MUTED : t.failed > 0 ? CORAL : GREEN
-  const percent = score === null ? '  --' : `${String(score).padStart(3)}%`
+  const isRed = t !== null && ((t.failed ?? 0) > 0 || t.failing === true)
+  const colour = t === null ? MUTED : isRed ? CORAL : t.cut === true ? AMBER : GREEN
+  const percent = t?.cut === true ? '   ?' : score === null ? '  --' : `${String(score).padStart(3)}%`
   // Only the mark: a count next to the error icon read as "10" on screen; the header names the count.
-  const mark = t === null ? '—' : t.failed > 0 ? I.error : I.ok
+  const mark = t === null ? '—' : isRed ? I.error : t.cut === true ? I.warn : I.ok
   return (
     <Text key="tests" wrap="truncate-end">
       <Text color={colour}>{`${I.gate} `}</Text>

@@ -33,3 +33,11 @@ describe('the review timeout', () => {
     expect(REVIEW_TIMEOUT_MS).toBe(300_000)
   })
 })
+
+describe('the tests row of a cut run (D-20261129-29e5)', () => {
+  test('a cut run with a visible failure caps like any kit cause; the grade shows it', async () => {
+    const red: RepoGrade = { overall: { score: 77, grade: 'C', cappedBy: ['failing tests (output cut)'] }, dimensions: [], at: 1, notVerified: [], tests: { command: 'npm test', passed: null, failed: null, cut: true, failing: true, at: 1 } }
+    const grades: Grades = { repos: [{ name: 'app', path: '/w/app' }], byPath: { '/w/app': red }, running: null, tab: '/w/app' }
+    expect([healthModel(grades).headline, healthModel(grades).cappedBy]).toEqual(['C', 'failing tests (output cut)'])
+  })
+})

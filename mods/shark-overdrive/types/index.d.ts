@@ -16,7 +16,8 @@ export type Board = {
 export type Gate = { command: string; isOk: boolean; ms: number }
 
 // The last test run that the kit recorded (hooks/test-results.mjs), as `health.mjs grade` gives it.
-export type TestRun = { command: string; passed: number; failed: number; at: number }
+// passed and failed are null when the summary was cut (`cut`); `failing` says a failure marker was still there.
+export type TestRun = { command: string; passed: number | null; failed: number | null; at: number; cut?: boolean; failing?: boolean }
 
 // Tool calls per 10-second bucket: bucket number (epoch ms / 10 000) -> count.
 export type Activity = Record<string, number>
