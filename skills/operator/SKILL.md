@@ -112,6 +112,8 @@ Write in ASD-STE100 (the kit output style `shark:asd-ste100`). Each mode file ad
 - **One recommendation**, with its reason. Put the alternatives in one line.
 - **Full paths.** Name each file by its absolute path.
 - **Markdown files only.** A report or a diagram is a local `.md` file; never a published page or artifact.
+- **Diagrams** are fenced `mermaid` flowcharts (top-down, no loops) or `gantt` timelines, or `shark-zones`
+  tables. What draws in the terminal and how to check the layout: `references/diagrams.md`.
 - **The project's terms**, from the glossary of the spec or the handbook (`## Docs layout`).
 - **Short progress lines** during long work: what runs, and what you wait for.
 
