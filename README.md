@@ -427,6 +427,20 @@ production-scale systems, distilled into this setup.
 - **[shark:architect](./agents/architect.md)**: Senior read-only review of the architecture, the code and its
   math. Costly, so save it for big designs.
 
+### Review
+
+**Skills**
+
+- **[/shark:review](./skills/review/SKILL.md)**: Review a diff, a branch or a pull request to one standard: approve
+  when the change makes the code health better, never when it makes it worse. A fresh reviewer agent, proved
+  Blockers, labelled Nits, one verdict that a script checks, you in the loop, and a calibration log so each review
+  learns how you judge. Posts through your PR pointer: by hand, a CLI such as `gh`, or a connector.
+
+**Agents**
+
+- **[shark:reviewer](./agents/reviewer.md)**: Reads the change with fresh eyes: intent, design first, every line,
+  a proof for each Blocker, then the verdict. In refute mode, it tries to disprove the Blockers of another review.
+
 ### Docs and upkeep
 
 **Skills**

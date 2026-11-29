@@ -44,6 +44,7 @@ answer for the rest of the session. Do not ask again.
 | The merge of parallel lanes or patches | `shark:lead-engineer` | `shark:code-authoring`, `shark:lead-merge`, `shark:merge-audit`, `shark:commit-blocks` |
 | An architecture or design question, a design review | `shark:architect` | `shark:system-design` |
 | A diff that touches `## Invariants` (data isolation, money, events, jobs, idempotency, routes, permissions, raw queries, migrations, secrets) | `shark:invariant-guard` (read-only) | the catalogue of `shark:system-design` |
+| A full review of a diff, a branch or a pull request; the refutation of a review's Blockers | `shark:reviewer` (fresh eyes; never the session that wrote the change) | `shark:system-design`, `shark:code-health`; the method is in the agent, the flow in `/shark:review` |
 | A spec, report, design note or runbook; docs that a change made wrong | `shark:doc-writer` | (output style only) |
 | A tutorial chapter | `shark:cookbook-writer` | `shark:cookbook-writing` |
 
