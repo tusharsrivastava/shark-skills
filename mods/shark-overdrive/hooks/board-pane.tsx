@@ -61,6 +61,9 @@ async function countCall($: Engine) {
 // (owner decision 2026-11-29). The pane read questions from the replies before: it showed answered questions and
 // missed questions written in another style.
 const DECISIONS = 'skills/handoff/scripts/decisions.mjs'
+
+/** A shell command that runs the decisions script, so the store may have changed. */
+export const touchesStore = (command: string) => /\bdecisions\.mjs\b/.test(command)
 const HEALTH_SCRIPT = 'skills/code-health/scripts/health.mjs'
 
 /** The questions in `decisions.mjs list --open --json` output; none for output that is not that list. */
@@ -391,6 +394,14 @@ export const registerBoard = (on: On, chosen: Layout, openAtStart: boolean, orde
       // A count lost; the call runs.
     }
     return next(e)
+  }).catch(($, e, next) => next(e))
+
+  // A Bash call that runs the decisions script: Waiting shows the store at once, not at the end of the turn
+  // (seen 2026-11-29: answers recorded mid-turn still showed as open).
+  on('tool.call', { tool: 'Bash' }, async ($, e, next) => {
+    const ran = await next(e)
+    if (touchesStore(e.command)) void refreshBoardIfOpen($)
+    return ran
   }).catch(($, e, next) => next(e))
 
   // Observes each gate run: the command, the result, the time. Never changes it.

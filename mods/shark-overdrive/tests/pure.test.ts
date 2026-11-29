@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'claude-code/testing'
 
-import { answerLine, appended, explainLine, gateName, handoffOf, layoutOf, parseSections, storeQuestions } from '../hooks/board-pane'
+import { answerLine, appended, explainLine, gateName, handoffOf, layoutOf, parseSections, storeQuestions, touchesStore } from '../hooks/board-pane'
 import { base64, brailleCell, sparkText } from '../hooks/sonar'
 
 // The parts that broke while the panel was built: each case is a failure seen.
@@ -23,6 +23,15 @@ describe('storeQuestions', () => {
     expect(storeQuestions('')).toEqual([])
     expect(storeQuestions('{"error":1}')).toEqual([])
     expect(storeQuestions('[{"id":1}]')).toEqual([])
+  })
+})
+
+describe('touchesStore', () => {
+  // Seen 2026-11-29: answers recorded mid-turn showed as open until the turn ended.
+  test('a Bash call that runs decisions.mjs refreshes Waiting at once; other calls do not', async () => {
+    expect(touchesStore('node skills/handoff/scripts/decisions.mjs answer D-1 --answer yes')).toBe(true)
+    expect(touchesStore('D=x/decisions.mjs; node $D list --open')).toBe(true)
+    expect(touchesStore('git status')).toBe(false)
   })
 })
 
