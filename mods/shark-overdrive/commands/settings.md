@@ -1,5 +1,5 @@
 ---
-description: Open the shark-overdrive settings pane (status line, operator start, spinner words, tips, theme)
+description: Open the shark-overdrive settings pane (status line, spinner words, tips, theme)
 ---
 
 The shark-overdrive settings pane did not open: the mod's hooks module did not answer this command.

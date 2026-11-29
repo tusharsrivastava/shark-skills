@@ -21,12 +21,6 @@
       ],
       "default": "shark"
     },
-    "operatorStart": {
-      "type": "boolean",
-      "title": "Start the operator",
-      "description": "When the project's Session harness names /shark:operator, ask the model to load it before its first answer.",
-      "default": true
-    },
     "spinnerVerbs": {
       "type": "boolean",
       "title": "Shark spinner words",

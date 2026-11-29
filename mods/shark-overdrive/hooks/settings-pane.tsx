@@ -34,7 +34,6 @@ export const FIELDS: readonly Field[] = [
   { key: 'panesOnStartup', label: 'Open at start', group: 'panel', kind: 'toggle', choices: ['on', 'off'], fallback: false },
   { key: 'layout', label: 'Layout', group: 'panel', kind: 'pick', choices: ['auto', 'compact', 'wide', 'mini'], fallback: 'auto' },
   { key: 'dockSections', label: 'Blocks', group: 'panel', kind: 'pick', choices: ['health,waiting,session', 'waiting,health,session', 'waiting,session', 'waiting,health,lanes,session'], fallback: 'health,waiting,session' },
-  { key: 'operatorStart', label: 'Start the operator', group: 'work', kind: 'toggle', choices: ['on', 'off'], fallback: true },
   { key: 'reader', label: 'Document reader', group: 'work', kind: 'pick', choices: ['auto', 'typeset', 'text'], fallback: 'auto' },
   { key: 'readerShowFiles', label: 'Show files in it', group: 'work', kind: 'toggle', choices: ['on', 'off'], fallback: true },
   { key: 'renderDiagrams', label: 'Draw diagrams', group: 'work', kind: 'toggle', choices: ['on', 'off'], fallback: true },

@@ -2,7 +2,7 @@ import type { EngineInterface, PluginOptions, Register, ThemeSetArgs } from 'cla
 
 import { makeColors } from './make-colors.js'
 import { ACCENT, AMBER, CORAL, MUTED, STEEL, TRACK } from './palette'
-import { facts, prettyModel } from './facts'
+import { facts, markerIsFor, prettyModel } from './facts'
 import { registerSettings, startSettings } from './settings-pane'
 import { registerDiagrams } from './diagrams/register'
 import { registerReader, startReader } from './reader/register'
@@ -10,7 +10,7 @@ import { laneEnded, laneStarted, parseSections, refreshBoardIfOpen, registerBoar
 
 // shark-overdrive: the Claude Code layer over the portable shark kit.
 // This module: the desktop theme, the status line (mode, context, model, cost),
-// spinner and turn-end words, working-rule tips, the operator start, and the
+// spinner and turn-end words, working-rule tips, the operator mode (read from the kit's marker), and the
 // agent counts. The side panel is board-pane.tsx; the settings pane is
 // settings-pane.tsx.
 
@@ -87,42 +87,20 @@ const markText = () =>
 
 const isShark = (name: string) => name.startsWith('shark:')
 
-// The operator start. The portable kit asks the model to run the harness
-// first (AGENTS.md `## Session harness`); the mod makes it a system prompt
-// section, and reads the transcript to know whether it already ran.
-const OPERATOR = 'shark:operator'
-let harnessIsShark = false // the project's `## Session harness` names /shark:operator
-
-const START_SECTION = [
-  'shark-overdrive: this project names `/shark:operator` as its session harness (`## Session harness`).',
-  'If you are the main session and the operator has not run yet, invoke the Skill tool with skill',
-  '`shark:operator` before your first answer, one time. A subagent ignores this line.',
-].join('\n')
+// The operator start. The kit's SessionStart hook (hooks/operator-start.mjs) loads the operator and writes a
+// marker in the git folder; the mod reads it, so a compaction or a reload does not turn the mode off.
+const MARKER = 'shark-health/operator.json'
 
 type Engine = EngineInterface
 
-const readHarness = async ($: Engine) => {
-  for (const file of ['AGENTS.md', 'CLAUDE.md']) {
-    try {
-      if (!(await $.fs.exists(file))) continue
-      const text = await $.fs.read(file)
-      const section = /^## Session harness\s*\n([\s\S]*?)(?=^## |(?![\s\S]))/m.exec(text)
-      if (section !== null) return (section[1] ?? '').includes('/shark:operator')
-    } catch {
-      // An unreadable file counts as no harness.
-    }
-  }
-  return false
-}
-
-// True once the transcript holds a Skill call that loaded the operator.
-const operatorInTranscript = async ($: Engine) => {
+// True when the marker names this session. No marker, another session or a read failure counts as off.
+const operatorMarked = async ($: Engine) => {
   try {
-    const messages = await $.session.messages()
-    return messages.some(m =>
-      m.toolUses.some(u => u.tool === 'Skill' && u.input.skill === OPERATOR) ||
-      (m.role === 'user' && m.text.includes(`<command-name>/${OPERATOR}</command-name>`)),
-    )
+    const root = await $.session.root()
+    const ran = await $.process.run(['git', 'rev-parse', '--git-path', MARKER], { cwd: root })
+    if (ran.exitCode !== 0) return false
+    const file = ran.stdout.trim()
+    return markerIsFor(await $.fs.read(file.startsWith('/') ? file : `${root}/${file}`), await $.session.id())
   } catch {
     return false
   }
@@ -164,7 +142,6 @@ const config = (options: PluginOptions) => {
   }
   return {
     statusLine: pick<StatusLineMode>('statusLine', ['shark', 'shark+command', 'command'], 'shark'),
-    operatorStart: bool('operatorStart', true),
     spinnerVerbs: bool('spinnerVerbs', true),
     tips: bool('tips', true),
     theme: pick('theme', ['deep-water', 'off'] as const, 'deep-water'),
@@ -203,21 +180,10 @@ export const register: Register = (on, options) => {
     await startSettings($)
     await startBoard($)
     await startReader($, cfg.readerShowFiles)
-    // A reload or a resume reads the facts again.
-    harnessIsShark = await readHarness($)
-    facts.operatorOn = await operatorInTranscript($)
+    // A reload or a resume reads the marker again; a manual /shark:operator stays on.
+    facts.operatorOn = facts.operatorOn || await operatorMarked($)
     $.ui.invalidate('ui.render')
     return next(e)
-  })
-
-  // Until the operator runs, ask the model to start it before its first answer.
-  if (cfg.operatorStart) on('prompt.compose', async ($, e, next) => {
-    const composed = await next(e)
-    if (!harnessIsShark || facts.operatorOn) return composed
-    return {
-      ...composed,
-      sections: [...composed.sections, { id: 'shark-overdrive:operator-start', text: START_SECTION, scope: 'session' }],
-    }
   })
 
   // The status line reads the live context fill each time it draws.
@@ -256,6 +222,8 @@ export const register: Register = (on, options) => {
   on('turn.complete', async ($, e, next) => {
     const done = await next(e)
     if (e.agentId === undefined) {
+      // A compaction starts the kit hook again: the marker then holds this session.
+      if (!facts.operatorOn) facts.operatorOn = await operatorMarked($)
       facts.working = false
       verbTimer?.cancel()
       verbTimer = undefined

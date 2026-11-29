@@ -32,7 +32,7 @@ How to read it (observed):
 
 | Capability | Kit (shark-skills) | shark-overdrive | Pane-only logic? |
 | --- | --- | --- | --- |
-| Session harness | `skills/operator`, `## Session harness` rule | Adds the start line until the operator loads; shows "operator off" | No: it enforces a kit rule |
+| Session harness | `skills/operator`, `## Session harness` rule, `hooks/operator-start.mjs` (SessionStart: loads the operator, writes `.git/shark-health/operator.json`) | Reads the marker; shows "operator on" or "operator off" | No: it enforces a kit rule |
 | Code-health grade | `health.mjs grade`, `grade.mjs` (blocker cap at C) | `grades.ts` runs `grade --json`, `health-view.tsx` draws it | No |
 | Session review | `health.mjs diff`, `hooks/health-review.mjs` (stop review, `base`) | `health.ts` runs `diff`, `v` switches session or live | No |
 | Questions and decisions | `decisions.mjs` and `.shark/decisions.jsonl` | Waiting block: `list --open --json`; `1-9` explains, `a` answers | No |
@@ -50,7 +50,11 @@ How to read it (observed):
    and capped the grade itself, so `health.mjs grade` and the pane could disagree. Now the kit hook
    `hooks/test-results.mjs` (PostToolUse and PostToolUseFailure on Bash) records the last test run in
    `.git/shark-health/tests.json`. `grade` adds it on each read, outside its cache, and caps at C while tests fail.
-2. **The handoff Next and Queue** (decision D-20261129-3d9b). The pane parsed `HANDOFF.md` with its own parser, next
+2. **The operator start** (decision D-20261129-2fae). The pane asked the model to load the operator, and the model
+   could skip it; a compaction removed the proof from the transcript. Now the kit hook `hooks/operator-start.mjs`
+   (SessionStart: startup, resume, clear and compact) loads the operator when the `## Session harness` names it, and
+   writes the marker. The pane reads the marker for the current session.
+3. **The handoff Next and Queue** (decision D-20261129-3d9b). The pane parsed `HANDOFF.md` with its own parser, next
    to the one in `health.mjs`. Now `health.mjs handoff --json` is the one reader, and the pane runs it.
 
 One small duplicate stays (observed): the pane still names the last gate command for the Session block
