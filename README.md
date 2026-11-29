@@ -16,7 +16,7 @@
 
 <p align="center">
   <a href="#installation-2-minute-setup">Install</a> •
-  <a href="#shark-overdrive-your-session-beside-the-chat">Side pane</a> •
+  <a href="#see-it-in-action">Side pane</a> •
   <a href="#why-shark-exists">Why <b>shark</b></a> •
   <a href="#reference">Reference</a> •
   <a href="#contributing">Contributing</a>
@@ -43,27 +43,19 @@ project.
 ## See It in Action
 
 <p align="center">
-  <img alt="shark setup: install the plugin, run /shark:init, and a new session loads the operator by itself" src="assets/demo.gif" width="100%">
+  <img alt="shark-overdrive: the side pane grades the code A+, a design document opens in the reader with its diagrams, two failing tests drop the grade to C, Claude fixes them and the grade goes back to A+, then a waiting decision goes to the prompt" src="assets/overdrive.gif" width="100%">
   <br>
   <sub>A real session, recorded with <a href="https://asciinema.org">asciinema</a>.</sub>
 </p>
 
-### shark-overdrive: your session, beside the chat
-
-<p align="center">
-  <img alt="shark-overdrive: the side pane grades the code A+, a design document opens in the reader with its diagrams, two failing tests drop the grade to C, Claude fixes them and the grade goes back to A+, then a waiting decision goes to the prompt" src="assets/overdrive.gif" width="100%">
-  <br>
-  <sub>A real session in a small demo project, recorded with <a href="https://asciinema.org">asciinema</a>. Make the same project with <code>sh assets/demo/setup-overdrive-demo.sh</code>.</sub>
-</p>
-
-What happens in those 45 seconds:
+What happens in those 48 seconds:
 
 1. **`/shark-pane` docks the board.** **Code health** grades the project (quality, architecture, security, known
    issues, tests). **Waiting** lists the decisions that only you can make. **Session** shows tool activity, the last
    gate and the next task.
 2. **"show me docs/design.md" opens the reader.** The flowchart, the tables, a rule board and a timeline are drawn
    in the terminal, and a band lets you comment section by section.
-3. **"run the tests": 2 of 6 fail.** shark records the run, and the grade drops to **C · 2 failing tests**. A
+3. **"run the tests": 2 of 6 fail.** shark records the run, and the grade drops to **C**. A
    security error, an architecture break or an over-complex function caps the grade in the same way.
 4. **Claude fixes the bug and runs the tests again: 6 of 6.** The grade goes back to **A+**.
 5. **Press `1` in Waiting.** The prompt now asks Claude to explain that decision: the options, the trade-offs, and a
@@ -80,28 +72,31 @@ In Claude Code:
 
 ```text
 /plugin marketplace add tusharsrivastava/shark-skills
+```
+
+```text
 /plugin install shark@shark-skills
 ```
 
 You'll also need git, and Node.js with `npx`. The debugger MCP server runs through it.
 
-### Optional: the shark-overdrive side pane (Claude Code only)
+### Optional: the shark-overdrive plugin (Claude Code only)
 
 ```text
 /plugin install shark-overdrive@shark-skills
 ```
 
 shark-overdrive puts the state of your session beside the chat, so you see it without asking
-([see it in action](#shark-overdrive-your-session-beside-the-chat)):
+([see it in action](#see-it-in-action)):
 
-| Block | What it shows | Keys |
-| --- | --- | --- |
+| Block           | What it shows                                                                                                                                                                                                       | Keys                                         |
+| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------- |
 | **Code health** | The grade (quality, architecture, security, known issues; any blocker or failing test caps it at C), the last test run, and the new issues in your changes since the session started (or only the uncommitted ones) | `d` details, `h` rescan, `v` session or live |
-| **Waiting** | The open questions and "taken by default" choices in the decisions store (`.shark/decisions.jsonl`, written by `shark:handoff`) | `1`-`9` explain, `a` answer |
-| **Session** | Tool activity, the last gate and its time, the changed files and the branch | `r` refresh |
+| **Waiting**     | The open questions and "taken by default" choices in the decisions store (`.shark/decisions.jsonl`, written by `shark:handoff`)                                                                                     | `1`-`9` explain, `a` answer                  |
+| **Session**     | Tool activity, the last gate and its time, the changed files and the branch                                                                                                                                         | `r` refresh                                  |
 
 It also adds a reader for Markdown files, with diagrams drawn in the terminal and a band to comment section by section:
-ask *"show me docs/design.md"*, or run `/shark-read docs/design.md`. `/shark:init` offers the fullscreen TUI that the
+ask _"show me docs/design.md"_, or run `/shark-read docs/design.md`. `/shark:init` offers the fullscreen TUI that the
 side pane is made for. See [`mods/shark-overdrive`](mods/shark-overdrive/README.md).
 
 <details>
@@ -122,7 +117,9 @@ Add this to `.claude/settings.json` in your repo. Everyone who opens the repo ge
 ```json
 {
   "extraKnownMarketplaces": {
-    "shark-skills": { "source": { "source": "github", "repo": "tusharsrivastava/shark-skills" } }
+    "shark-skills": {
+      "source": { "source": "github", "repo": "tusharsrivastava/shark-skills" }
+    }
   },
   "enabledPlugins": { "shark@shark-skills": true },
   "outputStyle": "shark:asd-ste100"
@@ -160,14 +157,22 @@ It will:
 The skills never hardcode a command. They run a key from your `Commands` table, so the same kit works on Python,
 JS/TS, Go, or anything with a test command.
 
+#### Setup: install, init, and a session that starts the operator by itself
+
+<p align="center">
+  <img alt="shark setup: install the plugin, run /shark:init, and a new session loads the operator by itself" src="assets/demo.gif" width="100%">
+  <br>
+  <sub>A real session, recorded with <a href="https://asciinema.org">asciinema</a>.</sub>
+</p>
+
 <details>
 <summary>Example</summary>
 
 ```markdown
-| Key | Command | Limit or note |
-| --- | --- | --- |
-| `gate:fast` | `pnpm lint && pnpm tsc --noEmit && vitest run` | At most 5 min. |
-| `test <paths>` | `vitest run <paths>` | |
+| Key            | Command                                        | Limit or note  |
+| -------------- | ---------------------------------------------- | -------------- |
+| `gate:fast`    | `pnpm lint && pnpm tsc --noEmit && vitest run` | At most 5 min. |
+| `test <paths>` | `vitest run <paths>`                           |                |
 ```
 
 When a skill says "run `gate:fast`", this is the line it runs.
@@ -467,4 +472,3 @@ Found a security problem? Follow [SECURITY.md](SECURITY.md), and don't open a pu
 ASD-STE100 and Simplified Technical English are trademarks of ASD, Brussels. **shark** isn't affiliated with ASD. The
 debugger is [`@debugmcp/mcp-debugger`](https://github.com/debugmcp/mcp-debugger) (MIT). It runs through `npx` and
 isn't bundled.
-
