@@ -362,6 +362,35 @@ function checkSecurityTools(root, files, project, data) {
   });
 }
 
+const NODE_TEST = /\bnode\b[^|;&]*\s--test\b/;
+
+/** The test commands of the gate and test rows, with `npm test` (and pnpm, yarn) read from package.json. */
+function testCommands(root, commands) {
+  const rows = Object.entries(commands).filter(([key]) => /^(gate|test)\b/.test(key)).flatMap(([key, cmds]) => cmds.map((cmd) => ({ key, cmd })));
+  let script = null;
+  try {
+    script = JSON.parse(readFileSync(join(root, "package.json"), "utf8")).scripts?.test ?? null;
+  } catch {
+    // no package.json, or not JSON: no script
+  }
+  return rows.map((r) => (/^(npm|pnpm|yarn)(\s+run)?\s+test\b/.test(r.cmd) && script ? { ...r, cmd: script, where: "package.json scripts.test" } : { ...r, where: `the \`${r.key}\` row` }));
+}
+
+/**
+ * Node's default test output prints its counts before the failure details, so a `| tail` cuts them and shark
+ * records the run as not counted (D-20261129-29e5). The TAP reporter prints the counts last. Only a warn.
+ */
+export function checkTestSummary(root, commands) {
+  const node = testCommands(root, commands).filter((t) => NODE_TEST.test(t.cmd));
+  if (!node.length) return [];
+  const bare = node.filter((t) => !/--test-reporter\b/.test(t.cmd));
+  const name = "test summary";
+  if (!bare.length) return [item("code-health", name, "ok", "the node --test commands choose a reporter")];
+  return [item("code-health", name, "warn", "node --test prints its pass and fail counts mid-output on a failure: a `| tail` cuts them, and the tests row shows the run as not counted", {
+    kind: "edit", command: `Add --test-reporter=tap to node --test in ${[...new Set(bare.map((t) => t.where))].join(" and ")}: TAP prints the counts last`, scope: "project",
+  })];
+}
+
 export function checkCodeHealth(root, langs, { env = process.env, data = dataDir(env), smoke = true, files = [] } = {}) {
   const project = loadProject(root);
   const smokeItems = smoke && project.commands["analyze:file"]
@@ -372,6 +401,7 @@ export function checkCodeHealth(root, langs, { env = process.env, data = dataDir
     ...checkRules(root, langs),
     ...checkAnalyzeRows(project),
     ...checkSecurityTools(root, files, project, data),
+    ...checkTestSummary(root, project.commands),
     ...smokeItems,
     checkBaseline(root),
     hookReviewItem(project),

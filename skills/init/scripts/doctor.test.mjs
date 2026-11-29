@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { checkLocalFiles, checkOverdrive, cmpVersion, detectLanguages, doctor, format, main, PINS, versionOf } from "./doctor.mjs";
+import { checkLocalFiles, checkOverdrive, checkTestSummary, cmpVersion, detectLanguages, doctor, format, main, PINS, versionOf } from "./doctor.mjs";
 import { dataDir, debugpyEnv, recordDataDir, toolEnv } from "../../code-health/scripts/toolenv.mjs";
 
 const TD = fileURLToPath(new URL("../../code-health/scripts/testdata/", import.meta.url));
@@ -356,5 +356,31 @@ describe("fullscreen TUI for the shark-overdrive side pane", () => {
     const r = setup({ ".claude/settings.local.json": '{ "tui": "fullscreen" }' }, { CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN: "1" });
     assert.equal(r.status, "warn");
     assert.match(r.detail, /CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN/);
+  });
+});
+
+// Decision D-20261129-29e5 (2026-11-29): Node's default test output prints its counts mid-output on a failure, so a
+// `| tail` cuts them and shark records the run as not counted. doctor suggests the TAP reporter, whose counts come last.
+describe("test summary", () => {
+  const dir = () => {
+    const d = mkdtempSync(join(tmpdir(), "doctor-tests-"));
+    dirs.push(d);
+    return d;
+  };
+  test("a node --test row without a reporter: warn, with the TAP fix", () => {
+    const [it] = checkTestSummary(dir(), { "gate:fast": ["node --test"] });
+    assert.equal(it.status, "warn");
+    assert.match(it.fix.command, /--test-reporter=tap/);
+  });
+  test("npm test that runs node --test in package.json: warn, naming package.json", () => {
+    const d = dir();
+    writeFileSync(join(d, "package.json"), JSON.stringify({ scripts: { test: "node --test" } }));
+    const [it] = checkTestSummary(d, { "gate:fast": ["npm test"] });
+    assert.equal(it.status, "warn");
+    assert.match(it.fix.command, /package\.json/);
+  });
+  test("a reporter is set: ok; no node --test at all: no item", () => {
+    assert.equal(checkTestSummary(dir(), { "gate:fast": ["node --test --test-reporter=tap"] })[0].status, "ok");
+    assert.deepEqual(checkTestSummary(dir(), { "gate:fast": ["pytest -q"] }), []);
   });
 });

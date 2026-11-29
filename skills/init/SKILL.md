@@ -98,7 +98,7 @@ Read only the build and configuration files. Each value that you find is a sugge
 | Value | Where to look (examples for more than one stack) |
 | --- | --- |
 | Commands | `package.json` scripts, `Makefile`, `justfile`, `Taskfile.yml`, `pyproject.toml`, `tox.ini`, `noxfile.py`, `go.mod` with `go test`, `Cargo.toml`, the CI workflow files |
-| `gate:fast` | The fast checks of CI: lint, type check, unit tests. Not the integration tests. |
+| `gate:fast` | The fast checks of CI: lint, type check, unit tests. Not the integration tests. For `node --test`, suggest `--test-reporter=tap`: TAP prints the pass and fail counts last, so the side pane still counts a run that a `| tail` cut (doctor's "test summary" item). |
 | `gate:full` | All the CI jobs, with the integration tests |
 | Architecture rules | An import-linter, dependency-cruiser, ESLint `no-restricted-imports` or depguard configuration; the top-level source folders |
 | Secrets | `.env.example`, `.gitignore` rules for env files, the loader (docker compose `env_file`, direnv, a settings module). Write "Enforced by: the shark hook `deny-secrets`", unless the project has its own hook. The hook always allows example files (`*.example`, `*.sample`, `*.template`), so agents can read the setting names. |
