@@ -864,6 +864,19 @@ export function lastTestRun(project) {
   }
 }
 
+const operatorFile = (project) => join(cacheDir(project), "operator.json");
+
+/**
+ * Records that the kit started the operator for a session (hooks/operator-start.mjs), in the git folder.
+ * Returns the record, or null outside a git repository.
+ */
+export function recordOperatorStart(cwd, record) {
+  const project = loadProject(cwd);
+  if (!project.gitDir) return null;
+  writeJson(operatorFile(project), record);
+  return record;
+}
+
 const gradeText = (g) =>
   `code-health: grade ${g.overall?.grade ?? "none"} (${g.dimensions.map((d) => `${d.name} ${d.grade ?? "-"}`).join(", ")})` +
   (g.overall?.cappedBy?.length ? `; capped at C by ${g.overall.cappedBy.join(", ")}` : "") +

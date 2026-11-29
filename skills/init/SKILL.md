@@ -224,7 +224,8 @@ Do not write the block in this step. Check the target with the script, and choos
 If the target already has a `## Working rules` section with no markers, do not add a second one. Show the
 difference against `working-rules.sh print`, and ask the user how to merge.
 
-The first Working rule says that the session harness runs first. The `## Session harness` section names it.
+The first Working rule says that the session harness runs first. The `## Session harness` section names it. When it
+names `/shark:operator`, the kit hook `hooks/operator-start.mjs` loads the operator at each session start.
 
 ### 9. Write, set up the tools, and check
 

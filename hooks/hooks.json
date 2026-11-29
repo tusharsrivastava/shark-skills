@@ -1,5 +1,5 @@
 {
-  "description": "shark: refuse each tool call on the secret files that the project's ## Secrets section names; ask before a pull request with a wide commit; review the new code-health findings when the agent ends its work; record the last test run so the code-health grade caps at C while tests fail",
+  "description": "shark: refuse each tool call on the secret files that the project's ## Secrets section names; ask before a pull request with a wide commit; start the operator when the project's Session harness names it; review the new code-health findings when the agent ends its work; record the last test run so the code-health grade caps at C while tests fail",
   "hooks": {
     "PreToolUse": [
       {
@@ -51,6 +51,14 @@
             "args": [
               "${CLAUDE_PLUGIN_ROOT}/hooks/health-review.mjs",
               "start"
+            ],
+            "timeout": 10
+          },
+          {
+            "type": "command",
+            "command": "node",
+            "args": [
+              "${CLAUDE_PLUGIN_ROOT}/hooks/operator-start.mjs"
             ],
             "timeout": 10
           }

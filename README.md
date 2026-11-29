@@ -180,7 +180,8 @@ When a skill says "run `gate:fast`", this is the line it runs.
 </details>
 
 > [!TIP]
-> After `/shark:init`, your project file tells Claude to load `/shark:operator` at the start of each session. You
+> After `/shark:init`, your project file names `/shark:operator` as the session harness, and the kit loads it at the
+> start of each session. You
 > don't need to type it every time, and your session becomes a full-fledged engineering team. Already use your own
 > orchestration loop? Keep it in charge, and **shark** stays on call.
 
@@ -446,6 +447,8 @@ production-scale systems, distilled into this setup.
   files that your `## Secrets` section lists (`.env`, `*.pem` and similar by default). Example files
   (`.env.example` and similar) always stay readable, so agents still learn the setting names. In a workspace, the
   list of the repository that holds a file applies too.
+- **[operator-start hook](./hooks/operator-start.mjs)**: At each session start (also after `/compact`), loads
+  `/shark:operator` when your `## Session harness` names it. The model does not need to do it.
 - **[wide-commits hook](./hooks/wide-commits.mjs)**: Before `gh pr create`, asks you when a commit of the branch
   changes 6 or more files (lock files and pure renames do not count). Set `SHARK_WIDE_COMMIT_FILES` to change the
   limit, or to `0` to turn it off.
