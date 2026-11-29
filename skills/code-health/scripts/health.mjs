@@ -26,6 +26,7 @@
  * 4 an analyzer crashed or timed out (no usable output).
  */
 import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -872,17 +873,41 @@ const gradeText = (g) =>
 /**
  * Grades the repository (grade.mjs): a full scan for quality and security, arch:check for architecture, the
  * handoff Queue and the accepted findings for known issues. The result is cached in the cache folder; a cached
- * result for the same HEAD younger than grade.max_age_min is returned without a scan, unless `force`.
+ * result for the same HEAD and working tree younger than grade.max_age_min is returned without a scan, unless `force`.
  */
-/** A cached grade for this HEAD that is younger than `grade.max_age_min`, or null. */
+/** A cached grade for this HEAD and working tree that is younger than `grade.max_age_min`, or null. */
 // 2: the overall grade carries the blocker cap (cappedBy); a grade cached before it is graded again.
-const GRADE_FORMAT = 2;
+// 3: the cache key holds the working tree too (`tree`), so an uncommitted edit grades again (D-20261129-5a76).
+const GRADE_FORMAT = 3;
 
-function cachedGrade(file, head, maxAgeMs) {
+/**
+ * A fingerprint of the uncommitted state: each changed or untracked path with its size and change time. An edit, a
+ * new file or a deletion changes it; a clean tree gives the same value as long as HEAD stays.
+ */
+export function treeFingerprint(root) {
+  const out = spawnSync("git", ["status", "--porcelain=v1", "-z", "--untracked-files=all"], { cwd: root, encoding: "utf8" });
+  if (out.status !== 0) return null;
+  const hash = createHash("sha1");
+  for (const entry of out.stdout.split("\0").filter(Boolean)) {
+    const path = entry.slice(3);
+    let stat = "gone";
+    try {
+      const s = statSync(join(root, path));
+      stat = `${s.size}:${s.mtimeMs}`;
+    } catch {
+      // a deleted file keeps "gone"
+    }
+    hash.update(`${entry}\0${stat}\0`);
+  }
+  return hash.digest("hex");
+}
+
+function cachedGrade(file, head, tree, maxAgeMs) {
   if (!existsSync(file)) return null;
   try {
     const cached = JSON.parse(readFileSync(file, "utf8"));
-    return cached.format === GRADE_FORMAT && cached.head === head && Date.now() - cached.at < maxAgeMs ? cached : null;
+    const same = cached.format === GRADE_FORMAT && cached.head === head && cached.tree === tree;
+    return same && Date.now() - cached.at < maxAgeMs ? cached : null;
   } catch {
     return null; // a broken cache counts as none
   }
@@ -912,14 +937,15 @@ function gradeInputs(project, notVerified) {
 export function cmdGrade(project, { force = false } = {}) {
   const head = git(project.root, ["rev-parse", "HEAD"])?.trim() ?? null;
   const file = join(cacheDir(project), "grade.json");
-  const cached = force ? null : cachedGrade(file, head, Number(project.budgets["grade.max_age_min"]) * 60_000);
+  const tree = treeFingerprint(project.root);
+  const cached = force ? null : cachedGrade(file, head, tree, Number(project.budgets["grade.max_age_min"]) * 60_000);
   const tests = lastTestRun(project);
   if (cached) {
     const graded = withTests({ ...cached, cached: true }, tests);
     return { code: EXIT.CLEAN, grade: graded, text: gradeText(graded) };
   }
   const notVerified = [];
-  const result = { ...grade(gradeInputs(project, notVerified), project.budgets), format: GRADE_FORMAT, at: Date.now(), head, notVerified };
+  const result = { ...grade(gradeInputs(project, notVerified), project.budgets), format: GRADE_FORMAT, at: Date.now(), head, tree, notVerified };
   writeJson(file, result);
   const graded = withTests(result, tests);
   return { code: EXIT.CLEAN, grade: graded, notVerified, text: gradeText(graded) };

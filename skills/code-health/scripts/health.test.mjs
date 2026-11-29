@@ -526,3 +526,27 @@ describe("handoff", () => {
     assert.deepEqual(JSON.parse(out.stdout).handoff, { path: "HANDOFF.md", next: ["Fix the split", "Ship it"], queue: 3 });
   });
 });
+
+// Seen 2026-11-29: the pane showed A+ while a new uncommitted function had ccn 53; `grade --force` gave C. The cache
+// was keyed on HEAD alone, so uncommitted edits kept an old grade for up to grade.max_age_min (owner decision
+// D-20261129-5a76: key it on HEAD plus the working tree).
+describe("the grade cache and the working tree", () => {
+  test("an uncommitted edit grades again; no change reuses the cache", () => {
+    const dir = repo({ "src/q.py": SAFE });
+    assert.equal(main(["grade", "--force"], dir).grade.overall.grade, "A+");
+    assert.equal(main(["grade"], dir).grade.cached, true);
+    write(dir, { "src/q.py": branches("mine", 30) });
+    const edited = main(["grade"], dir).grade;
+    assert.notEqual(edited.cached, true);
+    assert.equal(edited.overall.grade, main(["grade", "--force"], dir).grade.overall.grade);
+    assert.ok(edited.overall.cappedBy.includes("1 function over ccn.block"));
+    assert.equal(main(["grade"], dir).grade.cached, true);
+  });
+
+  test("a new untracked source file grades again", () => {
+    const dir = repo({ "src/q.py": SAFE });
+    main(["grade", "--force"], dir);
+    write(dir, { "src/new.py": branches("fresh", 30) });
+    assert.notEqual(main(["grade"], dir).grade.cached, true);
+  });
+});
