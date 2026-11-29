@@ -21,12 +21,11 @@ export type WaitingData = {
   onAnswer: () => void // `a`
 }
 
-// The KIND column: a question for the user, a choice taken by default, or an
-// item of the handoff file; an icon and a word, in its own colour.
+// The KIND column: a question for the owner, or a default taken for the owner to
+// confirm (decisions.mjs ask --default); an icon and a word, in its own colour.
 const KIND_W = 11
 const kindOf = (q: Question) =>
-  q.from === 'handoff' ? { icon: 'next', word: 'handoff', colour: STEEL } as const
-  : q.isDefault ? { icon: 'ok', word: 'default', colour: MUTED } as const
+  q.isDefault ? { icon: 'ok', word: 'default', colour: MUTED } as const
   : { icon: 'waiting', word: 'decide', colour: AMBER } as const
 
 function questionTable(el: El, I: Icons, d: WaitingData): RenderChildren {

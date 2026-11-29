@@ -7,7 +7,7 @@ import { facts, modeWord, prettyModel } from './facts'
 import { iconSet, type Icons } from './icons'
 import { bucketOf, KEEP_BUCKETS } from './sonar'
 import { laneName } from './format'
-import { EMPTY_HEALTH, runHealth, switchScope } from './health'
+import { EMPTY_HEALTH, runHealth, sharkDataDir, switchScope } from './health'
 import { EMPTY_GRADES, nextTab, overviewTab, refreshGrades } from './grades'
 import { healthModel, healthPanel } from './health-view'
 import { panel, type El, type PanelSpec } from './panel'
@@ -55,52 +55,37 @@ async function countCall($: Engine) {
 }
 
 
-// ---- Questions in the replies -------------------------------------------------
+// ---- Questions: the kit's decisions store ------------------------------------
 
-// A heading or bold lead-in that introduces questions for the user.
-const ASK_HEAD = /(decisions?|questions?)\b.*\b(for you|needed|open|to confirm)|waiting (for|on) you|owner decisions/i
-const NUMBERED = /^\s*(\d+)[.)]\s+(.+)$/
+// The open entries of `.shark/decisions.jsonl`, read with the kit's own script, so the kit stays the one source
+// (owner decision 2026-11-29). The pane read questions from the replies before: it showed answered questions and
+// missed questions written in another style.
+const DECISIONS = 'skills/handoff/scripts/decisions.mjs'
 
-// The questions of one reply: the numbered items under its last "questions for
-// you" heading, and the bullets under a "taken by default" lead-in. Table rows
-// and code blocks are text about questions, not questions: they are skipped.
-const DEFAULT_HEAD = /taken by default/i
-const BULLET = /^\s*[-*]\s+(.+)$/
-const isLeadIn = (line: string) => /:\s*(\*\*)?\s*$/.test(line.trim())
-
-export const questionsIn = (text: string): Question[] => {
-  let inFence = false
-  const lines = text.split('\n').filter(line => {
-    if (/^\s*```/.test(line)) {
-      inFence = !inFence
-      return false
-    }
-    return !inFence && !/^\s*\|/.test(line)
-  })
-
-  const found: Question[] = []
-  let at = -1
-  lines.forEach((line, i) => {
-    if (ASK_HEAD.test(line) && isLeadIn(line)) at = i
-  })
-  if (at >= 0) {
-    for (const line of lines.slice(at + 1)) {
-      const m = NUMBERED.exec(line)
-      if (m !== null) found.push({ text: clean(m[2] ?? ''), isDefault: false, from: 'reply' })
-      else if (found.length > 0 && line.trim() !== '' && !/^\s{2,}/.test(line)) break
-    }
+/** The questions in `decisions.mjs list --open --json` output; none for output that is not that list. */
+export function storeQuestions(json: string): Question[] {
+  try {
+    const list: unknown = JSON.parse(json)
+    if (!Array.isArray(list)) return []
+    return list
+      .filter((d): d is { id: string; question: string; status: string; recommend?: string } => typeof d?.id === 'string' && typeof d?.question === 'string')
+      .map(d => ({ id: d.id, text: d.question, isDefault: d.status === 'default', ...(d.recommend ? { recommend: d.recommend } : {}) }))
+  } catch {
+    return []
   }
+}
 
-  // "Taken by default, for you to confirm:" then bullets: each bullet is one item.
-  lines.forEach((line, i) => {
-    if (!DEFAULT_HEAD.test(line) || !isLeadIn(line)) return
-    for (const next of lines.slice(i + 1)) {
-      const m = BULLET.exec(next)
-      if (m !== null) found.push({ text: clean(m[1] ?? ''), isDefault: true, from: 'reply' })
-      else if (next.trim() !== '') break
-    }
-  })
-  return found
+async function questionsFromStore($: Engine): Promise<Question[]> {
+  try {
+    const kit = await sharkDataDir($)
+    if (kit === null) return []
+    const ran = await $.process.run(['node', `${kit.root}/${DECISIONS}`, 'list', '--open', '--json'], { cwd: await $.session.root(), timeoutMs: 10_000 })
+    if (ran.exitCode !== 0) $.ui.log(`shark-overdrive: decisions list exit ${ran.exitCode}: ${ran.stderr.slice(0, 200)}`, { to: 'debug' })
+    return ran.exitCode === 0 ? storeQuestions(ran.stdout) : []
+  } catch (error) {
+    $.ui.log(`shark-overdrive: decisions not read: ${String(error)}`, { to: 'debug' })
+    return []
+  }
 }
 
 const clean = (s: string) =>
@@ -139,22 +124,7 @@ const sectionItems = (text: string, name: string) => {
 
 // ---- Refresh ------------------------------------------------------------------
 
-// The questions of the latest reply that asks any.
-async function questionsFromReplies($: Engine): Promise<Question[]> {
-  try {
-    const messages = await $.session.messages()
-    for (let i = messages.length - 1; i >= 0; i -= 1) {
-      const m = messages[i]
-      const qs = m !== undefined && m.role === 'assistant' ? questionsIn(m.text) : []
-      if (qs.length > 0) return qs
-    }
-  } catch {
-    // No transcript: no questions from replies.
-  }
-  return []
-}
-
-// The handoff file's questions, Next items and Queue size, or null without one.
+// The handoff file's Next items and Queue size, or null without one.
 async function handoffFacts($: Engine) {
   try {
     const path = await handoffPathOf($)
@@ -162,7 +132,6 @@ async function handoffFacts($: Engine) {
     const text = await $.fs.read(path)
     return {
       path,
-      questions: sectionItems(text, 'Waiting on the user').map(t => ({ text: t, isDefault: false, from: 'handoff' as const })),
       next: sectionItems(text, 'Next'),
       queue: sectionItems(text, 'Queue').length,
     }
@@ -196,12 +165,12 @@ async function gitFacts($: Engine) {
 // Reads every source again. Called when the pane opens, after each main turn,
 // and on the `r` key. The pane draws from the state this writes.
 export async function refreshBoard($: Engine) {
-  const [replies, handoff, git] = await Promise.all([questionsFromReplies($), handoffFacts($), gitFacts($)])
+  const [questions, handoff, git] = await Promise.all([questionsFromStore($), handoffFacts($), gitFacts($)])
   // The code-health review runs again only when the working tree changed;
   // not awaited, so the panel does not wait for the analyzers.
   if (git !== null && sections.includes('health')) void runHealth($, git.tree, true)
   await update($, boardState, prev => ({
-    questions: [...replies, ...(handoff?.questions ?? [])],
+    questions,
     next: handoff?.next ?? [],
     queue: handoff?.queue ?? 0,
     handoffPath: handoff?.path ?? null,
@@ -298,8 +267,8 @@ let selectedQuestion = 0 // the Waiting row that `a` answers: the last one click
 
 // The Waiting prompts (owner, 2026-11-29): a click asks Claude to explain the
 // question; `a` adds the answer line. Each goes after what the box holds.
-export const explainLine = (i: number, q: Question) => `Explain question ${i + 1} (${q.text}): the options, the trade-offs and your recommendation.`
-export const answerLine = (i: number, q: Question) => `Answer to ${i + 1} (${q.text}): `
+export const explainLine = (q: Question) => `Explain decision ${q.id} (${q.text}): the options, the trade-offs and your recommendation.`
+export const answerLine = (q: Question) => `Answer to decision ${q.id} (${q.text}): `
 /** `line` as it is added to a box that holds `box`: on a new line when the box has text. */
 export const appended = (box: string, line: string) => (box.trim() === '' || box.endsWith('\n') ? line : `\n${line}`)
 let startupPending = false
@@ -498,12 +467,12 @@ export const registerBoard = (on: On, chosen: Layout, openAtStart: boolean, orde
     const onExplain = (i: number, q: Question) => async () => {
       selectedQuestion = i
       $.ui.invalidate('ui.render')
-      await addLine(explainLine(i, q))
+      await addLine(explainLine(q))
     }
     const onAnswer = async () => {
       const i = selectedQuestion < qs.length ? selectedQuestion : 0
       const q = qs[i]
-      if (q !== undefined) await addLine(answerLine(i, q))
+      if (q !== undefined) await addLine(answerLine(q))
     }
 
     const hm = healthModel(grades, lastGate)

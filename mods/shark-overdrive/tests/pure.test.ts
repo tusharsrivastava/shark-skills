@@ -1,34 +1,28 @@
 import { describe, expect, test } from 'claude-code/testing'
 
-import { answerLine, appended, explainLine, gateName, layoutOf, parseSections, questionsIn } from '../hooks/board-pane'
+import { answerLine, appended, explainLine, gateName, layoutOf, parseSections, storeQuestions } from '../hooks/board-pane'
 import { base64, brailleCell, sparkText } from '../hooks/sonar'
 
 // The parts that broke while the panel was built: each case is a failure seen.
 
-describe('questionsIn', () => {
-  test('numbered items under a questions lead-in', async () => {
-    const qs = questionsIn('Intro.\n\n**Decisions for you:**\n1. **Name:** a or b?\n2. Keep it?\n\nDone.')
-    expect(qs.map(q => q.text)).toEqual(['Name: a or b?', 'Keep it?'])
-    expect(qs.every(q => !q.isDefault)).toBe(true)
+// Owner decision 2026-11-29: the Waiting block reads the kit's decisions store, never the replies. Reading the
+// replies showed questions answered hours before, and missed a question written in another style.
+describe('storeQuestions', () => {
+  test('the open entries of decisions.mjs list --open --json, with the kind and the recommendation', async () => {
+    const json = JSON.stringify([
+      { id: 'D-20261129-a3f2', question: 'Cap the kit grade?', status: 'open', recommend: 'yes' },
+      { id: 'D-20261129-b001', question: 'Store at .shark/decisions.jsonl', status: 'default' },
+    ])
+    expect(storeQuestions(json)).toEqual([
+      { id: 'D-20261129-a3f2', text: 'Cap the kit grade?', isDefault: false, recommend: 'yes' },
+      { id: 'D-20261129-b001', text: 'Store at .shark/decisions.jsonl', isDefault: true },
+    ])
   })
 
-  test('bullets under "taken by default" are default items; table rows are not questions', async () => {
-    const text = [
-      '| `? Waiting for you (N)` | plus "taken by default" lines |',
-      '**Taken by default, for you to confirm:**',
-      '- Questions come from both places.',
-      '- The board opens only on command.',
-      '',
-      '**Not verified:**',
-      '- something',
-    ].join('\n')
-    const qs = questionsIn(text)
-    expect(qs.map(q => q.text)).toEqual(['Questions come from both places.', 'The board opens only on command.'])
-    expect(qs.every(q => q.isDefault)).toBe(true)
-  })
-
-  test('a reply with no lead-in has no questions', async () => {
-    expect(questionsIn('All done. The tests pass.\n\n1. a list that is not a question')).toEqual([])
+  test('output that is not the list shows no question', async () => {
+    expect(storeQuestions('')).toEqual([])
+    expect(storeQuestions('{"error":1}')).toEqual([])
+    expect(storeQuestions('[{"id":1}]')).toEqual([])
   })
 })
 
@@ -109,11 +103,11 @@ describe('layoutOf', () => {
 })
 
 describe('waiting prompts', () => {
-  const q = { text: 'Precedence: local rows win?', isDefault: true, from: 'reply' as const }
+  const q = { id: 'D-20261129-a3f2', text: 'Precedence: local rows win?', isDefault: true }
 
   test('a click asks Claude to explain; a adds the answer line (owner, 2026-11-29)', async () => {
-    expect(explainLine(1, q)).toBe('Explain question 2 (Precedence: local rows win?): the options, the trade-offs and your recommendation.')
-    expect(answerLine(1, q)).toBe('Answer to 2 (Precedence: local rows win?): ')
+    expect(explainLine(q)).toBe('Explain decision D-20261129-a3f2 (Precedence: local rows win?): the options, the trade-offs and your recommendation.')
+    expect(answerLine(q)).toBe('Answer to decision D-20261129-a3f2 (Precedence: local rows win?): ')
   })
 
   test('the line goes after what the box holds, on a new line; never replaces it', async () => {

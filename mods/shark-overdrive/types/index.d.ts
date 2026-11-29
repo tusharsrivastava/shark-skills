@@ -1,7 +1,8 @@
 // The values shark-overdrive keeps in $.state: they outlive a hot reload of
 // the module, for the rest of the session.
 
-export type Question = { text: string; isDefault: boolean; from: 'reply' | 'handoff' }
+// An open entry of the kit's decisions store (.shark/decisions.jsonl): a question, or a default for the owner to confirm.
+export type Question = { id: string; text: string; isDefault: boolean; recommend?: string }
 
 export type Board = {
   questions: Question[]
