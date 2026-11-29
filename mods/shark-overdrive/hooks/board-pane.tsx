@@ -61,6 +61,7 @@ async function countCall($: Engine) {
 // (owner decision 2026-11-29). The pane read questions from the replies before: it showed answered questions and
 // missed questions written in another style.
 const DECISIONS = 'skills/handoff/scripts/decisions.mjs'
+const HEALTH_SCRIPT = 'skills/code-health/scripts/health.mjs'
 
 /** The questions in `decisions.mjs list --open --json` output; none for output that is not that list. */
 export function storeQuestions(json: string): Question[] {
@@ -88,55 +89,28 @@ async function questionsFromStore($: Engine): Promise<Question[]> {
   }
 }
 
-const clean = (s: string) =>
-  s
-    .replace(/\*\*/g, '')
-    .replace(/`/g, '')
-    .replace(/^[-*]\s+/, '')
-    .trim()
-
 // ---- The handoff file ---------------------------------------------------------
 
-// The handoff path from AGENTS.md / CLAUDE.md `## Docs layout`, else HANDOFF.md.
-async function handoffPathOf($: Engine) {
-  for (const file of ['AGENTS.md', 'CLAUDE.md']) {
-    try {
-      if (!(await $.fs.exists(file))) continue
-      const text = await $.fs.read(file)
-      const row = text.split('\n').find(l => /^\|\s*Handoff/i.test(l))
-      const path = row === undefined ? undefined : /`<?([^`>]+)>?`/.exec(row)?.[1]
-      if (path !== undefined && path.trim() !== '') return path.trim()
-    } catch {
-      // Try the next file.
-    }
+// The handoff file's Next items and Queue size from the kit (`health.mjs handoff --json`), or null without one. The
+// kit owns the handoff format; the pane parsed the file itself before (owner decision 2026-11-29).
+export function handoffOf(json: string): { path: string; next: string[]; queue: number } | null {
+  try {
+    const h = (JSON.parse(json) as { handoff?: unknown }).handoff as { path?: unknown; next?: unknown; queue?: unknown } | null | undefined
+    if (h === null || h === undefined || typeof h.path !== 'string' || !Array.isArray(h.next) || typeof h.queue !== 'number') return null
+    return { path: h.path, next: h.next.filter((n): n is string => typeof n === 'string'), queue: h.queue }
+  } catch {
+    return null
   }
-  return 'HANDOFF.md'
 }
 
-const sectionItems = (text: string, name: string) => {
-  const m = new RegExp(`^##\\s+${name}\\s*\\n([\\s\\S]*?)(?=^##\\s|(?![\\s\\S]))`, 'mi').exec(text)
-  if (m === null) return []
-  return (m[1] ?? '')
-    .split('\n')
-    .filter(l => /^\s*([-*]|\d+[.)])\s+/.test(l))
-    .map(l => clean(l.replace(/^\s*\d+[.)]\s+/, '')))
-}
-
-// ---- Refresh ------------------------------------------------------------------
-
-// The handoff file's Next items and Queue size, or null without one.
 async function handoffFacts($: Engine) {
   try {
-    const path = await handoffPathOf($)
-    if (!(await $.fs.exists(path))) return null
-    const text = await $.fs.read(path)
-    return {
-      path,
-      next: sectionItems(text, 'Next'),
-      queue: sectionItems(text, 'Queue').length,
-    }
+    const kit = await sharkDataDir($)
+    if (kit === null) return null
+    const ran = await $.process.run(['node', `${kit.root}/${HEALTH_SCRIPT}`, 'handoff', '--json'], { cwd: await $.session.root(), timeoutMs: 10_000 })
+    return ran.exitCode === 0 ? handoffOf(ran.stdout) : null
   } catch {
-    return null // An unreadable handoff file shows as none.
+    return null // No kit, or it failed: the handoff shows as none.
   }
 }
 

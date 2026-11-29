@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'claude-code/testing'
 
-import { answerLine, appended, explainLine, gateName, layoutOf, parseSections, storeQuestions } from '../hooks/board-pane'
+import { answerLine, appended, explainLine, gateName, handoffOf, layoutOf, parseSections, storeQuestions } from '../hooks/board-pane'
 import { base64, brailleCell, sparkText } from '../hooks/sonar'
 
 // The parts that broke while the panel was built: each case is a failure seen.
@@ -23,6 +23,14 @@ describe('storeQuestions', () => {
     expect(storeQuestions('')).toEqual([])
     expect(storeQuestions('{"error":1}')).toEqual([])
     expect(storeQuestions('[{"id":1}]')).toEqual([])
+  })
+})
+
+describe('handoffOf', () => {
+  test('the facts of health.mjs handoff --json; anything else is no handoff', async () => {
+    expect(handoffOf('{"code":0,"handoff":{"path":"HANDOFF.md","next":["Fix the split"],"queue":3}}')).toEqual({ path: 'HANDOFF.md', next: ['Fix the split'], queue: 3 })
+    expect(handoffOf('{"code":0,"handoff":null}')).toBe(null)
+    expect(handoffOf('not json')).toBe(null)
   })
 })
 
