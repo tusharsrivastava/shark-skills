@@ -17,8 +17,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, readdirSync, realpathSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { LOCAL_FILES, cmdFile, loadProject, projectOptedIn } from "../../code-health/scripts/health.mjs";
-import { coveredLanguages, LANGS, mainLanguages, SECURITY_TOOLS } from "../../code-health/scripts/languages.mjs";
+import { coveredLanguages, LANGS, LOCAL_FILES, cmdFile, loadProject, mainLanguages, projectOptedIn, SECURITY_TOOLS } from "../../code-health/scripts/health.mjs";
 import { dataDir, debugpyEnv, PLUGIN_ROOT, toolEnv } from "../../code-health/scripts/toolenv.mjs";
 
 export { PLUGIN_ROOT };
