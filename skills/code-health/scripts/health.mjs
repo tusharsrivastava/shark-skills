@@ -33,12 +33,13 @@ import { fileURLToPath } from "node:url";
 import { depcruiseToSarif, isDepcruise } from "./depcruise2sarif.mjs";
 import { importLinterToSarif, isImportLinter } from "./importlinter2sarif.mjs";
 import { securityGaps } from "./languages.mjs";
+import { testCommand, testCounts } from "./test-runs.mjs";
 // Other skills reach languages.mjs through this shared file (.dependency-cruiser.cjs, SHARED): doctor uses them.
 export { coveredLanguages, LANGS, mainLanguages, SECURITY_TOOLS } from "./languages.mjs";
 import { isLizard, lizardToSarif, parseLizard } from "./lizard2sarif.mjs";
 import { category, displayRule, fingerprint, flatten, functionsOf, hash, LEVELS, parseSarif, toSarif } from "./sarif.mjs";
 import { toolEnv } from "./toolenv.mjs";
-import { DEFAULT_GRADE_BUDGETS, grade } from "./grade.mjs";
+import { DEFAULT_GRADE_BUDGETS, grade, withTests } from "./grade.mjs";
 
 export const EXIT = { CLEAN: 0, NEW: 1, USAGE: 2, MISSING: 3, ANALYZER: 4 };
 export const DEFAULT_BUDGETS = {
@@ -830,6 +831,37 @@ export function cmdHandoff(project) {
 
 const queuedItems = (project) => handoffFacts(project)?.queue ?? null;
 
+// ---------------------------------------------------------------- test runs
+
+const testRunFile = (project) => join(cacheDir(project), "tests.json");
+
+/**
+ * Records the last test run of a shell command (hooks/test-results.mjs): its name, and the pass and fail counts of
+ * its output. A command that runs no tests, or output with no summary, records nothing. Returns the record or null.
+ */
+export function recordTestRun(cwd, command, output) {
+  const project = loadProject(cwd);
+  // Only the gate and test rows name a test run; `lint` can start with the same program.
+  const rows = Object.entries(project.commands)
+    .filter(([key]) => /^(gate|test)\b/.test(key))
+    .flatMap(([key, cmds]) => cmds.map((c) => ({ key, command: c })));
+  const name = testCommand(command, rows);
+  const counts = name ? testCounts(output) : null;
+  if (!counts) return null;
+  const run = { command: name, ...counts, at: Date.now() };
+  writeJson(testRunFile(project), run);
+  return run;
+}
+
+/** The last recorded test run in this repository, or null. */
+export function lastTestRun(project) {
+  try {
+    return JSON.parse(readFileSync(testRunFile(project), "utf8"));
+  } catch {
+    return null; // none yet, or a broken file: no test run
+  }
+}
+
 const gradeText = (g) =>
   `code-health: grade ${g.overall?.grade ?? "none"} (${g.dimensions.map((d) => `${d.name} ${d.grade ?? "-"}`).join(", ")})` +
   (g.overall?.cappedBy?.length ? `; capped at C by ${g.overall.cappedBy.join(", ")}` : "") +
@@ -880,11 +912,16 @@ export function cmdGrade(project, { force = false } = {}) {
   const head = git(project.root, ["rev-parse", "HEAD"])?.trim() ?? null;
   const file = join(cacheDir(project), "grade.json");
   const cached = force ? null : cachedGrade(file, head, Number(project.budgets["grade.max_age_min"]) * 60_000);
-  if (cached) return { code: EXIT.CLEAN, grade: { ...cached, cached: true }, text: gradeText(cached) };
+  const tests = lastTestRun(project);
+  if (cached) {
+    const graded = withTests({ ...cached, cached: true }, tests);
+    return { code: EXIT.CLEAN, grade: graded, text: gradeText(graded) };
+  }
   const notVerified = [];
   const result = { ...grade(gradeInputs(project, notVerified), project.budgets), format: GRADE_FORMAT, at: Date.now(), head, notVerified };
   writeJson(file, result);
-  return { code: EXIT.CLEAN, grade: result, notVerified, text: gradeText(result) };
+  const graded = withTests(result, tests);
+  return { code: EXIT.CLEAN, grade: graded, notVerified, text: gradeText(graded) };
 }
 
 // ---------------------------------------------------------------- CLI

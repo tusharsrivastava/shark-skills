@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { DEFAULT_BUDGETS, delta, digest, functionKeys, generatedPaths, handoffFacts, loadProject, main, projectOptedIn, readBudgets, readCommands } from "./health.mjs";
+import { DEFAULT_BUDGETS, delta, digest, functionKeys, generatedPaths, handoffFacts, lastTestRun, loadProject, main, projectOptedIn, readBudgets, readCommands, recordTestRun } from "./health.mjs";
 
 const SCRIPT = fileURLToPath(new URL("./health.mjs", import.meta.url));
 const SAST = fileURLToPath(new URL("./testdata/fake-sast.mjs", import.meta.url));
@@ -475,8 +475,34 @@ describe("security grade: languages no analyzer covers", () => {
   });
 });
 
-// Owner decision 2026-11-29: the kit owns the handoff facts; the side pane only draws them. Before, the pane parsed
-// HANDOFF.md itself, next to the parser here.
+// Owner decision 2026-11-29: the kit owns the test results and the handoff facts; the side pane only draws them.
+// Before, the pane parsed test output and HANDOFF.md itself, so the pane and `health.mjs grade` could disagree.
+describe("the last test run", () => {
+  test("a test command's counts are recorded in the git folder, not in the work tree", () => {
+    const dir = repo({ "a.py": SAFE });
+    assert.equal(recordTestRun(dir, "cat log.txt", "==== 2 failed, 8 passed in 1.0s ===="), null);
+    const run = recordTestRun(dir, "pytest -q", "==== 2 failed, 8 passed in 1.0s ====");
+    assert.deepEqual([run.command, run.passed, run.failed], ["gate:fast", 8, 2]);
+    assert.deepEqual(lastTestRun(loadProject(dir)), run);
+    assert.equal(git(dir, "status", "--porcelain"), "");
+  });
+
+  test("failing tests cap the grade at C; the next green run lifts the cap without a new scan", () => {
+    const dir = repo({ "a.py": SAFE });
+    main(["grade", "--force"], dir);
+    recordTestRun(dir, "pytest", "==== 2 failed, 8 passed in 1.0s ====");
+    const red = main(["grade"], dir).grade;
+    assert.equal(red.overall.grade, "C");
+    assert.deepEqual(red.overall.cappedBy, ["2 failing tests"]);
+    assert.deepEqual([red.tests.passed, red.tests.failed], [8, 2]);
+    recordTestRun(dir, "pytest", "==== 10 passed in 1.0s ====");
+    const green = main(["grade"], dir).grade;
+    assert.equal(green.cached, true);
+    assert.notEqual(green.overall.grade, "C");
+    assert.equal(green.tests.failed, 0);
+  });
+});
+
 describe("handoff", () => {
   test("Next items and the Queue size of the handoff file; null without one", () => {
     const dir = repo({ "a.py": SAFE });

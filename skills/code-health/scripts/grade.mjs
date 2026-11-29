@@ -144,6 +144,21 @@ export function blockersOf(inputs, budgets = {}) {
   ].filter(Boolean);
 }
 
+/**
+ * The grade with the last test run (health.mjs lastTestRun): `tests` for the side pane's row, and failing tests cap
+ * the overall grade at C like any other blocker. Applied on each read, outside the grade cache: a test run changes no
+ * file, so the cache would miss it.
+ */
+export function withTests(result, run) {
+  if (!run) return result;
+  const out = { ...result, tests: run };
+  if (run.failed > 0 && result.overall) {
+    const cap = capOverall(result.overall, [plural(run.failed, "failing test")]);
+    out.overall = { ...cap, cappedBy: [...(result.overall.cappedBy ?? []), ...cap.cappedBy] };
+  }
+  return out;
+}
+
 function capOverall(overall, blockers) {
   if (!overall || !blockers.length) return overall;
   const score = Math.min(overall.score, topOf(BLOCKER_CAP));
