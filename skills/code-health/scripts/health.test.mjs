@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { DEFAULT_BUDGETS, delta, digest, functionKeys, generatedPaths, loadProject, main, projectOptedIn, readBudgets, readCommands } from "./health.mjs";
+import { DEFAULT_BUDGETS, delta, digest, functionKeys, generatedPaths, handoffFacts, loadProject, main, projectOptedIn, readBudgets, readCommands } from "./health.mjs";
 
 const SCRIPT = fileURLToPath(new URL("./health.mjs", import.meta.url));
 const SAST = fileURLToPath(new URL("./testdata/fake-sast.mjs", import.meta.url));
@@ -472,5 +472,18 @@ describe("security grade: languages no analyzer covers", () => {
     } finally {
       process.env.PATH = path;
     }
+  });
+});
+
+// Owner decision 2026-11-29: the kit owns the handoff facts; the side pane only draws them. Before, the pane parsed
+// HANDOFF.md itself, next to the parser here.
+describe("handoff", () => {
+  test("Next items and the Queue size of the handoff file; null without one", () => {
+    const dir = repo({ "a.py": SAFE });
+    assert.equal(handoffFacts(loadProject(dir)), null);
+    write(dir, { "HANDOFF.md": "# Handoff\n\n## Next\n\n1. **Fix** the `split`\n2. Ship it\n\n## Queue\n\n- a\n- b\n- c\n" });
+    assert.deepEqual(handoffFacts(loadProject(dir)), { path: "HANDOFF.md", next: ["Fix the split", "Ship it"], queue: 3 });
+    const out = spawnSync("node", [SCRIPT, "handoff", "--json"], { cwd: dir, encoding: "utf8" });
+    assert.deepEqual(JSON.parse(out.stdout).handoff, { path: "HANDOFF.md", next: ["Fix the split", "Ship it"], queue: 3 });
   });
 });

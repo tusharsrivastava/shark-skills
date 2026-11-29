@@ -13,6 +13,7 @@
  *   health.mjs baseline fold
  *   health.mjs sarif --out <file> [--only sec,arch,cx]
  *   health.mjs grade [--force] [--json]
+  health.mjs handoff [--json]
  *
  * Commands come from the `## Commands` table of AGENTS.md (or CLAUDE.md; the rows of .shark/local/AGENTS.md win): `analyze:file`, `analyze:diff`,
  * `arch:check`, `analyze:full`. A cell can hold several commands (several code spans, or `&&`). Each command writes
@@ -800,15 +801,34 @@ export function cmdArch(project) {
 
 // ---------------------------------------------------------------- grade
 
-/** The handoff Queue's item count, or null without a handoff file (path from `## Docs layout`, else HANDOFF.md). */
-function queuedItems(project) {
+/** The handoff file's path (`## Docs layout`, else HANDOFF.md), relative to the root. */
+function handoffPath(project) {
   const row = (section(project.text, "Docs layout") ?? "").split("\n").find((l) => /^\|\s*Handoff/i.test(l));
-  const named = row ? /`<?([^`>]+)>?`/.exec(row)?.[1]?.trim() : null;
-  const p = join(project.root, named || "HANDOFF.md");
-  if (!existsSync(p)) return null;
-  const queue = section(readFileSync(p, "utf8"), "Queue") ?? "";
-  return queue.split("\n").filter((l) => /^\s*([-*]|\d+[.)])\s+/.test(l)).length;
+  return row ? /`<?([^`>]+)>?`/.exec(row)?.[1]?.trim() || "HANDOFF.md" : "HANDOFF.md";
 }
+
+const listItems = (text) =>
+  (text ?? "")
+    .split("\n")
+    .filter((l) => /^\s*([-*]|\d+[.)])\s+/.test(l))
+    .map((l) => l.replace(/^\s*([-*]|\d+[.)])\s+/, "").replace(/\*\*/g, "").replace(/`/g, "").trim());
+
+/** The handoff file's Next items and Queue size, or null without a handoff file. The side pane reads these. */
+export function handoffFacts(project) {
+  const path = handoffPath(project);
+  const p = join(project.root, path);
+  if (!existsSync(p)) return null;
+  const text = readFileSync(p, "utf8");
+  return { path, next: listItems(section(text, "Next")), queue: listItems(section(text, "Queue")).length };
+}
+
+/** `handoff`: the facts above as JSON, so no other reader parses the handoff file again. */
+export function cmdHandoff(project) {
+  const handoff = handoffFacts(project);
+  return { code: EXIT.CLEAN, handoff, text: handoff ? `${handoff.path}: ${handoff.next.length} next, ${handoff.queue} queued` : "no handoff file" };
+}
+
+const queuedItems = (project) => handoffFacts(project)?.queue ?? null;
 
 const gradeText = (g) =>
   `code-health: grade ${g.overall?.grade ?? "none"} (${g.dimensions.map((d) => `${d.name} ${d.grade ?? "-"}`).join(", ")})` +
@@ -893,6 +913,7 @@ const USAGE = `usage:
   health.mjs baseline record | compare [--base <ref>] | allow <id> --reason <text> [--lane <name>] | fold
   health.mjs sarif --out <file> [--only sec,arch,cx]
   health.mjs grade [--force] [--json]
+  health.mjs handoff [--json]
   health.mjs rules add`;
 
 /** `file <path>`: the path made relative to the project root. */
@@ -916,6 +937,7 @@ const COMMANDS = {
   "rules add": (p) => cmdRulesAdd(p),
   sarif: (p, opt) => cmdSarif(p, { out: opt.out, only: opt.only }),
   grade: (p, opt) => cmdGrade(p, { force: opt.force === true }),
+  handoff: (p) => cmdHandoff(p),
   hotspots: () => ({ code: EXIT.USAGE, text: "code-health: hotspots comes in a later release (milestone M4)." }),
 };
 
@@ -938,7 +960,7 @@ export function main(argv, cwd = process.cwd()) {
 if (import.meta.url === `file://${process.argv[1]}`) {
   const argv = process.argv.slice(2);
   const r = main(argv);
-  if (argv.includes("--json")) process.stdout.write(JSON.stringify({ code: r.code, notVerified: r.notVerified ?? [], findings: r.findings ?? [], text: r.text ?? "", ...(r.grade ? { grade: r.grade } : {}) }) + "\n");
+  if (argv.includes("--json")) process.stdout.write(JSON.stringify({ code: r.code, notVerified: r.notVerified ?? [], findings: r.findings ?? [], text: r.text ?? "", ...(r.grade ? { grade: r.grade } : {}), ...(r.handoff !== undefined ? { handoff: r.handoff } : {}) }) + "\n");
   else if (r.text) (r.code === EXIT.USAGE ? process.stderr : process.stdout).write(r.text + "\n");
   else if (r.code === EXIT.ANALYZER || r.code === EXIT.MISSING) process.stderr.write(`code-health: not verified: ${(r.notVerified ?? []).join("; ")}\n`);
   process.exit(r.code);
