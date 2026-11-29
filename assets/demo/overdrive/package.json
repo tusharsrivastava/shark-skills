@@ -2,5 +2,5 @@
   "name": "ledger-demo",
   "private": true,
   "type": "module",
-  "scripts": { "test": "node --test" }
+  "scripts": { "test": "node --test --test-reporter=tap" }
 }

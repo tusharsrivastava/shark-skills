@@ -7,8 +7,7 @@
 
 ## Waiting on the user
 
-- Currency: keep one currency per ledger, or allow mixed currencies with a conversion table?
-- Rounding: banker's rounding (half-even) for discounts, or keep half-up as the shop does today?
+- `decisions.mjs list --open` (the questions live in the decisions store, `.shark/decisions.jsonl`).
 
 ## Queue
 

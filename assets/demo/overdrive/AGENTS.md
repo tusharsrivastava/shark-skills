@@ -6,8 +6,8 @@ A small ledger library, used to record the shark-overdrive demo.
 
 | Key | Command | Limit or note |
 | --- | --- | --- |
-| `gate:fast` | `node --test` | The unit tests. |
-| `test <paths>` | `node --test <paths>` | |
+| `gate:fast` | `npm test` | The unit tests (TAP output: the pass and fail counts come last). |
+| `test <paths>` | `node --test --test-reporter=tap <paths>` | |
 | `analyze:file` | `opengrep scan --quiet --disable-version-check -f .shark/rules --sarif-output={out} {file}` and `lizard --csv {file}` | |
 | `analyze:full` | `opengrep scan --quiet --disable-version-check -f .shark/rules --sarif-output={out} .` and `lizard --csv .` | |
 
