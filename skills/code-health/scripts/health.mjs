@@ -173,9 +173,51 @@ function readSource(cwd, file) {
   return p.startsWith(resolve(cwd ?? ".") + "/") && existsSync(p) ? readFileSync(p, "utf8") : null;
 }
 
+/** Adds a command that gave no log to the result of one side. */
+function failed(side, cmd, error) {
+  side.errors.push(error);
+  side.failedCmds.push(cmd);
+}
+
+/** The shell text that runs one command for one side in the background; `f` gives the path of each output file. */
+function shellPart(cmd, vars, f) {
+  const line = cmd
+    .replace(/\{file\}/g, vars.file !== undefined ? shq(vars.file) : "{file}")
+    .replace(/\{base\}/g, vars.base !== undefined ? shq(vars.base) : "{base}")
+    .replace(/\{out\}/g, shq(f("out")));
+  return `( ( ${line} ) > ${shq(f("stdout"))} 2> ${shq(f("stderr"))}; echo $? > ${shq(f("rc"))} ) &`;
+}
+
+/** Reads the output files of one command into the result of one side. */
+function addOutput(side, cmd, f, { timedOut, budgets, cwd }) {
+  const read = (name) => (existsSync(f(name)) ? readFileSync(f(name), "utf8") : "");
+  if (timedOut && !existsSync(f("rc"))) return failed(side, cmd, `\`${cmd.split(" ")[0]}\` timed out`);
+  const status = Number(read("rc").trim() || 1);
+  const text = cmd.includes("{out}") && existsSync(f("out")) ? read("out") : read("stdout");
+  const out = parseOutput({ text, cmd, status, stderr: read("stderr"), budgets, cwd });
+  side.duplicateRate ??= out.duplicateRate ?? null;
+  if (out.log) side.logs.push(out.log);
+  else failed(side, cmd, out.error);
+}
+
+/** Programs that only read the code, so their order does not matter. */
+const ANALYZERS = /^(opengrep|semgrep|lizard)\s[^;&|\n]*$/;
+
+/** The commands of a row in groups that run one after the other: [command, its index in the row]. With several sides the sides already fill the machine. */
+function groupsOf(cmds, sides) {
+  const groups = [];
+  cmds.forEach((cmd, i) => {
+    const last = groups.at(-1);
+    if (last && sides.length === 1 && ANALYZERS.test(cmd) && ANALYZERS.test(last[0][0])) last.push([cmd, i]);
+    else groups.push([[cmd, i]]);
+  });
+  return groups;
+}
+
 /**
  * Runs the commands of one row for several sides at the same time (for example the working copy and the base
- * version of a file). Each command runs once for each side, in parallel; the commands of the row run in order.
+ * version of a file). Each command runs once for each side, in parallel. The commands of the row run in order;
+ * for one side, analyzers that only read the code (ANALYZERS) and follow each other run at the same time.
  *
  * @param {string[]} cmds The commands.
  * @param {{ file?: string, base?: string }[]} sides Placeholder values, one set for each side.
@@ -189,43 +231,18 @@ export function runSides(cmds, sides, { cwd, timeoutMs = 600000, budgets = DEFAU
   const res = sides.map(() => ({ logs: [], errors: [], failedCmds: [], duplicateRate: null }));
   const tmp = mkdtempSync(join(tmpdir(), "shark-health-"));
   try {
-    cmds.forEach((cmd, i) => {
+    for (const group of groupsOf(cmds, sides)) {
       const left = deadline - Date.now();
       if (left <= 0) {
-        res.forEach((r) => {
-          r.errors.push(`timed out before \`${cmd.split(" ")[0]}\``);
-          r.failedCmds.push(cmd);
-        });
-        return;
+        for (const [cmd] of group) res.forEach((r) => failed(r, cmd, `timed out before \`${cmd.split(" ")[0]}\``));
+        continue;
       }
-      const f = (k, name) => join(tmp, `${name}-${i}-${k}`);
-      const parts = sides.map((vars, k) => {
-        const line = cmd
-          .replace(/\{file\}/g, vars.file !== undefined ? shq(vars.file) : "{file}")
-          .replace(/\{base\}/g, vars.base !== undefined ? shq(vars.base) : "{base}")
-          .replace(/\{out\}/g, shq(f(k, "out")));
-        return `( ( ${line} ) > ${shq(f(k, "stdout"))} 2> ${shq(f(k, "stderr"))}; echo $? > ${shq(f(k, "rc"))} ) &`;
-      });
+      const file = (i, k, name) => join(tmp, `${name}-${i}-${k}`);
+      const parts = group.flatMap(([cmd, i]) => sides.map((vars, k) => shellPart(cmd, vars, (name) => file(i, k, name))));
       const r = spawnSync("sh", ["-c", `${parts.join("\n")}\nwait`], { cwd, env, encoding: "utf8", timeout: left, killSignal: "SIGKILL" });
       const timedOut = r.error?.code === "ETIMEDOUT" || r.signal === "SIGKILL";
-      sides.forEach((_, k) => {
-        const read = (name) => (existsSync(f(k, name)) ? readFileSync(f(k, name), "utf8") : "");
-        if (timedOut && !existsSync(f(k, "rc"))) {
-          res[k].errors.push(`\`${cmd.split(" ")[0]}\` timed out`);
-          res[k].failedCmds.push(cmd);
-          return;
-        }
-        const status = Number(read("rc").trim() || 1);
-        const text = cmd.includes("{out}") && existsSync(f(k, "out")) ? read("out") : read("stdout");
-        const out = parseOutput({ text, cmd, status, stderr: read("stderr"), budgets, cwd });
-        res[k].duplicateRate ??= out.duplicateRate ?? null;
-        if (out.log) res[k].logs.push(out.log);
-        else {
-          res[k].errors.push(out.error);
-          res[k].failedCmds.push(cmd);
-        }
-      });
-    });
+      for (const [cmd, i] of group) res.forEach((side, k) => addOutput(side, cmd, (name) => file(i, k, name), { timedOut, budgets, cwd }));
+    }
   } finally {
     rmSync(tmp, { recursive: true, force: true });
   }

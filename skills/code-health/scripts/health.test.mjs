@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { DEFAULT_BUDGETS, delta, digest, functionKeys, generatedPaths, handoffFacts, lastTestRun, loadProject, main, projectOptedIn, readBudgets, readCommands, recordTestRun, testState } from "./health.mjs";
+import { DEFAULT_BUDGETS, delta, digest, functionKeys, generatedPaths, handoffFacts, lastTestRun, loadProject, main, projectOptedIn, readBudgets, readCommands, recordTestRun, runRow, testState } from "./health.mjs";
 
 const SCRIPT = fileURLToPath(new URL("./health.mjs", import.meta.url));
 const SAST = fileURLToPath(new URL("./testdata/fake-sast.mjs", import.meta.url));
@@ -1033,6 +1033,41 @@ describe("test runs: the exit code", () => {
     assert.deepEqual([tests().command, tests().state, tests().ms], ["gate:fast", "green", 1234]);
     write(dir, { "a.py": SAFE + "# x\n" });
     assert.equal(tests().state, "stale");
+  });
+});
+
+// A full grade took 29 s: Opengrep 10.5 s and Lizard 9.5 s, one after the other. Both only read the code.
+describe("a row of analyzers", () => {
+  const tools = () => {
+    const dir = mkdtempSync(join(tmpdir(), "health-tools-"));
+    dirs.push(dir);
+    const csv = `1,1,1,0,1,"f@1-1@a.py","a.py","f","f()",1,1`;
+    const wait = `for i in $(seq 1 30); do [ -f "$PWD/started" ] && break; sleep 0.1; done`;
+    write(dir, {
+      lizard: `#!/bin/sh\n[ "$1" = wait ] && { ${wait}; [ -f "$PWD/started" ] || exit 9; }\necho '${csv}'\n`,
+      opengrep: `#!/bin/sh\ntouch "$PWD/started"\necho '{"version":"2.1.0","runs":[]}'\n`,
+      other: `#!/bin/sh\n[ "$1" = make ] && touch "$PWD/started"; [ "$1" = need ] && { [ -f "$PWD/started" ] || exit 9; }\necho '{"version":"2.1.0","runs":[]}'\n`,
+    });
+    for (const name of ["lizard", "opengrep", "other"]) execFileSync("chmod", ["+x", join(dir, name)]);
+    return { cwd: dir, env: { ...process.env, PATH: `${dir}:${process.env.PATH}` } };
+  };
+
+  test("Opengrep and Lizard run at the same time", () => {
+    const r = runRow(["lizard wait", "opengrep scan"], {}, tools());
+    assert.deepEqual(r.errors, []);
+  });
+
+  test("another command runs in order: it can make the input of the next one", () => {
+    const r = runRow(["other make", "other need", "lizard wait"], {}, tools());
+    assert.deepEqual(r.errors, []);
+    assert.match(runRow(["other need", "other make"], {}, tools()).errors[0], /exit 9/);
+  });
+
+  test("one of two fails: its error, and the log of the other", () => {
+    const r = runRow(["lizard wait", "opengrep-missing scan", "opengrep scan"], {}, tools());
+    assert.equal(r.errors.length, 2);
+    assert.equal(r.failed, false);
+    assert.deepEqual(r.failedCmds, ["lizard wait", "opengrep-missing scan"]);
   });
 });
 
