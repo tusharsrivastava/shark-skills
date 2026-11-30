@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { outputOf } from "./test-results.mjs";
+import { exitOf, outputOf } from "./test-results.mjs";
 
 // Owner decision 2026-11-29: the kit records the test runs, so the grade (and the side pane, which reads it) caps at
 // C while tests fail. A failing run exits non-zero: Claude Code then sends PostToolUseFailure with `error`.
@@ -51,4 +51,13 @@ test("outputOf: stdout and stderr, a string response, or the error text", () => 
   assert.equal(outputOf({ tool_response: { stdout: "a", stderr: "b" } }), "a\nb");
   assert.equal(outputOf({ tool_response: "c" }), "c");
   assert.equal(outputOf({ error: "d" }), "d");
+});
+
+test("exitOf: ok, failed, and unknown for a background run, an interrupt or a timeout that went to the background", () => {
+  assert.equal(exitOf({ hook_event_name: "PostToolUse", tool_input: {}, tool_response: { stdout: "" } }), "ok");
+  assert.equal(exitOf({ hook_event_name: "PostToolUseFailure", tool_input: {}, error: "Exit code 1" }), "failed");
+  assert.equal(exitOf({ hook_event_name: "PostToolUseFailure", tool_input: {}, error: "x", is_interrupt: true }), null);
+  assert.equal(exitOf({ hook_event_name: "PostToolUse", tool_input: { run_in_background: true }, tool_response: {} }), null);
+  assert.equal(exitOf({ hook_event_name: "PostToolUse", tool_input: {}, tool_response: { backgroundTaskId: "b1" } }), null);
+  assert.equal(exitOf({ hook_event_name: "PostToolUse", tool_input: {}, tool_response: { interrupted: true } }), null);
 });

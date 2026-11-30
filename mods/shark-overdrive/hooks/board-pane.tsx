@@ -1,13 +1,13 @@
 import { atom, read, update } from 'claude-code'
 import type { CommandRunInput, EngineInterface, On, RenderChildren } from 'claude-code'
 
-import type { Activity, Board, Gate, Lane, Question } from '../types'
+import type { Activity, Board, Lane, Question } from '../types'
 import { ACCENT, AMBER, BASELINE, CORAL, DEEP, GREEN, MUTED, SEPARATOR, STEEL, VIOLET } from './palette'
 import { facts, modeWord, prettyModel } from './facts'
 import { iconSet, type Icons } from './icons'
 import { bucketOf, KEEP_BUCKETS } from './sonar'
 import { laneName } from './format'
-import { askProject, EMPTY_HEALTH, runHealth, sharkDataDir, switchScope } from './health'
+import { EMPTY_HEALTH, runHealth, sharkDataDir, switchScope } from './health'
 import { EMPTY_GRADES, nextTab, overviewTab, refreshGrades } from './grades'
 import { healthModel, healthPanel } from './health-view'
 import { panel, type El, type PanelSpec } from './panel'
@@ -30,7 +30,6 @@ export const PANE_COMMAND = 'shark-pane'
 // as the initial one.
 const EMPTY_BOARD: Board = { questions: [], next: [], queue: 0, handoffPath: null, branch: null, changed: null }
 const boardState = atom({ plugin: 'shark-overdrive', key: 'board' } as const, EMPTY_BOARD, { shape: 'board-1' })
-const gateState = atom({ plugin: 'shark-overdrive', key: 'gate' } as const, null as Gate | null, { shape: 'gate-1' })
 const laneState = atom({ plugin: 'shark-overdrive', key: 'lanes' } as const, [] as Lane[], { shape: 'lanes-1' })
 // A colour between two hex colours: t = 0 gives a, t = 1 gives b.
 
@@ -163,48 +162,28 @@ async function rescanHealth($: Engine) {
   await refreshGrades($, true, grades.tab === 'overview' ? undefined : grades.tab)
 }
 
-// ---- Gate names -----------------------------------------------------------------
+// ---- Gate ------------------------------------------------------------------------
 
-// The `## Commands` keys and their commands (the kit reads the project file), asked once
-// per module load: `gate:fast` -> `make fast`.
-let commandKeys: { key: string; command: string }[] | undefined
-
-async function loadCommandKeys($: Engine) {
-  const info = await askProject($)
-  commandKeys = Object.entries(info?.commands ?? {}).flatMap(([key, commands]) => commands.map(command => ({ key, command })))
-}
-
-// Test runners, matched at the start of one command step.
-const RUNNERS: [RegExp, string][] = [
-  [/^node\b.*\s--test\b/, 'node --test'],
-  [/^(npx\s+)?(pytest|vitest|jest|mocha)\b/, '$2'],
-  [/^go\s+test\b/, 'go test'],
-  [/^cargo\s+test\b/, 'cargo test'],
-  [/^(npm|pnpm|yarn)(\s+run)?\s+test\b/, '$1 test'],
-  [/^make\s+(fast|test|check)\b/, 'make $1'],
-]
-
-// The symbolic name of the gate a Bash command runs, or null when it runs none.
-// Only the program each step starts with counts, so a word "gate" inside a
-// script or a heredoc is not a gate run.
-export const gateName = (command: string): string | null => {
-  const steps = command.split(/&&|\|\||;|\n|\|/).map(step =>
-    step
-      .trim()
-      .replace(/^(time\s+)?((\w+=\S*)\s+)*/, '')
-      .replace(/^((uv|poetry|pipenv|pdm|hatch)\s+run|bundle\s+exec)\s+/, '')
-      .trim(),
-  )
-  for (const step of steps) {
-    if (step === '' || /^cd\b/.test(step)) continue
-    const keyed = commandKeys?.find(k => step.startsWith(k.command))
-    if (keyed !== undefined) return keyed.key
-    for (const [pattern, name] of RUNNERS) {
-      const m = pattern.exec(step)
-      if (m !== null) return name.replace(/\$(\d)/g, (_, n: string) => m[Number(n)] ?? '')
+// The kit records each test run (hooks/test-results.mjs) and the grade carries its state; the pane only draws it.
+// After a Bash call it looks if the record changed, so a gate run shows at once.
+let testsFile: string | null | undefined
+let testsSeen = ''
+async function refreshIfTested($: Engine) {
+  try {
+    if (testsFile === undefined) {
+      const root = await $.session.root()
+      const ran = await $.process.run(['git', 'rev-parse', '--git-path', 'shark-health/tests.json'], { cwd: root })
+      const file = ran.stdout.trim()
+      testsFile = ran.exitCode === 0 ? (file.startsWith('/') ? file : `${root}/${file}`) : null
     }
+    if (testsFile === null || !(await $.fs.exists(testsFile))) return
+    const text = await $.fs.read(testsFile)
+    if (text === testsSeen) return
+    testsSeen = text
+    await refreshGrades($, false)
+  } catch {
+    // The next turn end refreshes it.
   }
-  return null
 }
 
 // ---- Open and the command -----------------------------------------------------
@@ -397,20 +376,10 @@ export const registerBoard = (on: On, chosen: Layout, openAtStart: boolean, orde
     return ran
   }).catch(($, e, next) => next(e))
 
-  // Observes each gate run: the command, the result, the time. Never changes it.
+  // After a Bash call: a new test record is drawn. The kit's hook writes it beside this call.
   on('tool.call', { tool: 'Bash' }, async ($, e, next) => {
-    if (commandKeys === undefined) await loadCommandKeys($)
-    const name = gateName(e.command)
-    if (name === null) return next(e)
-    const started = await $.clock.now()
     const ran = await next(e)
-    try {
-      const ms = (await $.clock.now()) - started
-      const gate: Gate = { command: name, isOk: ran.deny === undefined && ran.isError !== true, ms }
-      await update($, gateState, () => gate)
-    } catch {
-      // Observing failed; the call's own result stands.
-    }
+    $.clock.after(800, () => void refreshIfTested($))
     return ran
   }).catch(($, e, next) => next(e))
 
@@ -423,7 +392,9 @@ export const registerBoard = (on: On, chosen: Layout, openAtStart: boolean, orde
     const activity = await read($, activityState)
     const health = await read($, healthState)
     const grades = await read($, gradesState)
-    const lastGate = await read($, gateState)
+    const root = grades.repos[0]?.path ?? ''
+    const rootGrade = grades.byPath[root]
+    const lastGate = rootGrade !== undefined && 'tests' in rootGrade ? (rootGrade.tests ?? null) : null
     const lanes = await read($, laneState)
     const width = Math.max(20, e.props.bodyColumns - 4)
     const qs = board.questions
@@ -453,7 +424,7 @@ export const registerBoard = (on: On, chosen: Layout, openAtStart: boolean, orde
       if (q !== undefined) await addLine(answerLine(q))
     }
 
-    const hm = healthModel(grades, lastGate)
+    const hm = healthModel(grades)
     const specs: Record<Section, () => PanelSpec> = {
       waiting: () => waitingPanel(el, I, { questions: qs, width, selected: selectedQuestion, onExplain, onExplainAll: () => void $.prompt.submit({ text: explainAllLine(qs) }), onAnswer }),
       lanes: () => lanesPanel(el, I, { lanes, now: Date.now(), width }),

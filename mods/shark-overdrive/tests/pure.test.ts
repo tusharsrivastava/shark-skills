@@ -1,9 +1,10 @@
 import { describe, expect, test } from 'claude-code/testing'
 
-import { answerLine, appended, explainAllLine, explainLine, gateName, handoffOf, layoutOf, parseSections, storeQuestions, touchesStore } from '../hooks/board-pane'
+import { answerLine, appended, explainAllLine, explainLine, handoffOf, layoutOf, parseSections, storeQuestions, touchesStore } from '../hooks/board-pane'
 import { iconSet } from '../hooks/icons'
 import { hasRoomForFooter } from '../hooks/panel'
-import { waitingPanel } from '../hooks/panel-views'
+import { gateText, waitingPanel } from '../hooks/panel-views'
+import { ACCENT, AMBER, CORAL } from '../hooks/palette'
 import { base64, brailleCell, sparkText } from '../hooks/sonar'
 
 // The parts that broke while the panel was built: each case is a failure seen.
@@ -46,17 +47,16 @@ describe('handoffOf', () => {
   })
 })
 
-describe('gateName', () => {
-  test('names a runner at the start of a step', async () => {
-    expect(gateName('cd /repo && time node --test hooks/*.test.mjs 2>&1 | tail -8')).toBe('node --test')
-    expect(gateName('CI=1 npx vitest run src')).toBe('vitest')
-    expect(gateName('uv run pytest -q')).toBe('pytest')
-    expect(gateName('make check')).toBe('make check')
-  })
+// The kit decides the gate's status (its test record in the grade); the pane only draws it.
+describe('gateText', () => {
+  const run = (state: 'green' | 'red' | 'stale') => ({ command: 'gate:fast', passed: 1, failed: 0, at: 1, ms: 2500, state })
+  const icons = { ok: 'ok', warn: '!', error: 'x' }
 
-  test('the word gate inside a script or a grep is not a gate run', async () => {
-    expect(gateName('D=/x; claude plugin validate $D 2>&1 | grep -E "error|gate"')).toBe(null)
-    expect(gateName("python3 - <<'PY'\nconst gateState = 1\nPY")).toBe(null)
+  test('the kit state gives the mark and the colour; stale is never green', async () => {
+    expect(gateText(run('green'), icons)).toEqual({ text: 'ok gate:fast  3 s', colour: ACCENT })
+    expect(gateText(run('red'), icons)).toEqual({ text: 'x gate:fast  3 s', colour: CORAL })
+    expect(gateText(run('stale'), icons)).toEqual({ text: '! gate:fast  stale', colour: AMBER })
+    expect(gateText(null, icons)).toEqual({ text: 'none yet', colour: undefined })
   })
 })
 

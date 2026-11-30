@@ -150,12 +150,33 @@ function countsFor(steps, summaries) {
 }
 
 /**
+ * The exit code as far as it says something about the tests ("ok", "failed" or null). In a chain of `&&` steps, "ok"
+ * holds for each step, and "failed" holds for the tests only when they are one step and the last one. The exit code of
+ * a pipe, a list, a group or a background command is not the test's.
+ */
+function exitFor(command, steps, cwd, exit) {
+  const text = withoutHeredocs(command).trim().replace(/'[^']*'|"[^"]*"/g, "Q").replace(/\d?>&\d/g, "");
+  if (exit === null || /[;|\n()]|(^|[^&])&([^&]|$)/.test(text)) return null;
+  if (exit === "ok") return "ok";
+  const isLast = stepsOf(command, cwd).at(-1);
+  return steps.length === 1 && isLast && steps[0].key === `${isLast.dir}|${isLast.text}` ? "failed" : null;
+}
+
+/** The counts of a run with its exit code: a failed exit is a failing run, also when the counts are green. */
+function withExit(counts, exit) {
+  if (exit === "failed" && !(counts.failed > 0)) return { ...counts, exit, failing: true };
+  return exit === null ? counts : { ...counts, exit };
+}
+
+/**
  * The test runs of a command, one for each different step (the last run of a step wins): what the step is (testOf)
  * and its counts. A run whose summary was cut (`| tail`, `| grep`) is recorded too, as `cut`, so that an older green run
- * never stands for it; it is `failing` when a failure marker is still in the output (D-20261129-29e5).
+ * never stands for it; it is `failing` when a failure marker is still in the output (D-20261129-29e5). `exit` ("ok",
+ * "failed" or null) counts as far as it belongs to the tests (exitFor).
  */
-export function readTestRuns(command, output, rows = [], cwd = "/") {
+export function readTestRuns(command, output, rows = [], cwd = "/", exit = null) {
   const steps = testsOf(command, rows, cwd);
+  const own = exitFor(command, steps, cwd, exit);
   const summaries = summariesIn(output);
   const direct = new Set(steps.map((s) => s.kind).filter((k) => k !== "any"));
   const isFailing = FAILURE.test(output) && !summaries.some((x) => x.failed > 0);
@@ -163,7 +184,7 @@ export function readTestRuns(command, output, rows = [], cwd = "/") {
   for (const kind of new Set(steps.map((s) => s.kind))) {
     const mine = steps.filter((s) => s.kind === kind);
     const counts = countsFor(mine, summaries.filter((x) => (kind === "any" ? !direct.has(x.kind) : x.kind === kind)));
-    mine.forEach((s, i) => runs.set(s.key, { ...s, ...(counts[i] ?? { passed: null, failed: null, cut: true, failing: isFailing }) }));
+    mine.forEach((s, i) => runs.set(s.key, { ...s, ...withExit(counts[i] ?? { passed: null, failed: null, cut: true, failing: isFailing }, own) }));
   }
   return [...runs.values()];
 }

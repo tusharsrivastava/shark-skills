@@ -962,3 +962,60 @@ describe("test runs: one result for each step of a command", () => {
     assert.equal(state(dir), "green");
   });
 });
+
+// Round 2 of the one-owner plan: the pane decided the gate status from the tool's error flag, so `test | tail` was a
+// green gate next to a red tests row. The kit decides it from the counts, else from the exit code when it is the test's.
+describe("test runs: the exit code", () => {
+  const state = (dir) => testState(loadProject(dir));
+  const rowed = () => repo({ "a.py": SAFE, "AGENTS.local.md": "## Commands\n\n| Key | Command | Note |\n| --- | --- | --- |\n| `gate:fast` | `make fast` | |\n| `test-db:copy` | `createdb x` | |\n" });
+  const run = (dir, command, exit, output = "ok\n") => recordTestRun(dir, command, output, { exit });
+
+  test("a gate that prints no summary is green on exit 0 and red on another", () => {
+    const dir = rowed();
+    run(dir, "cd . && make fast", "ok");
+    assert.equal(state(dir), "green");
+    run(dir, "make fast", "failed", "boom\n");
+    assert.equal(state(dir), "red");
+    assert.match(main(["grade"], dir).grade.overall?.cappedBy?.join() ?? "failing tests", /failing tests/);
+  });
+
+  test("the exit code of a pipe, a list or a group is not the test's", () => {
+    for (const command of ["make fast | tail -3", "make fast; echo done", "make fast || true", "(make fast) && echo x | cat", "make fast &", "make fast\necho x"]) {
+      const dir = rowed();
+      run(dir, command, "ok");
+      assert.equal(state(dir), "stale", command);
+    }
+  });
+
+  test("a failed exit with a green summary is red: a crash after the tests, a coverage limit", () => {
+    const dir = rowed();
+    run(dir, "pytest", "failed", "==== 3 passed in 0.1s ====\nFAIL Required test coverage of 90% not reached\n");
+    assert.equal(state(dir), "red");
+  });
+
+  test("a failed command with more steps does not say which one failed: the counts stand", () => {
+    const dir = rowed();
+    run(dir, "pytest && npm run lint", "failed", "==== 3 passed in 0.1s ====\n");
+    assert.equal(state(dir), "green");
+  });
+
+  test("no exit (a background run, an interrupt): a run without a summary does not count", () => {
+    const dir = rowed();
+    run(dir, "make fast", null);
+    assert.equal(state(dir), "stale");
+  });
+
+  test("a row that is not a gate or a test is no test run", () => {
+    const dir = rowed();
+    assert.equal(run(dir, "createdb x", "ok"), null);
+  });
+
+  test("the grade carries the state, the time and the command for the pane", () => {
+    const dir = rowed();
+    recordTestRun(dir, "make fast", "ok\n", { exit: "ok", ms: 1234 });
+    const tests = () => main(["grade"], dir).grade.tests;
+    assert.deepEqual([tests().command, tests().state, tests().ms], ["gate:fast", "green", 1234]);
+    write(dir, { "a.py": SAFE + "# x\n" });
+    assert.equal(tests().state, "stale");
+  });
+});

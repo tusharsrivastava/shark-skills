@@ -1,6 +1,6 @@
 import type { RenderChildren } from 'claude-code'
 
-import type { Gate, GradeDimension, Grades, Health, RepoGrade, TestRun } from '../types'
+import type { GradeDimension, Grades, Health, RepoGrade, TestRun } from '../types'
 import { gradeTone, scoreBar } from './grades'
 import { reviewedScope, scopeLook, switchedScope } from './health'
 
@@ -62,7 +62,7 @@ const repoFacts = (current: RepoGrade | null) => ({
 })
 
 /** Every fact the Health block shows, derived once from the stored grades and the last test run. */
-export function healthModel(grades: Grades, gate: Gate | null = null) {
+export function healthModel(grades: Grades) {
   const isMulti = grades.repos.length > 1
   const tab = tabOf(grades)
   const isOverview = tab === 'overview'
@@ -73,7 +73,7 @@ export function healthModel(grades: Grades, gate: Gate | null = null) {
   const base = isOverview ? { ...overviewFacts(grades), kitCaps: [] as string[] } : repoFacts(current)
   const facts = { ...base, cappedBy: base.kitCaps.length > 0 ? base.kitCaps.join(' · ') : (null as string | null) }
   const repoName = isOverview ? 'every repository of this workspace' : tab
-  return { isMulti, tab, isOverview, current, notSetUp: isNotSetUp(current), isRootTab, repoName, gate, ...facts }
+  return { isMulti, tab, isOverview, current, notSetUp: isNotSetUp(current), isRootTab, repoName, ...facts }
 }
 export type HealthModel = ReturnType<typeof healthModel>
 
@@ -105,6 +105,12 @@ export function dimensionRow(el: El, I: Icons, d: GradeDimension, i: number, bar
 }
 
 
+const isRedRun = (t: TestRun | null) => t !== null && ((t.failed ?? 0) > 0 || t.failing === true)
+const isOldRun = (t: TestRun) => t.state === 'stale' || (t.cut === true && t.exit !== 'ok')
+
+/** The colour of the tests row: red on a failure, amber when the run does not stand for the code as it is now. */
+export const testsColour = (t: TestRun | null) => (t === null ? MUTED : isRedRun(t) ? CORAL : isOldRun(t) ? AMBER : GREEN)
+
 /**
  * The tests row: the last recorded test run (the kit grade's `tests`) as a pass share and a mark; `--` before any.
  * A run whose summary was cut shows `?`, red when a failure was still visible (D-20261129-29e5).
@@ -114,11 +120,11 @@ export function testsRow(el: El, I: Icons, t: TestRun | null, barCells: number):
   const total = t === null || t.passed === null || t.failed === null ? 0 : t.passed + t.failed
   const score = t === null || total === 0 ? null : Math.floor(((t.passed ?? 0) / total) * 100)
   const bar = scoreBar(score, barCells)
-  const isRed = t !== null && ((t.failed ?? 0) > 0 || t.failing === true)
-  const colour = t === null ? MUTED : isRed ? CORAL : t.cut === true ? AMBER : GREEN
+  const isRed = isRedRun(t)
+  const colour = testsColour(t)
   const percent = t?.cut === true ? '   ?' : score === null ? '  --' : `${String(score).padStart(3)}%`
   // Only the mark: a count next to the error icon read as "10" on screen; the header names the count.
-  const mark = t === null ? '—' : isRed ? I.error : t.cut === true ? I.warn : I.ok
+  const mark = t === null ? '—' : isRed ? I.error : isOldRun(t) ? I.warn : I.ok
   return (
     <Text key="tests" wrap="truncate-end">
       <Text color={colour}>{`${I.gate} `}</Text>

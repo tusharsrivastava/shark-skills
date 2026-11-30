@@ -911,7 +911,15 @@ function sourceFingerprint(project) {
 }
 
 /** The part of a run that the grade shows. */
-const publicRun = ({ name, command = name, passed, failed, cut, failing, at, code }) => ({ command, passed, failed, ...(cut ? { cut, failing } : {}), at, code });
+const publicRun = ({ name, command = name, passed, failed, cut, failing, exit, at, ms, code }) => ({
+  command, passed, failed, ...(cut ? { cut } : {}), ...(cut || failing ? { failing } : {}), ...(exit ? { exit } : {}), at, ...(ms === undefined ? {} : { ms }), code,
+});
+
+/** The rows that name a test run: `gate:*` and `test`; `lint` can start with the same program. */
+const isTestKey = (key) => /^(gate:\w+|test)$/.test(key);
+
+/** A run that says something: it has counts, or its exit code is the test's own. */
+const isCounted = (run) => !run.cut || run.exit === "ok";
 
 const isRed = (run) => run.failed > 0 || run.failing === true;
 
@@ -925,12 +933,12 @@ function readRecord(project) {
 
 /** The red runs that a green run clears: the ones it covers, whatever the text of their command was. */
 function clearedBy(run, runs) {
-  if (run.cut || isRed(run)) return [];
+  if (!isCounted(run) || isRed(run)) return [];
   return [...runs].filter(([, old]) => isRed(old) && covers(run, old)).map(([key]) => key);
 }
 
 /** The run of one command that the grade shows: a red one, else the last counted one. */
-const shownRun = (runs) => runs.find(isRed) ?? runs.filter((run) => !run.cut).at(-1) ?? runs.at(-1);
+const shownRun = (runs) => runs.find(isRed) ?? runs.filter(isCounted).at(-1) ?? runs.at(-1);
 
 /** The recorded runs that tested the source code as it is now. */
 function currentRuns(project, last) {
@@ -944,11 +952,11 @@ function currentRuns(project, last) {
  */
 export function testState(project) {
   const last = readRecord(project);
-  const hasRow = Object.keys(project.commands).some((key) => /^(gate:\w+|test)$/.test(key));
+  const hasRow = Object.keys(project.commands).some(isTestKey);
   if (!last && !hasRow) return "none";
   const runs = currentRuns(project, last);
   if (runs.some(isRed)) return "red";
-  return runs.some((run) => !run.cut) ? "green" : "stale";
+  return runs.some(isCounted) ? "green" : "stale";
 }
 
 /**
@@ -957,14 +965,13 @@ export function testState(project) {
  * nothing. Each run keeps the fingerprint of the code it tested, and each command its own record, so a green run of
  * one suite does not hide a red run of another. Returns the record or null.
  */
-export function recordTestRun(cwd, command, output) {
+export function recordTestRun(cwd, command, output, { exit = null, ms } = {}) {
   const project = loadProject(cwd);
-  // Only the gate and test rows name a test run; `lint` can start with the same program.
   const rows = Object.entries(project.commands)
-    .filter(([key]) => /^(gate|test)\b/.test(key))
+    .filter(([key]) => isTestKey(key))
     .flatMap(([key, cmds]) => cmds.map((c) => ({ key, command: c })));
   const code = sourceFingerprint(project);
-  const fresh = readTestRuns(command, output, rows, cwd).map((run) => ({ ...run, at: Date.now(), code }));
+  const fresh = readTestRuns(command, output, rows, cwd, exit).map((run) => ({ ...run, at: Date.now(), ms, code }));
   if (!fresh.length) return null;
   const runs = new Map(Object.entries(readRecord(project)?.runs ?? {}).filter(([, old]) => old.code === code && old.key));
   for (const run of fresh) {
@@ -983,6 +990,12 @@ export function lastTestRun(project) {
   const { runs: _runs, ...run } = last;
   const red = currentRuns(project, last).find(isRed);
   return red ? publicRun(red) : run;
+}
+
+/** lastTestRun with the test state of the code as it is now: what the grade and the pane show. */
+function shownTests(project) {
+  const run = lastTestRun(project);
+  return run && { ...run, state: testState(project) };
 }
 
 const operatorFile = (project) => join(cacheDir(project), "operator.json");
@@ -1062,7 +1075,7 @@ function lastGrade(file, key) {
 }
 
 function lastGradeResult(project, last) {
-  const graded = last && withTests(last, lastTestRun(project));
+  const graded = last && withTests(last, shownTests(project));
   return { code: EXIT.CLEAN, grade: graded, text: graded ? gradeText(graded) : "code-health: not graded yet." };
 }
 
@@ -1125,7 +1138,7 @@ export function cmdGrade(project, { force = false, cachedOnly = false } = {}) {
   const key = { format: GRADE_FORMAT, head, tree: treeFingerprint(project.root), inputs: inputsFingerprint(project) };
   if (cachedOnly) return lastGradeResult(project, lastGrade(file, key));
   const cached = force ? null : cachedGrade(file, key, Number(project.budgets["grade.max_age_min"]) * 60_000);
-  const tests = lastTestRun(project);
+  const tests = shownTests(project);
   if (cached) {
     const graded = withTests({ ...cached, cached: true }, tests);
     return { code: EXIT.CLEAN, grade: graded, text: gradeText(graded) };

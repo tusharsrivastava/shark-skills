@@ -58,9 +58,9 @@ How to read it (observed):
 3. **The handoff Next and Queue** (decision D-20261129-3d9b). The pane parsed `HANDOFF.md` with its own parser, next
    to the one in `health.mjs`. Now `health.mjs handoff --json` is the one reader, and the pane runs it.
 
-One small duplicate stays (observed): the pane still names the last gate command for the Session block
-(`gateName` in `board-pane.tsx`), with its own list of test runners, next to `test-runs.mjs`. It only labels a
-row; it decides no grade.
+The gate's name and status had a second owner in the pane (its own list of test runners and the tool's error flag).
+Since 2026-11-30 the kit's test record gives both: `testState` is red, green or stale for the code as it is now. An
+audit of the same day lists the facts that still have two owners (decision D-20261130-5124).
 
 ## Rules for what we build next (inferred, for you to confirm)
 

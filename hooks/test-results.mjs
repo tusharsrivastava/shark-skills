@@ -19,12 +19,19 @@ export function outputOf(input) {
   return typeof input?.error === "string" ? input.error : "";
 }
 
+/** Whether the command succeeded: "ok" or "failed"; null when the call did not wait for its end. */
+export function exitOf(input) {
+  const r = input?.tool_response ?? {};
+  if (input?.tool_input?.run_in_background || r.backgroundTaskId || r.interrupted || input?.is_interrupt) return null;
+  return input?.hook_event_name === "PostToolUseFailure" ? "failed" : "ok";
+}
+
 /** Records the test run of one hook input; the record, or null when the call ran no tests. */
 export async function handle(input) {
   const command = input?.tool_input?.command;
   if (input?.tool_name !== "Bash" || typeof command !== "string") return null;
   const { recordTestRun } = await import(HEALTH);
-  return recordTestRun(input.cwd || process.cwd(), command, outputOf(input));
+  return recordTestRun(input.cwd || process.cwd(), command, outputOf(input), { exit: exitOf(input), ms: input.duration_ms });
 }
 
 function main() {

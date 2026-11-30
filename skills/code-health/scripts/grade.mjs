@@ -185,13 +185,19 @@ export function blockersOf(inputs, budgets = {}) {
 export function withTests(result, run) {
   if (!run) return result;
   const out = { ...result, tests: run };
-  // A run whose summary was cut (`run.cut`) caps only when its output still shows a failure (D-20261129-29e5).
-  const cause = run.failed > 0 ? plural(run.failed, "failing test") : run.cut && run.failing ? "failing tests (output cut)" : null;
+  const cause = failureOf(run);
   if (cause && result.overall) {
     const cap = capOverall(result.overall, [cause]);
     out.overall = { ...result.overall, ...cap, cappedBy: [...(result.overall.cappedBy ?? []), ...cap.cappedBy] };
   }
   return out;
+}
+
+/** Why a test run caps the grade, or null. A run whose summary was cut caps only when a failure shows (D-20261129-29e5). */
+function failureOf(run) {
+  if (run.failed > 0) return plural(run.failed, "failing test");
+  if (!run.failing) return null;
+  return run.exit === "failed" ? "failing tests (exit code)" : "failing tests (output cut)";
 }
 
 function capOverall(overall, blockers) {

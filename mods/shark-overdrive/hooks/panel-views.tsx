@@ -1,6 +1,6 @@
 import type { RenderChildren, RenderElement } from 'claude-code'
 
-import type { Activity, Board, Gate, Lane, Question } from '../types'
+import type { Activity, Board, Lane, Question, TestRun } from '../types'
 import { fit, laneName, minutes, seconds } from './format'
 import type { Icons } from './icons'
 import { ACCENT, AMBER, CORAL, MUTED, STEEL, VIOLET } from './palette'
@@ -155,18 +155,27 @@ export function sonarRow(el: El, I: Icons, d: SonarData): RenderChildren {
 
 export type SessionData = {
   board: Board
-  lastGate: Gate | null
+  lastGate: TestRun | null // the kit's test record
   working: boolean
   width: number
   sonar: RenderChildren
   refresh: RenderChildren // the refresh key, made by the board (it needs `$`)
 }
 
+const GATE_LOOK = { green: { icon: 'ok', colour: ACCENT }, red: { icon: 'error', colour: CORAL }, stale: { icon: 'warn', colour: AMBER }, none: { icon: 'warn', colour: AMBER } } as const
+
+/** The gate's text and colour from the kit's test state; a run that is not of the code as it is now is stale. */
+export function gateText(run: TestRun | null, I: Pick<Icons, 'ok' | 'warn' | 'error'>): { text: string; colour: string | undefined } {
+  if (run === null) return { text: 'none yet', colour: undefined }
+  const state = run.state ?? 'stale'
+  const time = state === 'green' || state === 'red' ? (run.ms === undefined ? '' : `  ${seconds(run.ms)}`) : '  stale'
+  return { text: `${I[GATE_LOOK[state].icon]} ${run.command}${time}`, colour: GATE_LOOK[state].colour }
+}
+
 function gateLine(el: El, I: Icons, d: SessionData): RenderChildren {
   const { Text } = el
   const g = d.lastGate
-  const text = g === null ? 'none yet' : `${g.isOk ? I.ok : I.error} ${g.command}  ${seconds(g.ms)}`
-  const colour = g === null ? undefined : g.isOk ? ACCENT : CORAL
+  const { text, colour } = gateText(g, I)
   return (
     <Text key="gate" wrap="truncate-end">
       <Text dimColor>{`${I.gate} gate     `}</Text>
@@ -255,9 +264,9 @@ export function topHeader(el: El, d: TopData): RenderChildren {
 }
 
 /** The desktop widget: one glance line. */
-export function widgetLine(el: El, I: Icons, open: number, running: number, gate: Gate | null): RenderElement {
+export function widgetLine(el: El, I: Icons, open: number, running: number, gate: TestRun | null): RenderElement {
   const { Text } = el
-  const gateMark = gate === null ? '–' : gate.isOk ? I.ok : I.error
+  const gateMark = gate === null ? '–' : I[GATE_LOOK[gate.state ?? 'stale'].icon]
   return (
     <Text color={open > 0 ? AMBER : STEEL}>
       {`${open > 0 ? `${I.waiting} ${open} waiting` : 'nothing waiting'} · ${running} lanes · gate ${gateMark}`}

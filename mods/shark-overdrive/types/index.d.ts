@@ -13,11 +13,10 @@ export type Board = {
   changed: number | null
 }
 
-export type Gate = { command: string; isOk: boolean; ms: number }
 
 // The last test run that the kit recorded (hooks/test-results.mjs), as `health.mjs grade` gives it.
 // passed and failed are null when the summary was cut (`cut`); `failing` says a failure marker was still there.
-export type TestRun = { command: string; passed: number | null; failed: number | null; at: number; cut?: boolean; failing?: boolean }
+export type TestRun = { command: string; passed: number | null; failed: number | null; at: number; ms?: number; cut?: boolean; failing?: boolean; exit?: 'ok' | 'failed'; state?: 'green' | 'red' | 'stale' | 'none' }
 
 // Tool calls per 10-second bucket: bucket number (epoch ms / 10 000) -> count.
 export type Activity = Record<string, number>
@@ -83,7 +82,6 @@ declare module 'claude-code' {
   interface PluginState {
     'shark-overdrive': {
       board: Shaped<Board>
-      gate: Shaped<Gate | null>
       lanes: Shaped<Lane[]>
       activity: Shaped<Activity>
       health: Shaped<Health>
