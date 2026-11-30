@@ -1,18 +1,16 @@
 import type { CommandRunInput, EngineInterface, Hook, On, PluginOptions } from 'claude-code'
 
 import { iconSet } from './icons'
-import { groupPanel, savePanel, settingsHeader, type GroupName, type SettingRow } from './settings-view'
+import { groupPanel, savePanel, settingsHeader, type GroupName, type SettingRow, type Source } from './settings-view'
 
 // The settings pane: `/shark-overdrive:settings`. It shows each userConfig
 // field with its value now and where that value comes from, lets the user pick
-// new values and a place to save them, and saves:
-//   user    -> $.config.set, as the /config menu does
-//   project -> <root>/.claude/settings.json        (shared, committed)
-//   local   -> <root>/.claude/settings.local.json  (this machine, not committed)
+// new values, and saves them to the user settings with $.config.set, as the
+// /config menu does. Claude Code does not read a mod's options from the project
+// or local settings, so a save there does nothing (D-20261130-cd90).
 // A save changes the plugin's options, and the engine reloads the mod with them.
 
 type Engine = EngineInterface
-type Scope = 'user' | 'project' | 'local'
 type Value = string | boolean | number
 
 type Field = {
@@ -43,10 +41,6 @@ const PANE = 'shark-overdrive-settings'
 const COMMAND = 'shark-overdrive:settings'
 const SHORT_COMMAND = 'shark-settings'
 const PLUGIN = 'shark-overdrive'
-const FILES: Record<Exclude<Scope, 'user'>, string> = {
-  project: '.claude/settings.json',
-  local: '.claude/settings.local.json',
-}
 
 const asChoice = (field: Field, value: Value) => (field.kind === 'toggle' ? (value ? 'on' : 'off') : String(value))
 const fromChoice = (field: Field, choice: string): Value =>
@@ -55,8 +49,7 @@ const fromChoice = (field: Field, choice: string): Value =>
 // Pane state. Module state is enough: a save reloads the mod, and the pane then
 // shows the saved values again.
 let draft: Record<string, string> = {}
-let scope: Scope = 'local'
-let sources: Record<string, Scope | 'default'> = {}
+let sources: Record<string, Source> = {}
 let message = ''
 
 type Json = Record<string, unknown>
@@ -76,17 +69,15 @@ const optionsIn = (settings: unknown): Json => {
   return merged
 }
 
-// Where each field's value comes from: the highest source that sets it.
+// Where each field's value comes from: the user settings or the default.
 const readSources = async ($: Engine) => {
-  const found: Record<string, Scope | 'default'> = {}
+  const found: Record<string, Source> = {}
   for (const field of FIELDS) found[field.key] = 'default'
-  for (const source of ['user', 'project', 'local'] as const) {
-    try {
-      const held = optionsIn(await $.settings.read({ source }))
-      for (const field of FIELDS) if (field.key in held) found[field.key] = source
-    } catch {
-      // A source that cannot be read sets nothing.
-    }
+  try {
+    const held = optionsIn(await $.settings.read({ source: 'user' }))
+    for (const field of FIELDS) if (field.key in held) found[field.key] = 'user'
+  } catch {
+    // Settings that cannot be read set nothing.
   }
   return found
 }
@@ -107,7 +98,7 @@ const changedValues = (options: PluginOptions) => {
   for (const field of FIELDS) {
     const now = asChoice(field, (options[field.key] as Value | undefined) ?? field.fallback)
     const picked = draft[field.key] ?? now
-    if (picked !== now || sources[field.key] !== scope) out[field.key] = fromChoice(field, picked)
+    if (picked !== now) out[field.key] = fromChoice(field, picked)
   }
   return out
 }
@@ -117,30 +108,6 @@ const saveToUser = async ($: Engine, key: string, values: Record<string, Value>)
     const result = await $.config.set({ key: `${key}.${field}`, value })
     if ('deny' in result && result.deny !== undefined) return `Not saved: ${field}: ${String(result.deny)}`
   }
-  return ''
-}
-
-const saveToFile = async ($: Engine, where: Exclude<Scope, 'user'>, key: string, values: Record<string, Value>) => {
-  const path = `${await $.session.root()}/${FILES[where]}`
-  let settings: Json = {}
-  if (await $.fs.exists(path)) {
-    const text = await $.fs.read(path)
-    try {
-      const parsed: unknown = JSON.parse(text)
-      if (!isObject(parsed)) return `Not saved: ${FILES[where]} does not hold a JSON object.`
-      settings = parsed
-    } catch {
-      return `Not saved: ${FILES[where]} is not valid JSON. Correct it, then save again.`
-    }
-  }
-  const configs = isObject(settings.pluginConfigs) ? settings.pluginConfigs : {}
-  const entry = isObject(configs[key]) ? configs[key] : {}
-  const options = isObject(entry.options) ? entry.options : {}
-  const next: Json = {
-    ...settings,
-    pluginConfigs: { ...configs, [key]: { ...entry, options: { ...options, ...values } } },
-  }
-  await $.fs.write(path, `${JSON.stringify(next, null, 2)}\n`)
   return ''
 }
 
@@ -167,22 +134,19 @@ export async function startSettings($: Engine) {
   try {
     await $.command.register({
       name: SHORT_COMMAND,
-      description: 'shark-overdrive settings: no arguments opens the pane; <field> <value> [local|project|user] saves one',
-      argumentHint: '[field value [local|project|user]]',
+      description: 'shark-overdrive settings: no arguments opens the pane; <field> <value> saves one to your user settings',
+      argumentHint: '[field value]',
     })
   } catch (error) {
     $.ui.log(`shark-overdrive: /${SHORT_COMMAND} not registered: ${String(error)}`)
   }
 }
 
-const save = async ($: Engine, where: Scope, values: Record<string, Value>) => {
-  const key = await pluginKey($)
-  return where === 'user' ? saveToUser($, key, values) : saveToFile($, where, key, values)
-}
+const save = async ($: Engine, values: Record<string, Value>) => saveToUser($, await pluginKey($), values)
 
 const USAGE = [
   `Usage: /${SHORT_COMMAND}                      open the settings pane`,
-  `       /${SHORT_COMMAND} <field> <value> [local|project|user]   save one value (default: local)`,
+  `       /${SHORT_COMMAND} <field> <value>      save one value to your user settings`,
   `Fields: ${FIELDS.map(f => `${f.key} (${f.choices.join('|')})`).join(', ')}`,
 ].join('\n')
 
@@ -194,12 +158,15 @@ const answer = async ($: Engine, e: CommandRunInput) => {
     await open($)
     return { text: 'shark-overdrive settings: the pane is open. ctrl+x tab gives it the keys; Esc closes it.' }
   }
-  const [name, choice, place = 'local'] = words
+  const [name, choice, place = 'user'] = words
   const field = FIELDS.find(f => f.key.toLowerCase() === (name ?? '').toLowerCase())
   if (field === undefined || choice === undefined || !field.choices.includes(choice)) return { text: USAGE }
-  if (place !== 'local' && place !== 'project' && place !== 'user') return { text: USAGE }
-  const problem = await save($, place, { [field.key]: fromChoice(field, choice) })
-  return { text: problem !== '' ? problem : `Saved ${field.key} = ${choice} to ${place}. The mod reloads with it.` }
+  if (place === 'local' || place === 'project') {
+    return { text: `Not saved: Claude Code does not read a mod's options from the ${place} settings. Leave out "${place}" to save to your user settings.` }
+  }
+  if (place !== 'user') return { text: USAGE }
+  const problem = await save($, { [field.key]: fromChoice(field, choice) })
+  return { text: problem !== '' ? problem : `Saved ${field.key} = ${choice} to your user settings. The mod reloads with it.` }
 }
 
 const closeOnTyping: Hook<'prompt.edit'> = async ($, e, next) => {
@@ -214,7 +181,7 @@ const closeOnTyping: Hook<'prompt.edit'> = async ($, e, next) => {
   return next(e)
 }
 
-// One key per field: 1-9, then letters the place and save keys (l p u s) do not use.
+// One key per field: 1-9, then letters (l p u s are left out; s saves).
 const FIELD_KEYS = '123456789abcdefghijkmnoqrtvwyz'
 export const fieldKey = (i: number) => FIELD_KEYS[i] ?? ''
 
@@ -222,12 +189,6 @@ const nextChoice = (field: Field, current: string) => {
   const at = field.choices.indexOf(current)
   return field.choices[(at + 1) % field.choices.length] ?? current
 }
-
-const SCOPE_KEYS: readonly { value: Scope; hotkey: string; label: string; note: string }[] = [
-  { value: 'local', hotkey: 'l', label: 'local', note: 'this machine, not committed' },
-  { value: 'project', hotkey: 'p', label: 'project', note: 'shared, .claude/settings.json' },
-  { value: 'user', hotkey: 'u', label: 'user', note: 'all your projects' },
-]
 
 export const registerSettings = (on: On, options: PluginOptions) => {
   // Two names open the pane:
@@ -246,7 +207,7 @@ export const registerSettings = (on: On, options: PluginOptions) => {
   // The person typed in the prompt: the pane steps aside.
   on('prompt.edit', closeOnTyping)
 
-  // One key for each setting (1-9, then letters), l/p/u the place, s saves.
+  // One key for each setting (1-9, then letters), s saves.
   // The look is in settings-view.tsx; this hook gathers the rows and the actions.
   on('ui.render', { component: 'Pane', requestId: PANE }, ($, e) => {
     const el = $.ui.resolve(e)
@@ -258,11 +219,11 @@ export const registerSettings = (on: On, options: PluginOptions) => {
     const onSave = async () => {
       const values = changedValues(options)
       if (Object.keys(values).length === 0) {
-        message = 'Nothing to save: no value or place changed.'
+        message = 'Nothing to save: no value changed.'
         redraw()
         return
       }
-      const problem = await save($, scope, values)
+      const problem = await save($, values)
       if (problem !== '') {
         // Keep the pane open, so the user sees why and can try again.
         message = problem
@@ -273,7 +234,7 @@ export const registerSettings = (on: On, options: PluginOptions) => {
       draft = {}
       paneOpen = false
       await $.ui.close({ id: PANE })
-      $.ui.toast(`shark-overdrive: saved to ${scope}: ${Object.keys(values).join(', ')}`)
+      $.ui.toast(`shark-overdrive: saved to your user settings: ${Object.keys(values).join(', ')}`)
     }
 
     const rows = FIELDS.map((field, i): SettingRow & { group: GroupName } => {
@@ -297,20 +258,9 @@ export const registerSettings = (on: On, options: PluginOptions) => {
     })
     const changed = rows.filter(r => r.isChanged).length
 
-    // A field that a higher place sets is not changed by a save to a lower one.
-    const rank = { default: 0, user: 1, project: 2, local: 3 } as const
-    const overridden = FIELDS.filter(f => rank[sources[f.key] ?? 'default'] > rank[scope]).map(f => f.key)
     const saveData = {
-      scope,
-      scopes: SCOPE_KEYS,
-      overridden,
       changed,
       message,
-      onScope: (s: Scope) => () => {
-        scope = s
-        message = ''
-        redraw()
-      },
       onSave: () => void onSave(),
       onClose: () => {
         paneOpen = false

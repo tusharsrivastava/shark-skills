@@ -23,7 +23,8 @@ only in Claude Code. The shark plugin works without it in Codex, Cursor and Clau
 
 ## Settings
 
-Open them with `/shark-settings`, or set `pluginConfigs.shark-overdrive.options` in `settings.json`.
+Open them with `/shark-settings`, or set `pluginConfigs.shark-overdrive.options` in your user `settings.json`. Claude
+Code does not read a mod's options from the project or local settings, so the pane saves to the user settings only.
 
 | Setting | Default | Meaning |
 | --- | --- | --- |
@@ -31,7 +32,7 @@ Open them with `/shark-settings`, or set `pluginConfigs.shark-overdrive.options`
 | `spinnerVerbs` | on | Shark words in the spinner. |
 | `tips` | on | Shark tips while Claude works. |
 | `theme` | `deep-water` | The desktop theme, or `off`. |
-| `panesOnStartup` | off | Opens the board when the session starts. |
+| `panesOnStartup` | off | Opens the board when the session starts, in the fullscreen layout from 144 columns (110 when you opened it before and did not close it). |
 | `dockSections` | `health,waiting,session` | The blocks of the board, top to bottom. |
 | `icons` | `nerd` | `nerd` (a Nerd Font) or `plain`. |
 | `layout` | `auto` | `auto`, `compact`, `wide` or `mini`. |

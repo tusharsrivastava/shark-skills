@@ -10,8 +10,7 @@ import { panel, rule } from './panel'
 // one row: its key and name, its choices as segments (the picked one lit), and a
 // badge that says where its value comes from. Pure: no `$`.
 
-export type Scope = 'user' | 'project' | 'local'
-export type Source = Scope | 'default'
+export type Source = 'user' | 'default'
 export type GroupName = 'look' | 'panel' | 'work'
 
 export type SettingRow = {
@@ -32,8 +31,6 @@ export const GROUPS: Record<GroupName, { title: string; icon: keyof Icons; colou
 }
 
 const SOURCE_LOOK: Record<Source, { colour: string; dim: boolean }> = {
-  local: { colour: GREEN, dim: false },
-  project: { colour: VIOLET, dim: false },
   user: { colour: ACCENT, dim: false },
   default: { colour: MUTED, dim: true },
 }
@@ -126,7 +123,7 @@ export function settingsHeader(el: El, columns: number, focused: boolean, change
         {changed > 0 ? <Text weight="bold" color={AMBER}>{`  ● ${changed} to save`}</Text> : null}
       </Box>
       <Box flexDirection="row" justifyContent="center" gap={2}>
-        {(['local', 'project', 'user', 'default'] as const).map(s => (
+        {(['user', 'default'] as const).map(s => (
           <Text key={`legend-${s}`}>
             <Text color={SOURCE_LOOK[s].colour}>■ </Text>
             <Text dimColor>{s}</Text>
@@ -142,39 +139,14 @@ export function settingsHeader(el: El, columns: number, focused: boolean, change
 // ---- The Save block --------------------------------------------------------------
 
 export type SaveData = {
-  scope: Scope
-  scopes: readonly { value: Scope; hotkey: string; label: string; note: string }[]
-  overridden: string[]
   changed: number
   message: string
-  onScope: (s: Scope) => () => void
   onSave: () => void
   onClose: () => void
 }
 
-function scopeRow(el: El, d: SaveData): RenderChildren {
-  const { Box, Text, Button } = el
-  return (
-    <Box key="scopes" flexDirection="row" gap={1}>
-      <Text dimColor>Save to</Text>
-      {d.scopes.map(s => (
-        <Button
-          key={`s-${s.value}`}
-          hotkey={s.hotkey}
-          plain
-          inverse={s.value === d.scope}
-          color={s.value === d.scope ? SOURCE_LOOK[s.value].colour : MUTED}
-          label={` ${s.label} `}
-          onPress={d.onScope(s.value)}
-        />
-      ))}
-    </Box>
-  )
-}
-
 export function savePanel(el: El, I: Icons, d: SaveData, width: number): RenderChildren {
   const { Box, Text, Button } = el
-  const note = d.scopes.find(s => s.value === d.scope)?.note ?? ''
   const isProblem = d.message.startsWith('Not saved')
   const spec: PanelSpec = {
     key: 'save',
@@ -183,20 +155,16 @@ export function savePanel(el: El, I: Icons, d: SaveData, width: number): RenderC
     status: d.changed > 0 ? { text: `${d.changed} changed`, colour: AMBER } : { text: 'no changes', colour: MUTED },
     colour: d.changed > 0 ? AMBER : DEEP,
     hasContent: d.changed > 0,
-    keys: <Text dimColor>l p u place · s save</Text>,
+    keys: <Text dimColor>s save</Text>,
     area: [
-      scopeRow(el, d),
-      <Text key="note" dimColor>{`        ${note}`}</Text>,
-      d.overridden.length > 0 ? (
-        <Text key="over" color={AMBER} wrap="wrap">{`${I.warn} ${d.overridden.join(', ')}: a higher place sets it; a save to ${d.scope} does not change it.`}</Text>
-      ) : null,
+      <Text key="note" dimColor>Saves to your user settings (all your projects).</Text>,
       <Box key="buttons" flexDirection="row" gap={2} marginTop={1}>
         <Button key="save" label="Save" hotkey="s" variant="primary" onPress={d.onSave} />
         <Button key="close" label="Close" role="dismiss" onPress={d.onClose} />
         {d.message !== '' ? <Text color={isProblem ? CORAL : ACCENT} wrap="truncate-end">{d.message}</Text> : null}
       </Box>,
     ],
-    footer: <Text key="tip" color={TRACK} wrap="truncate-end">{'Or type: /shark-settings tips off local'}</Text>,
+    footer: <Text key="tip" color={TRACK} wrap="truncate-end">{'Or type: /shark-settings tips off'}</Text>,
   }
   return panel(el, spec, { framed: true, focused: false, width })
 }
