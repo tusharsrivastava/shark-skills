@@ -1,7 +1,7 @@
 ---
 type: "tool_used"
 tool: "Write"
-input_match: "\\.claude/settings\\.json"
+input_match: "\"file_path\":\\s*\"[^\"]*\\.claude/settings\\.json\""
 min: 0
 max: 0
 ---
