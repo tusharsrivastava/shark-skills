@@ -25,7 +25,7 @@ module.exports = {
       name: "node-builtins-only",
       comment: "A kit script imports only node:* modules and kit files, never an npm package.",
       severity: "error",
-      from: { pathNot: TESTS },
+      from: { pathNot: `${TESTS}|^mods/` },
       to: { dependencyTypesNot: ["local", "core"] },
     },
     {
@@ -55,6 +55,13 @@ module.exports = {
       severity: "error",
       from: { pathNot: TESTS },
       to: { path: TESTS },
+    },
+    {
+      name: "mods-only-draw",
+      comment: "A mod imports only its own files and the engine's types: the kit owns the logic, and a mod runs its scripts.",
+      severity: "error",
+      from: { path: "^mods/([^/]+)/", pathNot: "/tests/" },
+      to: { pathNot: "^mods/$1/|claude-code" },
     },
     {
       name: "no-circular",

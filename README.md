@@ -33,8 +33,8 @@ Throwing more agents at it doesn't fix that on its own. Parallel agents with no 
 
 **shark** is what I ended up with after building a production system this way.
 
-The main session never writes code. It becomes the **operator**: it briefs the subagents, checks what they hand
-back, and talks to you. Lanes build in parallel against one shared contract. Every merge gets audited, and every bug
+The main session becomes the **operator**. It does small, clear changes itself; for larger work it briefs the
+subagents, checks what they hand back, and talks to you. Lanes build in parallel against one shared contract. Every merge gets audited, and every bug
 gets a root cause before it gets a fix.
 
 Every rule in here exists because breaking it cost me hours. Steal them. Change them. Make them stricter for your

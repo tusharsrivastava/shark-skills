@@ -60,7 +60,8 @@ How to read it (observed):
 
 The gate's name and status had a second owner in the pane (its own list of test runners and the tool's error flag).
 Since 2026-11-30 the kit's test record gives both: `testState` is red, green or stale for the code as it is now. An
-audit of the same day lists the facts that still have two owners (decision D-20261130-5124).
+audit of the same day listed the facts with two owners (decision D-20261130-5124): each has one owner now, or a test in
+`hooks/agreement.test.mjs` or `hooks/one-owner.test.mjs` that fails when the copies differ.
 
 ## Rules for what we build next (inferred, for you to confirm)
 

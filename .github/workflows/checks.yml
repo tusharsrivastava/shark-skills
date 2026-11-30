@@ -24,3 +24,9 @@ jobs:
         run: node --test skills/*/scripts/*.test.mjs
       - name: Working rules script tests
         run: bash skills/init/scripts/working-rules.test.sh
+      - name: Architecture rules
+        run: npx --yes -p dependency-cruiser@18.7.2 -p typescript@5.9.3 depcruise --config .dependency-cruiser.cjs --output-type err skills hooks mods
+      - name: Pane tests (no login needed)
+        run: |
+          npm install -g @anthropic-ai/claude-code@2.1.332
+          claude plugin test mods/shark-overdrive
