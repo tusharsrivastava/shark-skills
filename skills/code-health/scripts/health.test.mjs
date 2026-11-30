@@ -1058,6 +1058,16 @@ describe("test runs: the repository of the run", () => {
   });
 });
 
+describe("round 6", () => {
+  test("the duplicate rate of `lizard -Eduplicate` in analyze:full reaches the grade, and its blocks are not functions", () => {
+    const out = "NLOC,CCN,token,PARAM,length,location,file,function,long_name,start,end\n1,1,5,1,1,\"f@1-1@a.py\",\"a.py\",\"f\",\"f( a )\",1,1\nDuplicates\n===================================\nDuplicate block:\n--------------------------\na.py:1 ~ 9\nb.py:1 ~ 9\n^^^^^^^^^^^^^^^^^^^^^^^^^^\n\nTotal duplicate rate: 12.00%\nTotal unique rate: 90.00%\n";
+    const dir = repo({ "a.py": SAFE, "out.txt": out, "lizard.sh": "cat out.txt\n", ...rows("| `analyze:full` | `sh lizard.sh` | |\n") });
+    const d = dimOf(main(["grade", "--force"], dir).grade, "quality");
+    assert.match(d.reason, /1 function in budget, 12% duplicate/);
+    assert.equal(d.score, 91);
+  });
+});
+
 // Found 2026-11-30: a Lizard output that could not be read became an empty list, so quality said "no functions found".
 test("a Lizard output that cannot be read is a failed check, never an empty one", () => {
   const dir = repo({ "a.py": SAFE, "bad.txt": "NLOC,CCN,token,PARAM,length,location\nbroken row\n", "lizard.sh": "cat bad.txt\n", ...rows("| `analyze:full` | `sh lizard.sh` | |\n") });

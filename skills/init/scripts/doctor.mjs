@@ -276,7 +276,7 @@ const ANALYZE_ROWS = [
   {
     key: "analyze:full",
     missing: () => "no analyze:full row: `baseline record` and `sarif` need it",
-    command: "| `analyze:full` | `opengrep scan --quiet --disable-version-check -f .shark/rules --sarif-output={out} .` and `lizard --csv .` | The whole repository. |",
+    command: "| `analyze:full` | `opengrep scan --quiet --disable-version-check -f .shark/rules --sarif-output={out} .` and `lizard -Eduplicate --csv .` | The whole repository. |",
   },
 ];
 

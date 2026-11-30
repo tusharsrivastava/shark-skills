@@ -152,3 +152,14 @@ test("a language gap in security is named, also when a command failed", () => {
   assert.match(g.dimensions[2].reason, /not checked for go/);
   assert.equal(g.dimensions[0].reason, "x");
 });
+
+// D-20261130-f0c4: Lizard's duplicate rate counts in quality: 1 point for each percent over 3. Not measured: no points,
+// no cap, and the reason says so.
+test("duplication counts in quality", () => {
+  const q = (duplicateRate) => grade({ functions: fns(100), securityFindings: [], archBreaks: 0, markers: SCAN, duplicateRate }, budgets);
+  assert.deepEqual([q(3).dimensions[0].score, q(3.4).dimensions[0].score, q(8).dimensions[0].score], [100, 100, 95]);
+  assert.match(q(8).dimensions[0].reason, /100 functions in budget, 8% duplicate/);
+  assert.match(q(null).dimensions[0].reason, /duplication not measured/);
+  assert.equal(q(null).overall.grade, "A+");
+  assert.equal(grade({ functions: fns(100), securityFindings: [], archBreaks: 0, markers: SCAN, duplicateRate: 8 }, { ...budgets, "grade.duplicate_over": 8 }).dimensions[0].score, 100);
+});

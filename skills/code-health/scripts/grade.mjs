@@ -3,7 +3,7 @@
  * four dimensions, and one overall grade. Pure functions: health.mjs gathers the inputs, this module only scores.
  *
  *   quality       100 x (functions within every budget) / (all functions), minus grade.block_fn for each function
- *                 over ccn.block
+ *                 over ccn.block, and 1 point for each percent of duplicate code over grade.duplicate_over
  *   architecture  100 - grade.arch_break x breaks
  *   security      100 - grade.sec_error x errors - grade.sec_warning x warnings; a finding at or above security.block
  *                 (default error) caps the grade at C
@@ -23,6 +23,7 @@ import { isBlocking, overLimits } from "./limits.mjs";
 
 export const DEFAULT_GRADE_BUDGETS = {
   "grade.block_fn": 5,
+  "grade.duplicate_over": 3,
   "grade.sec_error": 25,
   "grade.sec_warning": 5,
   "grade.arch_break": 10,
@@ -69,14 +70,17 @@ const topOf = (grade) => {
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 /** Code quality from the functions of a full scan (Lizard): { ccn, nloc, params } each. */
-export function scoreQuality(functions, budgets) {
+export function scoreQuality(functions, budgets, duplicateRate) {
   if (!functions.length) return null;
   const outside = functions.filter((fn) => overLimits(fn, budgets).length > 0).length;
   const blocking = functions.filter((fn) => isBlocking(fn, budgets)).length;
-  const score = clamp((100 * (functions.length - outside)) / functions.length - num(budgets, "grade.block_fn") * blocking);
+  const score = clamp((100 * (functions.length - outside)) / functions.length - num(budgets, "grade.block_fn") * blocking - duplicatePoints(duplicateRate, budgets));
   const reason = outside === 0 ? `${plural(functions.length, "function")} in budget` : `${outside} of ${functions.length} over budget${blocking ? `, ${blocking} blocking` : ""}`;
-  return { score, grade: gradeOf(score), reason };
+  return { score, grade: gradeOf(score), reason: duplicateRate === undefined ? reason : `${reason}, ${duplicateText(duplicateRate)}` };
 }
+
+const duplicatePoints = (rate, budgets) => Math.max(0, Math.floor((rate ?? 0) - num(budgets, "grade.duplicate_over")));
+const duplicateText = (rate) => (rate === null ? "duplication not measured" : `${Math.round(rate)}% duplicate`);
 
 /** Architecture from the number of rule breaks that arch:check reports. */
 export function scoreArchitecture(breaks, budgets) {
@@ -158,7 +162,7 @@ export function grade(inputs, budgets = {}) {
   // A language that no analyzer checks says more than a command that failed.
   const reasonOf = (name, missing) => (name === "security" && inputs.securityGaps?.length ? missing : (failed[name] ?? missing));
   const dims = [
-    ["quality", scoreQuality(inputs.functions ?? [], budgets), inputs.functions ? "no functions found" : "add the analyze:full row"],
+    ["quality", scoreQuality(inputs.functions ?? [], budgets, inputs.duplicateRate), inputs.functions ? "no functions found" : "add the analyze:full row"],
     ["architecture", scoreArchitecture(inputs.archBreaks, budgets), "add the arch:check row"],
     ["security", inputs.securityGaps?.length ? null : scoreSecurity(inputs.securityFindings, budgets), securityMissing(inputs.securityGaps)],
     ["known issues", scoreKnownIssues(inputs.queued ?? null, inputs.accepted ?? null, budgets, inputs.markers), "not a git repository"],

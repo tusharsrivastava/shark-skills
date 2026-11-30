@@ -147,12 +147,18 @@ function parseOutput({ text, cmd, status, stderr, budgets, cwd }) {
   if (isLizard(text) || (status === 0 && /lizard/.test(cmd) && !String(text).trim())) {
     const fns = String(text).trim() ? parseLizard(text) : [];
     if (fns === null) return { error: `\`${cmd.split(" ")[0]}\` output could not be read` };
-    return { log: lizardToSarif(fns, budgets) };
+    return { log: lizardToSarif(fns, budgets), duplicateRate: duplicateRateIn(text) };
   }
   if (isDepcruise(text)) return { log: depcruiseToSarif(JSON.parse(text), (f) => readSource(cwd, f)) };
   if (isImportLinter(text)) return { log: importLinterToSarif(text, (f) => readSource(cwd, f)) };
   return { error: `\`${cmd.split(" ")[0]}\` ${failureOf(status, stderr)}` };
 }
+
+/** The duplicate rate in percent that `lizard -Eduplicate` prints last, or null. */
+const duplicateRateIn = (text) => {
+  const m = /^Total duplicate rate: ([\d.]+)%$/m.exec(text);
+  return m ? Number(m[1]) : null;
+};
 
 /** Why a command gave no output that health.mjs reads. */
 function failureOf(status, stderr) {
@@ -180,7 +186,7 @@ function readSource(cwd, file) {
  */
 export function runSides(cmds, sides, { cwd, timeoutMs = 600000, budgets = DEFAULT_BUDGETS, env = toolEnv() } = {}) {
   const deadline = Date.now() + timeoutMs;
-  const res = sides.map(() => ({ logs: [], errors: [], failedCmds: [] }));
+  const res = sides.map(() => ({ logs: [], errors: [], failedCmds: [], duplicateRate: null }));
   const tmp = mkdtempSync(join(tmpdir(), "shark-health-"));
   try {
     cmds.forEach((cmd, i) => {
@@ -212,6 +218,7 @@ export function runSides(cmds, sides, { cwd, timeoutMs = 600000, budgets = DEFAU
         const status = Number(read("rc").trim() || 1);
         const text = cmd.includes("{out}") && existsSync(f(k, "out")) ? read("out") : read("stdout");
         const out = parseOutput({ text, cmd, status, stderr: read("stderr"), budgets, cwd });
+        res[k].duplicateRate ??= out.duplicateRate ?? null;
         if (out.log) res[k].logs.push(out.log);
         else {
           res[k].errors.push(out.error);
@@ -222,7 +229,7 @@ export function runSides(cmds, sides, { cwd, timeoutMs = 600000, budgets = DEFAU
   } finally {
     rmSync(tmp, { recursive: true, force: true });
   }
-  return res.map((r) => ({ log: { version: "2.1.0", runs: r.logs.flatMap((l) => l.runs) }, errors: r.errors, failedCmds: r.failedCmds, failed: r.logs.length === 0 && r.errors.length > 0 }));
+  return res.map((r) => ({ log: { version: "2.1.0", runs: r.logs.flatMap((l) => l.runs) }, errors: r.errors, failedCmds: r.failedCmds, duplicateRate: r.duplicateRate, failed: r.logs.length === 0 && r.errors.length > 0 }));
 }
 
 /** Runs the commands of one row once. */
@@ -698,7 +705,7 @@ function fullFindings(project) {
     const flat = fingerprint(flatten(run.log, { root: project.root }), read, fns);
     const marked = generatedPaths(project.root, [...new Set([...flat, ...fns].map((x) => x.file))]);
     const kept = (x) => !marked.has(x.file);
-    return { findings: flat.filter(kept), functions: fns.filter(kept), errors: run.errors, failedCmds: run.failedCmds, failed: run.failed };
+    return { findings: flat.filter(kept), functions: fns.filter(kept), errors: run.errors, failedCmds: run.failedCmds, duplicateRate: run.duplicateRate, failed: run.failed };
   }
   const cmds = project.commands["analyze:file"];
   if (!cmds) return null;
@@ -1133,7 +1140,10 @@ function addFullScan(project, inputs, notVerified) {
   const hasFailed = (isQuality) => full.failed || full.failedCmds.some((c) => /\blizard\b/i.test(c) === isQuality);
   notVerified.push(...full.errors);
   if (hasFailed(true)) inputs.failures.quality = reason;
-  else inputs.functions = full.functions;
+  else {
+    inputs.functions = full.functions;
+    inputs.duplicateRate = full.duplicateRate ?? null;
+  }
   if (hasFailed(false)) inputs.failures.security = reason;
   else inputs.securityFindings = full.findings.filter((f) => category(f) === "sec");
 }

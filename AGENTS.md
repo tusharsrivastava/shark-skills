@@ -100,6 +100,7 @@ Examples (keep the ones that apply):
 | `digest.max_findings` | 5 | The most findings in one digest. |
 | `hook.review` | `on` | The stale notice at the end of a turn (what code-health did not review), and the check before a commit, a push or a pull request (reviewed, and for a commit also tested). `on` or `off`. |
 | `grade.block_fn` | 5 | `health.mjs grade`: points that code quality loses for each function over `ccn.block`. |
+| `grade.duplicate_over` | 3 | Percent of duplicate code (`lizard -Eduplicate` in `analyze:full`) that costs nothing; quality loses a point for each percent over it. |
 | `grade.sec_error` | 25 | Points that security loses for each `error` finding. Any error also caps security at C. |
 | `grade.sec_warning` | 5 | Points that security loses for each `warning` finding. |
 | `grade.arch_break` | 10 | Points that architecture loses for each `arch:check` break. |
