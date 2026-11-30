@@ -7,6 +7,7 @@
 
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
+import { withoutHeredocs } from "./shell.mjs";
 
 const numbers = (text, re) => [...text.matchAll(re)].map((m) => Number(m[1]));
 const sum = (list) => list.reduce((a, b) => a + b, 0);
@@ -65,21 +66,6 @@ const RUNNERS = [
   [/^make\s+(fast|test|check)\b/, "make $1", "any"],
 ];
 const KINDS = new Set(READERS.map((r) => r.kind));
-
-/** The command without the bodies of its heredocs: a runner name inside a heredoc is text, not a run. */
-function withoutHeredocs(command) {
-  const out = [];
-  let end = null;
-  for (const line of command.split("\n")) {
-    if (end !== null) {
-      if (line.trim() === end) end = null;
-      continue;
-    }
-    out.push(line);
-    end = /<<-?\s*['"]?(\w+)['"]?/.exec(line)?.[1] ?? null;
-  }
-  return out.join("\n");
-}
 
 /** A step without shell words, env assignments, runner prefixes and redirections. */
 const cleanStep = (step) =>

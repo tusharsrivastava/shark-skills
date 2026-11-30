@@ -2,6 +2,7 @@
 import { existsSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { readSecretsPolicy } from "../skills/code-health/scripts/project.mjs";
+import { withoutHeredocs } from "../skills/code-health/scripts/shell.mjs";
 
 const EXAMPLE_FILES = ["*.example", "*.sample", "*.template"];
 const DEBUGGER_TOOL = /^mcp__.*mcp-debugger.*__/;
@@ -63,21 +64,6 @@ export function shellTokens(command) {
     .filter((t) => t && !t.startsWith("-") && !t.startsWith("$"));
 }
 
-/** The command without the bodies of its heredocs: the shell never expands a glob in a heredoc body. */
-function withoutHeredocBodies(command) {
-  const lines = command.split("\n");
-  const out = [];
-  for (let i = 0; i < lines.length; i++) {
-    out.push(lines[i]);
-    for (const m of lines[i].matchAll(/<<(-?)\s*(['"]?)([\w.-]+)\2/g)) {
-      const end = (l) => (m[1] ? l.replace(/^\t+/, "") : l) === m[3];
-      while (i + 1 < lines.length && !end(lines[i + 1])) i++;
-      i++;
-    }
-  }
-  return out.join("\n");
-}
-
 /**
  * The words of a command that the shell expands as globs: a `*` or `?` outside quotes, not escaped, and not in a
  * heredoc body. A regex such as `'s/.*=//'` is not one; `cat .*` is. Words split as shellTokens splits them.
@@ -85,7 +71,7 @@ function withoutHeredocBodies(command) {
 export function globWords(command) {
   const words = [];
   let word = [];
-  for (const ch of [...shellChars(withoutHeredocBodies(command)), null]) {
+  for (const ch of [...shellChars(withoutHeredocs(command)), null]) {
     if (ch) {
       word.push(ch);
       continue;

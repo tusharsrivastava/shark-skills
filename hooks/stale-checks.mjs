@@ -12,6 +12,7 @@ import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
+import { withoutHeredocs } from "../skills/code-health/scripts/shell.mjs";
 import { baseOf, dirOf } from "./wide-commits.mjs";
 import { fileList, isReviewed, reviewCommand } from "./health-review.mjs";
 
@@ -27,7 +28,7 @@ const KINDS = {
 
 /** The command without heredoc bodies and quoted text, where the words are not commands. */
 const bare = (command) =>
-  command.replace(/<<-?\s*['"]?(\w+)['"]?[^\n]*\n[\s\S]*?\n\s*\1(?=\n|$)/g, " ").replace(/'[^']*'|"(?:\\.|[^"\\])*"/g, "Q");
+  withoutHeredocs(command).replace(/'[^']*'|"(?:\\.|[^"\\])*"/g, "Q");
 
 /** What the command does that this hook checks: "commit", "push", "pr". */
 export const kindsOf = (command) => Object.keys(KINDS).filter((kind) => KINDS[kind].test(bare(command)));
