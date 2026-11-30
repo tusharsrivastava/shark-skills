@@ -45,3 +45,34 @@ describe('open at start', () => {
     await ui.unmount()
   })
 })
+
+describe('operator marker at start', () => {
+  const STATUS = { plugin: 'shark-overdrive', component: 'StatusLine', requestId: 'status-line', props: { text: null, isManaged: false, isWorking: false, maxRows: 1, columns: 180 }, surface: 'terminal' } as const
+
+  test('a marker that the kit writes after session.start turns the mode on', async ($, on) => {
+    const clock = mock.clock(on)
+    let marker = ''
+    let shown = ''
+    on('command.register', () => ({ value: { command: 'x' } }))
+    on('tool.register', () => ({ value: { tool: 'x' } }))
+    on('session.root', () => ({ value: '/repo' }))
+    on('session.id', () => ({ value: 's1' }))
+    on('process.run', () => ({ value: { exitCode: 0, stdout: '.git/shark-health/operator.json\n', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }))
+    on('fs.read', () => { if (marker === '') throw new Error('ENOENT'); return { value: marker } })
+    on('session.start', (_, e) => ({ cwd: e.cwd }))
+    on('ui.render', { component: 'StatusLine' }, ($, e) => {
+      shown = String(e.props.text)
+      const { Text } = $.ui.resolve(e)
+      return <Text>ok</Text>
+    })
+    await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+    const first = await $.ui.mount({ ...STATUS })
+    expect(shown).toContain('operator off')
+    await first.unmount()
+    marker = '{"session_id":"s1","source":"startup","at":1}'
+    await clock.advance(1000)
+    const second = await $.ui.mount({ ...STATUS })
+    expect(shown).toContain('mode:direct')
+    await second.unmount()
+  })
+})
