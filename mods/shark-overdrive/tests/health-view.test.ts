@@ -83,9 +83,17 @@ describe('a stale grade (D-20261130-6de7)', () => {
 // Owner request 2026-11-30: C with three dimensions at 100 showed no reason, and half of the block was empty.
 describe('the reason of a limited grade', () => {
   const at = (overall: RepoGrade['overall']) => healthModel(grades({ '/w/app': { ...graded('C'), overall } })).cappedBy
-  test('the limiting dimension shows after the blockers, as the kit names it', async () => {
-    expect(at({ score: 76, grade: 'C', limitedBy: ['known issues C-'] })).toBe('known issues C-')
-    expect(at({ score: 76, grade: 'C', cappedBy: ['1 failing test'], limitedBy: ['known issues C-'] })).toBe('1 failing test · known issues C-')
+  // Seen 2026-11-30 at 54 columns: the keys cut the "C-" off. The row of the dimension shows its grade, so the header has the name only.
+  test('the limiting dimension shows after the blockers, by its name', async () => {
+    const dims = [dim('quality', 'A+', 99), dim('known issues', 'C-', 70)]
+    const at = (overall: RepoGrade['overall']) => healthModel(grades({ '/w/app': { ...graded('C', dims), overall } })).cappedBy
+    expect(at({ score: 76, grade: 'C', limitedBy: ['known issues C-'] })).toBe('known issues')
+    expect(at({ score: 76, grade: 'C', cappedBy: ['1 failing test'], limitedBy: ['known issues C-'] })).toBe('1 failing test · known issues')
+    const text = `x CODE HEALTH  C · ${at({ score: 76, grade: 'C', limitedBy: ['known issues C-'] })} d: details h: rescan`
+    expect(text.length <= 54).toBe(true)
+  })
+  test('text that names no dimension shows as the kit gives it; no limit shows nothing', async () => {
+    expect(at({ score: 76, grade: 'C', limitedBy: ['something else'] })).toBe('something else')
     expect(at({ score: 100, grade: 'A+' })).toBe(null)
   })
 })

@@ -53,9 +53,13 @@ const overviewFacts = (grades: Grades) => {
   }
 }
 
+/** The worst dimensions that hold the grade down, by name: each one's row shows its grade, and the header is short of room. */
+const limitNames = (current: RepoGrade | null): string[] =>
+  (current?.overall?.limitedBy ?? []).map(limit => current?.dimensions.find(d => `${d.name} ${d.grade}` === limit)?.name ?? limit)
+
 const repoFacts = (current: RepoGrade | null) => ({
   // The blockers, then the worst dimension when it holds the grade down: the kit names both.
-  kitCaps: [...(current?.overall?.cappedBy ?? []), ...(current?.overall?.limitedBy ?? [])],
+  kitCaps: [...(current?.overall?.cappedBy ?? []), ...limitNames(current)],
   headline: `${current?.overall?.grade ?? 'not graded'}${current?.stale === true ? ' · stale' : ''}`,
   colour: current?.stale === true ? AMBER : toneOf(current?.overall?.grade),
   gradedAt: current?.at ?? Infinity,
