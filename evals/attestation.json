@@ -1,9 +1,9 @@
 {
-  "fingerprint": "sha256:2f675d9b4411ecb2593908ac5f6fd8791d14d1b77413bc357b24fbbae8b7d7ed",
-  "files": 311,
-  "ranAt": "2026-11-30T14:23:51.896Z",
+  "fingerprint": "sha256:65acc3cd5699bbbd54c004808c5a8a9a705bc63d8fe946e834c04f21200c74d9",
+  "files": 313,
+  "ranAt": "2026-11-30T22:34:58.927Z",
   "claudeVersion": "2.1.326",
-  "costUsd": 4.11,
+  "costUsd": 3.95,
   "casesPassed": 19,
   "casesTotal": 19,
   "cases": [
