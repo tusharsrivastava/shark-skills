@@ -912,6 +912,19 @@ describe("test runs: one result for each step of a command", () => {
     assert.deepEqual([lastTestRun(loadProject(dir)).passed, lastTestRun(loadProject(dir)).failed], [101, 0]);
   });
 
+  // Seen 2026-11-30: red, green, and a third run whose `grep` hid its summary gave "226 pass, 2 fail".
+  test("the same step three times, one summary hidden: the last summary counts", () => {
+    const dir = setup();
+    recordTestRun(dir, "claude plugin test . | grep pass; claude plugin test . | grep pass; claude plugin test . | grep -A12 '(fail)'", bun(112, 2) + bun(114, 0));
+    assert.deepEqual([state(dir), lastTestRun(loadProject(dir)).passed, lastTestRun(loadProject(dir)).failed], ["green", 114, 0]);
+  });
+
+  test("the same step three times, the last summary is red: red", () => {
+    const dir = setup();
+    recordTestRun(dir, "claude plugin test . ; claude plugin test . ; claude plugin test . > out.txt", bun(114, 0) + bun(112, 2));
+    assert.equal(state(dir), "red");
+  });
+
   test("green and then red in one command is red", () => {
     const dir = setup();
     recordTestRun(dir, "claude plugin test . ; claude plugin test .", bun(5, 0) + bun(4, 1));

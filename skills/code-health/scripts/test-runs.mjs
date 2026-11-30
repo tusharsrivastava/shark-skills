@@ -133,9 +133,14 @@ function testOf({ text, dir }, rows) {
 
 const testsOf = (command, rows, cwd) => stepsOf(command, cwd).map((step) => testOf(step, rows)).filter(Boolean);
 
-/** The counts of each step of one kind: one summary for each step, else all of them added up, so no red is lost. */
+/**
+ * The counts of each step of one kind: one summary for each step. With fewer summaries, a step that runs again and
+ * again has the last one. Else all of them are added up, so no red is lost (a loop, or different steps).
+ */
 function countsFor(steps, summaries) {
   if (!summaries.length) return steps.map(() => null);
+  const isRepeated = new Set(steps.map((s) => s.key)).size === 1;
+  if (isRepeated && summaries.length < steps.length) return steps.map(() => total(summaries.slice(-1)));
   return summaries.length === steps.length ? summaries.map((x) => total([x])) : steps.map(() => total(summaries));
 }
 
