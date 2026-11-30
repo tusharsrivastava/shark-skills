@@ -47,7 +47,7 @@ const overviewFacts = (grades: Grades) => {
   const isStale = grades.repos.some(r => resultIn(grades, r.path)?.stale === true)
   return {
     headline: `${overalls.join(' / ') || 'not graded'}${isStale ? ' · stale' : ''}`,
-    colour: isStale ? MUTED : toneOf([...overalls].sort().pop()),
+    colour: isStale ? AMBER : toneOf([...overalls].sort().pop()),
     gradedAt: Math.min(...grades.repos.map(r => resultIn(grades, r.path)?.at ?? Infinity)),
     hasGrades: grades.repos.some(r => resultIn(grades, r.path) !== null),
   }
@@ -56,7 +56,7 @@ const overviewFacts = (grades: Grades) => {
 const repoFacts = (current: RepoGrade | null) => ({
   kitCaps: current?.overall?.cappedBy ?? [],
   headline: `${current?.overall?.grade ?? 'not graded'}${current?.stale === true ? ' · stale' : ''}`,
-  colour: current?.stale === true ? MUTED : toneOf(current?.overall?.grade),
+  colour: current?.stale === true ? AMBER : toneOf(current?.overall?.grade),
   gradedAt: current?.at ?? Infinity,
   hasGrades: current !== null,
 })

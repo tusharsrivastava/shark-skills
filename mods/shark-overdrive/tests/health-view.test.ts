@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'claude-code/testing'
 
 import type { Grades, RepoGrade } from '../types'
+import { AMBER } from '../hooks/palette'
 import { barCellsFor, healthModel, LABEL_W, notPerformedLine } from '../hooks/health-view'
 
 const dim = (name: string, grade: string | null, score: number | null, missing = false) => ({ name, grade, score, reason: '', ...(missing ? { missing } : {}) })
@@ -68,11 +69,12 @@ describe('checks that were not performed', () => {
 })
 
 describe('a stale grade (D-20261130-6de7)', () => {
-  test('keeps the grade, says stale, and loses its good colour', async () => {
+  test('keeps the grade, says stale, in the warning colour', async () => {
     const fresh = healthModel(grades({ '/w/app': graded('A+') }))
     const stale = healthModel(grades({ '/w/app': { ...graded('A+'), stale: true } }))
     expect(stale.headline).toBe('A+ · stale')
-    expect(stale.colour === fresh.colour).toBe(false)
+    expect(stale.colour).toBe(AMBER)
+    expect(fresh.colour === AMBER).toBe(false)
     expect(healthModel(grades({ '/w/app': { ...graded('A+'), stale: false } })).headline).toBe('A+')
   })
 })
