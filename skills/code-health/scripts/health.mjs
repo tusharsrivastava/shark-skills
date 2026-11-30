@@ -862,13 +862,14 @@ const listItems = (text) =>
     .filter((l) => /^\s*([-*]|\d+[.)])\s+/.test(l))
     .map((l) => l.replace(/^\s*([-*]|\d+[.)])\s+/, "").replace(/\*\*/g, "").replace(/`/g, "").trim());
 
-/** The handoff file's Next items and Queue size, or null without a handoff file. The side pane reads these. */
+/** The handoff file's Next items, Queue size and Queue items, or null without a handoff file. The side pane reads these. */
 export function handoffFacts(project) {
   const path = handoffPath(project);
   const p = join(project.root, path);
   if (!existsSync(p)) return null;
   const text = readFileSync(p, "utf8");
-  return { path, next: listItems(sectionOf(text, "Next")), queue: listItems(sectionOf(text, "Queue")).length };
+  const queued = listItems(sectionOf(text, "Queue"));
+  return { path, next: listItems(sectionOf(text, "Next")), queue: queued.length, queued };
 }
 
 /** `handoff`: the facts above as JSON, so no other reader parses the handoff file again. */

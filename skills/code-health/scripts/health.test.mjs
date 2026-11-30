@@ -526,9 +526,9 @@ describe("handoff", () => {
     const dir = repo({ "a.py": SAFE });
     assert.equal(handoffFacts(loadProject(dir)), null);
     write(dir, { "HANDOFF.md": "# Handoff\n\n## Next\n\n1. **Fix** the `split`\n2. Ship it\n\n## Queue\n\n- a\n- b\n- c\n" });
-    assert.deepEqual(handoffFacts(loadProject(dir)), { path: "HANDOFF.md", next: ["Fix the split", "Ship it"], queue: 3 });
+    assert.deepEqual(handoffFacts(loadProject(dir)), { path: "HANDOFF.md", next: ["Fix the split", "Ship it"], queue: 3, queued: ["a", "b", "c"] });
     const out = spawnSync("node", [SCRIPT, "handoff", "--json"], { cwd: dir, encoding: "utf8" });
-    assert.deepEqual(JSON.parse(out.stdout).handoff, { path: "HANDOFF.md", next: ["Fix the split", "Ship it"], queue: 3 });
+    assert.deepEqual(JSON.parse(out.stdout).handoff, { path: "HANDOFF.md", next: ["Fix the split", "Ship it"], queue: 3, queued: ["a", "b", "c"] });
   });
 });
 

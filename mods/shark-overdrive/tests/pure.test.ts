@@ -41,7 +41,8 @@ describe('touchesStore', () => {
 
 describe('handoffOf', () => {
   test('the facts of health.mjs handoff --json; anything else is no handoff', async () => {
-    expect(handoffOf('{"code":0,"handoff":{"path":"HANDOFF.md","next":["Fix the split"],"queue":3}}')).toEqual({ path: 'HANDOFF.md', next: ['Fix the split'], queue: 3 })
+    expect(handoffOf('{"code":0,"handoff":{"path":"HANDOFF.md","next":["Fix the split"],"queue":3}}')).toEqual({ path: 'HANDOFF.md', next: ['Fix the split'], queue: 3, queued: [] })
+    expect(handoffOf('{"code":0,"handoff":{"path":"HANDOFF.md","next":[],"queue":2,"queued":["No check reads the scripts","A slow scan"]}}')?.queued).toEqual(['No check reads the scripts', 'A slow scan'])
     expect(handoffOf('{"code":0,"handoff":null}')).toBe(null)
     expect(handoffOf('not json')).toBe(null)
   })

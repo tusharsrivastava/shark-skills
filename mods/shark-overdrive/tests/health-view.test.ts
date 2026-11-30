@@ -2,7 +2,8 @@ import { describe, expect, test } from 'claude-code/testing'
 
 import type { Grades, RepoGrade } from '../types'
 import { AMBER } from '../hooks/palette'
-import { barCellsFor, healthModel, LABEL_W, notPerformedLine } from '../hooks/health-view'
+import { EMPTY_HEALTH } from '../hooks/health'
+import { barCellsFor, fixIssueLine, healthModel, issueRows, LABEL_W, notPerformedLine, spareRows } from '../hooks/health-view'
 
 const dim = (name: string, grade: string | null, score: number | null, missing = false) => ({ name, grade, score, reason: '', ...(missing ? { missing } : {}) })
 const graded = (overall: string | null, dims = [dim('quality', 'C', 75), dim('architecture', null, null, true), dim('security', 'C', 75), dim('known issues', 'A-', 90)]): RepoGrade => ({
@@ -86,5 +87,34 @@ describe('the reason of a limited grade', () => {
     expect(at({ score: 76, grade: 'C', limitedBy: ['known issues C-'] })).toBe('known issues C-')
     expect(at({ score: 76, grade: 'C', cappedBy: ['1 failing test'], limitedBy: ['known issues C-'] })).toBe('1 failing test · known issues C-')
     expect(at({ score: 100, grade: 'A+' })).toBe(null)
+  })
+})
+
+describe('the open issues in the empty rows', () => {
+  const m = healthModel(grades({ '/w/app': graded('C', [dim('quality', 'A+', 99), dim('architecture', 'A+', 100), dim('security', 'A+', 100), dim('known issues', 'C-', 70)]) }))
+  test('the rows that the block has left: frame, header, rule, footer, four dimensions, tests and the live line are taken', async () => {
+    expect(spareRows(m, EMPTY_HEALTH, 60, 20)).toBe(20 - 6 - 6)
+    expect(spareRows(m, EMPTY_HEALTH, 60, 12)).toBe(0)
+    expect(spareRows(m, EMPTY_HEALTH, 60, 9)).toBe(0)
+    expect(spareRows(m, EMPTY_HEALTH, 60, undefined)).toBe(0)
+  })
+  test('up to three new findings take rows first', async () => {
+    const f = { ruleId: 'r', level: 'warning' as const, file: 'a.ts', line: 1, message: 'm' }
+    expect(spareRows(m, { ...EMPTY_HEALTH, status: 'findings', findings: [f, f, f, f] }, 60, 20)).toBe(5)
+  })
+  test('a warning that wraps takes each of its rows', async () => {
+    const long = healthModel(grades({ '/w/app': { ...graded('C'), notVerified: ['x'.repeat(100)] } }))
+    expect(spareRows(long, EMPTY_HEALTH, 60, 20)).toBeLessThan(7)
+  })
+  test('all items when they fit; else the last row says how many more', async () => {
+    expect(issueRows(['a', 'b'], 4)).toEqual({ shown: ['a', 'b'], more: 0 })
+    expect(issueRows(['a', 'b', 'c'], 4)).toEqual({ shown: ['a', 'b', 'c'], more: 0 })
+    expect(issueRows(['a', 'b', 'c', 'd'], 4)).toEqual({ shown: ['a', 'b'], more: 2 })
+    expect(issueRows(['a', 'b', 'c'], 2)).toEqual({ shown: [], more: 0 })
+    expect(issueRows(['a'], 2)).toEqual({ shown: ['a'], more: 0 })
+    expect(issueRows([], 9)).toEqual({ shown: [], more: 0 })
+  })
+  test('a click adds a fix line that names the file', async () => {
+    expect(fixIssueLine('A slow scan', 'HANDOFF.md')).toBe('Fix this known issue (HANDOFF.md, Queue): A slow scan')
   })
 })

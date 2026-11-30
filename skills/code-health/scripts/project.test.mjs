@@ -89,7 +89,7 @@ describe("every reader of a project with both files agrees", () => {
     const p = loadProject(make());
     assert.deepEqual(p.commands["analyze:file"], ["claude-tool {file}"]);
     assert.equal(p.budgets["ccn.warn"], 7);
-    assert.deepEqual([handoffFacts(p).path, handoffFacts(p).queue], ["CLAUDE-HANDOFF.md", 1]);
+    assert.deepEqual([handoffFacts(p).path, handoffFacts(p).queue, handoffFacts(p).queued], ["CLAUDE-HANDOFF.md", 1, ["one"]]);
   });
 
   test("the secrets guard, the operator start (also from a subfolder) and the workspace reader", async () => {

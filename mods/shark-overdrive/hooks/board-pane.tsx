@@ -9,7 +9,7 @@ import { bucketOf, KEEP_BUCKETS } from './sonar'
 import { laneName } from './format'
 import { EMPTY_HEALTH, runHealth, sharkDataDir, switchScope } from './health'
 import { EMPTY_GRADES, nextTab, overviewTab, refreshGrades } from './grades'
-import { healthModel, healthPanel } from './health-view'
+import { fixIssueLine, healthModel, healthPanel } from './health-view'
 import { panel, type El, type PanelSpec } from './panel'
 import { lanesPanel, sessionPanel, sonarRow, topHeader, waitingPanel, widgetLine } from './panel-views'
 
@@ -93,13 +93,14 @@ async function questionsFromStore($: Engine): Promise<Question[]> {
 
 // ---- The handoff file ---------------------------------------------------------
 
-// The handoff file's Next items and Queue size from the kit (`health.mjs handoff --json`), or null without one. The
+// The handoff file's Next items and Queue from the kit (`health.mjs handoff --json`), or null without one. The
 // kit owns the handoff format; the pane parsed the file itself before (owner decision 2026-11-29).
-export function handoffOf(json: string): { path: string; next: string[]; queue: number } | null {
+export function handoffOf(json: string): { path: string; next: string[]; queue: number; queued: string[] } | null {
   try {
-    const h = (JSON.parse(json) as { handoff?: unknown }).handoff as { path?: unknown; next?: unknown; queue?: unknown } | null | undefined
+    const h = (JSON.parse(json) as { handoff?: unknown }).handoff as { path?: unknown; next?: unknown; queue?: unknown; queued?: unknown } | null | undefined
     if (h === null || h === undefined || typeof h.path !== 'string' || !Array.isArray(h.next) || typeof h.queue !== 'number') return null
-    return { path: h.path, next: h.next.filter((n): n is string => typeof n === 'string'), queue: h.queue }
+    const texts = (list: unknown) => (Array.isArray(list) ? list.filter((n): n is string => typeof n === 'string') : [])
+    return { path: h.path, next: texts(h.next), queue: h.queue, queued: texts(h.queued) }
   } catch {
     return null
   }
@@ -148,6 +149,7 @@ export async function refreshBoard($: Engine) {
     questions,
     next: handoff?.next ?? [],
     queue: handoff?.queue ?? 0,
+    queued: handoff?.queued ?? [],
     handoffPath: handoff?.path ?? null,
     branch: git?.branch ?? prev.branch,
     changed: git?.changed ?? prev.changed,
@@ -425,6 +427,14 @@ export const registerBoard = (on: On, chosen: Layout, openAtStart: boolean, orde
     }
 
     const hm = healthModel(grades)
+    const lay = layoutOf({
+      placement: e.props.placement,
+      layout,
+      sections,
+      hasHandoff: board.handoffPath !== null,
+      hasGrades: hm.hasGrades,
+      bodyRows: e.props.scroll.bodyRows,
+    })
     const specs: Record<Section, () => PanelSpec> = {
       waiting: () => waitingPanel(el, I, { questions: qs, width, selected: selectedQuestion, onExplain, onExplainAll: () => void $.prompt.submit({ text: explainAllLine(qs) }), onAnswer }),
       lanes: () => lanesPanel(el, I, { lanes, now: Date.now(), width }),
@@ -443,6 +453,9 @@ export const registerBoard = (on: On, chosen: Layout, openAtStart: boolean, orde
           grades,
           health,
           width,
+          issues: board.queued ?? [],
+          height: lay.heightOf('health'),
+          onFixIssue: text => () => void addLine(fixIssueLine(text, board.handoffPath ?? 'HANDOFF.md')),
           onFix: f => () => void $.prompt.fill({ text: `Fix the code-health finding ${f.file}:${f.line} (${f.ruleId}): ${f.message}`, mode: 'append' }),
           onDetails: () =>
             void $.prompt.submit({
@@ -457,14 +470,6 @@ export const registerBoard = (on: On, chosen: Layout, openAtStart: boolean, orde
         }),
     }
 
-    const lay = layoutOf({
-      placement: e.props.placement,
-      layout,
-      sections,
-      hasHandoff: board.handoffPath !== null,
-      hasGrades: hm.hasGrades,
-      bodyRows: e.props.scroll.bodyRows,
-    })
     const frameOf = (name: Section) => ({ framed: lay.isDock, focused: name === 'waiting' && e.props.isFocused, width, height: lay.heightOf(name), grows: lay.growsOf(name) })
 
     const legendColour: Record<Section, string> = { waiting: AMBER, health: hm.colour, lanes: VIOLET, session: ACCENT }

@@ -8,6 +8,7 @@ export type Board = {
   questions: Question[]
   next: string[]
   queue: number
+  queued?: string[] // the Queue items; none in a board stored before 2026-11-30
   handoffPath: string | null
   branch: string | null
   changed: number | null

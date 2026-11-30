@@ -8,7 +8,7 @@ export { reviewedScope }
 import { ago, fit } from './format'
 import type { Icons } from './icons'
 import { ACCENT, AMBER, CORAL, GREEN, MUTED, SEPARATOR } from './palette'
-import type { El, PanelSpec } from './panel'
+import { hasRoomForFooter, type El, type PanelSpec } from './panel'
 
 // The Health block's drawing, one small function per part. No `$` here: the
 // board passes the data and the callbacks (keys that send prompts, tabs).
@@ -167,7 +167,7 @@ export function liveLines(el: El, I: Icons, health: Health, width: number, onFix
   return (
     <Box key="live" flexDirection="column">
       <Text color={colour} wrap="truncate-end">{`${I.live} ${text}`}</Text>
-      {health.findings.slice(0, 3).map((f, i) => (
+      {health.findings.slice(0, MAX_FINDINGS).map((f, i) => (
         <Box key={`h-${i}`} flexDirection="row">
           <Text color={f.level === 'error' ? CORAL : AMBER}>{`  ${f.level === 'error' ? I.error : I.warn} `}</Text>
           <Button
@@ -222,6 +222,53 @@ export function overviewTable(el: El, grades: Grades): RenderChildren {
   )
 }
 
+/** What the grade does not cover: a check that was not performed, else an analyzer that failed. */
+const unverifiedLine = (g: RepoGrade): string | null =>
+  notPerformedLine(g) ?? (g.notVerified.length > 0 ? `not verified: ${g.notVerified.join('; ')}. h: rescan` : null)
+
+const FRAME_ROWS = 4 // the frame, the header, the rule
+const FOOTER_ROWS = 2 // a rule, the footer
+const MAX_FINDINGS = 3 // new findings under the live line
+
+/** The rows that the area of a docked block of this height has left; none without a fixed height, or a graded repository. */
+export function spareRows(m: HealthModel, health: Health, width: number, height: number | undefined): number {
+  if (height === undefined || m.current === null || m.notSetUp || !m.isRootTab) return 0
+  const warning = unverifiedLine(m.current)
+  // Words wrap, so a warning can take one row more than its length says.
+  const warningRows = warning === null ? 0 : warning.length + 2 <= width ? 1 : Math.ceil((warning.length + 2) / width) + 1
+  const live = 1 + Math.min(MAX_FINDINGS, health.findings.length)
+  const used = (m.isMulti ? 1 : 0) + m.current.dimensions.length + 1 + warningRows + live
+  return Math.max(0, height - FRAME_ROWS - (hasRoomForFooter(height) ? FOOTER_ROWS : 0) - used)
+}
+
+/** The issues that fit in `rows`, below a title row; when some do not fit, the last row says how many. */
+export function issueRows(items: string[], rows: number): { shown: string[]; more: number } {
+  const room = Math.max(0, rows - 1)
+  if (items.length <= room) return { shown: items, more: 0 }
+  return room < 2 ? { shown: [], more: 0 } : { shown: items.slice(0, room - 1), more: items.length - room + 1 }
+}
+
+export const fixIssueLine = (text: string, file: string) => `Fix this known issue (${file}, Queue): ${text}`
+
+/** The open known issues (the handoff Queue) in the rows that are left; each one is a button. */
+export function issueLines(el: El, d: HealthData): RenderChildren {
+  const { Box, Text, Button } = el
+  const { shown, more } = issueRows(d.issues, spareRows(d.model, d.health, d.width, d.height))
+  if (shown.length === 0) return null
+  return (
+    <Box key="issues" flexDirection="column">
+      <Text dimColor wrap="truncate-end">{`open issues · ${d.issues.length}`}</Text>
+      {shown.map((text, i) => (
+        <Box key={`issue-${i}`} flexDirection="row">
+          <Text color={AMBER}>{'  • '}</Text>
+          <Button key={`fix-issue-${i}`} plain hover={{ inverse: true }} label={fit(text, d.width - 4)} onPress={d.onFixIssue(text)} />
+        </Box>
+      ))}
+      {more > 0 ? <Text dimColor>{`  ${more} more in the handoff file`}</Text> : null}
+    </Box>
+  )
+}
+
 /** One repository: its four dimensions, or one plain line when it is not set up or not graded yet. */
 export function repoBody(el: El, I: Icons, m: HealthModel, grades: Grades, barCells: number): RenderChildren {
   const { Text } = el
@@ -237,8 +284,7 @@ export function repoBody(el: El, I: Icons, m: HealthModel, grades: Grades, barCe
       </Text>
     )
   }
-  const notPerformed = notPerformedLine(m.current)
-  const unverified = notPerformed ?? (m.current.notVerified.length > 0 ? `not verified: ${m.current.notVerified.join('; ')}. h: rescan` : null)
+  const unverified = unverifiedLine(m.current)
   const warning = unverified === null ? null : <Text key="unverified" color={AMBER} wrap="wrap">{`${I.warn} ${unverified}`}</Text>
   const tests = testsRow(el, I, m.current.tests ?? null, barCells)
   return [...m.current.dimensions.map((d, i) => dimensionRow(el, I, d, i, barCells)), tests, warning]
@@ -249,7 +295,10 @@ export type HealthData = {
   grades: Grades
   health: Health
   width: number
+  issues: string[] // the handoff Queue of the session's repository
+  height: number | undefined // the block's fixed height when docked
   onFix: (f: Finding) => () => void
+  onFixIssue: (text: string) => () => void
   onDetails: () => void
   onSetUp: () => void
   onRescan: () => void
@@ -268,6 +317,7 @@ function healthArea(el: El, I: Icons, d: HealthData): RenderChildren {
       {m.isMulti ? tabRow(el, d.grades, m.tab) : null}
       {m.isOverview ? overviewTable(el, d.grades) : repoBody(el, I, m, d.grades, barCells)}
       {m.isRootTab ? liveLines(el, I, d.health, d.width, d.onFix) : null}
+      {issueLines(el, d)}
     </Box>
   )
 }
