@@ -943,9 +943,59 @@ const queuedItems = (project) => handoffFacts(project)?.queue ?? null;
 const testRunFile = (project) => join(cacheDir(project), "tests.json");
 
 /**
- * Records the last test run of a shell command (hooks/test-results.mjs): its name, and the pass and fail counts of
+ * A fingerprint of the source code as it is in the working tree: each source file with its blob id. It is the same
+ * before and after a commit or a `git add`, and the same for a text file that changes. Null outside a git repository.
+ */
+function sourceFingerprint(project) {
+  if (!project.gitDir) return null;
+  const list = (args) => (git(project.root, args) ?? "").split("\0").filter(Boolean);
+  const blobs = new Map();
+  for (const line of list(["ls-files", "-s", "-z"])) {
+    const [meta, path] = line.split("\t");
+    if (isSource(path)) blobs.set(path, meta.split(" ")[1]);
+  }
+  const edited = [...list(["diff", "--name-only", "-z"]), ...list(["ls-files", "--others", "--exclude-standard", "-z"])].filter(isSource);
+  for (const path of new Set(edited)) if (!existsSync(join(project.root, path))) blobs.delete(path);
+  const present = [...new Set(edited)].filter((p) => existsSync(join(project.root, p)));
+  const ids = present.length ? (git(project.root, ["hash-object", "--stdin-paths"], { input: present.join("\n") }) ?? "").trim().split("\n") : [];
+  present.forEach((p, i) => blobs.set(p, ids[i]));
+  return hash([...blobs].sort().join("\n"), 24);
+}
+
+const isRed = (run) => run.failed > 0 || run.failing === true;
+
+function readTestRuns(project) {
+  try {
+    return JSON.parse(readFileSync(testRunFile(project), "utf8"));
+  } catch {
+    return null; // none yet, or a broken file: no test run
+  }
+}
+
+/** The recorded runs that tested the source code as it is now. */
+function currentRuns(project, last) {
+  const code = sourceFingerprint(project);
+  return Object.values(last?.runs ?? {}).filter((run) => run.code === code);
+}
+
+/**
+ * The test state of the source code as it is now: "red" when a run on it failed, "green" when one passed and none
+ * failed, "stale" when none ran since the last edit, "none" when the project has no test row and no recorded run.
+ */
+export function testState(project) {
+  const last = readTestRuns(project);
+  const hasRow = Object.keys(project.commands).some((key) => /^(gate:\w+|test)$/.test(key));
+  if (!last && !hasRow) return "none";
+  const runs = currentRuns(project, last);
+  if (runs.some(isRed)) return "red";
+  return runs.some((run) => !run.cut) ? "green" : "stale";
+}
+
+/**
+ * Records the test run of a shell command (hooks/test-results.mjs): its name, and the pass and fail counts of
  * its output, or `cut` (and `failing`) when the summary is not in the output. A command that runs no tests records
- * nothing. Returns the record or null.
+ * nothing. Each run keeps the fingerprint of the code it tested, and each command its own record, so a green run of
+ * one suite does not hide a red run of another. Returns the record or null.
  */
 export function recordTestRun(cwd, command, output) {
   const project = loadProject(cwd);
@@ -956,18 +1006,18 @@ export function recordTestRun(cwd, command, output) {
   const name = testCommand(command, rows);
   if (!name) return null;
   // A cut summary is recorded as not counted, so the last counted run never stands for this one (D-20261129-29e5).
-  const run = { command: name, ...readTestRun(output), at: Date.now() };
-  writeJson(testRunFile(project), run);
+  const run = { command: name, ...readTestRun(output), at: Date.now(), code: sourceFingerprint(project) };
+  const runs = Object.entries(readTestRuns(project)?.runs ?? {}).filter(([, old]) => old.code === run.code);
+  writeJson(testRunFile(project), { ...run, runs: { ...Object.fromEntries(runs), [hash(command.trim(), 16)]: run } });
   return run;
 }
 
-/** The last recorded test run in this repository, or null. */
+/** The test run that stands for this repository: a red run on the code as it is now, else the last run; or null. */
 export function lastTestRun(project) {
-  try {
-    return JSON.parse(readFileSync(testRunFile(project), "utf8"));
-  } catch {
-    return null; // none yet, or a broken file: no test run
-  }
+  const last = readTestRuns(project);
+  if (!last) return null;
+  const { runs: _runs, ...run } = last;
+  return currentRuns(project, last).find(isRed) ?? run;
 }
 
 const operatorFile = (project) => join(cacheDir(project), "operator.json");

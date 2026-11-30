@@ -1,5 +1,5 @@
 {
-  "description": "shark: refuse each tool call on the secret files that the project's ## Secrets section names; ask before a pull request with a wide commit; start the operator when the project's Session harness names it; tell the agent at the end of a turn what code-health did not review, and ask before a push of it; record the last test run so the code-health grade caps at C while tests fail",
+  "description": "shark: refuse each tool call on the secret files that the project's ## Secrets section names; ask before a pull request with a wide commit; start the operator when the project's Session harness names it; tell the agent at the end of a turn what code-health did not review, and stop a commit, or ask before a push, of work that is not reviewed or not tested; record the last test run so the code-health grade caps at C while tests fail",
   "hooks": {
     "PreToolUse": [
       {

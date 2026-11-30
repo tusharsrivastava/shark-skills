@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { DEFAULT_BUDGETS, delta, digest, functionKeys, generatedPaths, handoffFacts, lastTestRun, loadProject, main, projectOptedIn, readBudgets, readCommands, recordTestRun } from "./health.mjs";
+import { DEFAULT_BUDGETS, delta, digest, functionKeys, generatedPaths, handoffFacts, lastTestRun, loadProject, main, projectOptedIn, readBudgets, readCommands, recordTestRun, testState } from "./health.mjs";
 
 const SCRIPT = fileURLToPath(new URL("./health.mjs", import.meta.url));
 const SAST = fileURLToPath(new URL("./testdata/fake-sast.mjs", import.meta.url));
@@ -810,5 +810,71 @@ describe("grade --cached", () => {
     assert.deepEqual([g.stale, g.overall.grade], [true, "A+"]);
     assert.notEqual(main(["grade"], dir).grade.overall.grade, "A+");
     assert.equal(main(["grade", "--cached"], dir).grade.stale, false);
+  });
+});
+
+// D-20261130-5803: before a commit the model must know that the tests ran on this code. Seen 2026-11-30: one record
+// held the last run only, so a green run of one suite hid a red run of another, and an old run stood for new code.
+describe("the test state of the code as it is now", () => {
+  const red = "==== 1 failed, 9 passed in 1.0s ====";
+  const green = "==== 10 passed in 1.0s ====";
+  const state = (dir) => testState(loadProject(dir));
+
+  test("no run, a green run, an edit after it", () => {
+    const dir = repo({ "a.py": SAFE });
+    assert.equal(state(dir), "stale", "the project has a gate row, and no run yet");
+    recordTestRun(dir, "pytest", green);
+    assert.equal(state(dir), "green");
+    write(dir, { "a.py": SAFE + "# edit\n" });
+    assert.equal(state(dir), "stale");
+  });
+
+  test("a red run of one suite stays red after a green run of another; the same command green clears it", () => {
+    const dir = repo({ "a.py": SAFE });
+    recordTestRun(dir, "pytest tests/a", red);
+    recordTestRun(dir, "pytest tests/b", green);
+    assert.equal(state(dir), "red");
+    assert.equal(lastTestRun(loadProject(dir)).failed, 1, "the grade reads the red run");
+    recordTestRun(dir, "pytest tests/a", green);
+    assert.equal(state(dir), "green");
+  });
+
+  test("an edit after a red run makes it stale, and a green run then is green", () => {
+    const dir = repo({ "a.py": SAFE });
+    recordTestRun(dir, "pytest tests/a", red);
+    write(dir, { "a.py": SAFE + "# fix\n" });
+    assert.equal(state(dir), "stale");
+    recordTestRun(dir, "pytest tests/b", green);
+    assert.equal(state(dir), "green");
+  });
+
+  test("a commit, staging, and a text file change nothing; a new or a deleted source file does", () => {
+    const dir = repo({ "a.py": SAFE, "b.py": SAFE });
+    write(dir, { "a.py": SAFE + "# work\n" });
+    recordTestRun(dir, "pytest", green);
+    write(dir, { "README.md": "x\n" });
+    git(dir, "add", "-A");
+    assert.equal(state(dir), "green");
+    git(dir, "commit", "-qm", "work");
+    assert.equal(state(dir), "green");
+    write(dir, { "new.py": SAFE });
+    assert.equal(state(dir), "stale");
+    rmSync(join(dir, "new.py"));
+    assert.equal(state(dir), "green");
+    rmSync(join(dir, "b.py"));
+    assert.equal(state(dir), "stale");
+  });
+
+  test("a cut run: red when a failure is visible, else it does not count as a run", () => {
+    const dir = repo({ "a.py": SAFE });
+    recordTestRun(dir, "pytest | tail -1", "nothing\n");
+    assert.equal(state(dir), "stale");
+    recordTestRun(dir, "pytest | tail -2", "FAILED tests/x.py::t\n");
+    assert.equal(state(dir), "red");
+  });
+
+  test("a project with no test row and no run has no test state", () => {
+    const dir = repo({ "a.py": SAFE, "AGENTS.md": "## Commands\n\n| Key | Command | Note |\n| --- | --- | --- |\n| `lint` | `x` | |\n" });
+    assert.equal(state(dir), "none");
   });
 });

@@ -5,10 +5,10 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { main as health } from "../skills/code-health/scripts/health.mjs";
-import { decide, isGated } from "./stale-checks.mjs";
+import { main as health, recordTestRun } from "../skills/code-health/scripts/health.mjs";
+import { decide, kindsOf } from "./stale-checks.mjs";
 
-// D-20261130-5803: the model may say later at a stop, but not at git push or gh pr create.
+// D-20261130-5803: the model may say later at a stop, but not at git commit, git push or gh pr create.
 const HOOK = fileURLToPath(new URL("./stale-checks.mjs", import.meta.url));
 const TD = fileURLToPath(new URL("../skills/code-health/scripts/testdata/", import.meta.url));
 const dirs = [];
@@ -46,18 +46,22 @@ function branch(text, agents = AGENTS) {
 const call = (dir, command) => ({ tool_name: "Bash", tool_input: { command }, cwd: dir });
 
 describe("which commands", () => {
-  test("git push and gh pr create, also after other steps and with -C", () => {
-    for (const c of ["git push", "git push origin next", "cd x && git push -u origin b", "git -C ../api push", "gh pr create --fill", "FOO=1 git push"]) assert.equal(isGated(c), true, c);
+  test("git commit, git push and gh pr create, also after other steps and with -C", () => {
+    for (const c of ["git push", "git push origin next", "cd x && git push -u origin b", "git -C ../api push", "FOO=1 git push"]) assert.deepEqual(kindsOf(c), ["push"], c);
+    for (const c of ["git commit -m x", "git add -A && git commit -qam 'then git push'", "git -c user.name=t commit", "git -C ../api commit -F m.txt", "git commit -F - <<'EOF'\ngit push later\nEOF"]) assert.deepEqual(kindsOf(c), ["commit"], c);
+    assert.deepEqual(kindsOf("gh pr create --fill"), ["pr"]);
+    assert.deepEqual(kindsOf("git commit -qm x && git push"), ["commit", "push"]);
   });
-  test("not a dry run, and not the words in a message, a search or a heredoc", () => {
-    for (const c of ["git push --dry-run", "git commit -m 'then git push'", 'echo "gh pr create"', "grep 'git push' README.md", "git status", "git commit -F - <<'EOF'\ngit push later\nEOF"]) assert.equal(isGated(c), false, c);
+  test("not a dry run, another subcommand, or the words in a message, a search or a heredoc", () => {
+    for (const c of ["git push --dry-run", "git commit --dry-run", "git commit-tree abc", "git log --grep commit", 'echo "gh pr create"', "grep 'git push' README.md", "git status"]) assert.deepEqual(kindsOf(c), [], c);
   });
 });
 
 describe("the push gate", () => {
   test("work that is not reviewed: asks, names the files and the command", async () => {
     const dir = branch(SAFE + "# x\n");
-    const reason = await decide(call(dir, "git push"));
+    const { reason, decision } = await decide(call(dir, "git push"));
+    assert.equal(decision, "ask");
     assert.match(reason, /1 file \(src\/q\.py\)/);
     assert.match(reason, /review --base [0-9a-f]{7,}/);
     assert.ok(await decide(call(dir, "gh pr create --fill")));
@@ -72,7 +76,7 @@ describe("the push gate", () => {
   test("a finding that is not fixed or accepted: asks", async () => {
     const dir = branch(UNSAFE);
     health(["review", "--base", git(dir, "rev-parse", "@{u}")], dir);
-    assert.match(await decide(call(dir, "git push")), /1 open finding/);
+    assert.match((await decide(call(dir, "git push"))).reason, /1 open finding/);
   });
 
   test("silent: not opted in, hook.review off, nothing to push, another command", async () => {
@@ -97,7 +101,7 @@ describe("the push gate", () => {
     git(dir, "checkout", "-qb", "topic");
     write(dir, { "src/q.py": UNSAFE });
     git(dir, "commit", "-qam", "topic");
-    assert.match(await decide(call(dir, "git push -u origin topic")), /src\/q\.py/);
+    assert.match((await decide(call(dir, "git push -u origin topic"))).reason, /src\/q\.py/);
   });
 
   test("the process prints an ask decision", () => {
@@ -105,5 +109,78 @@ describe("the push gate", () => {
     const r = spawnSync("node", [HOOK], { input: JSON.stringify(call(dir, "git push")), encoding: "utf8" });
     assert.equal(JSON.parse(r.stdout).hookSpecificOutput.permissionDecision, "ask");
     assert.deepEqual([spawnSync("node", [HOOK], { input: "nope", encoding: "utf8" }).status, spawnSync("node", [HOOK], { input: "nope", encoding: "utf8" }).stdout], [0, ""]);
+  });
+});
+
+describe("the commit gate", () => {
+  const work = (text = SAFE + "# new\n", agents = AGENTS) => {
+    const dir = branch(SAFE + "# x\n", agents);
+    write(dir, { "src/q.py": text });
+    git(dir, "add", "-A");
+    return dir;
+  };
+  const reviewed = (dir) => (health(["review"], dir), dir);
+  const tested = (dir, out = "==== 3 passed in 0.1s ====") => (recordTestRun(dir, "pytest", out), dir);
+  const commit = (dir, command = "git commit -m x") => decide(call(dir, command));
+
+  test("not reviewed and not tested: refused one time with what to run, then the user is asked", async () => {
+    const dir = tested(work());
+    write(dir, { "src/q.py": SAFE + "# newer\n" });
+    git(dir, "add", "-A");
+    const first = await commit(dir);
+    assert.equal(first.decision, "deny");
+    assert.match(first.reason, /not reviewed[^;]*src\/q\.py/);
+    assert.match(first.reason, /no test run since the last edit/);
+    assert.match(first.reason, /review --base/);
+    assert.equal((await commit(dir)).decision, "ask", "the same state again: the user decides");
+    write(dir, { "src/q.py": SAFE + "# newest\n" });
+    git(dir, "add", "-A");
+    assert.equal((await commit(dir)).decision, "deny", "a new state");
+  });
+
+  test("reviewed and green: silent", async () => {
+    assert.equal(await commit(tested(reviewed(work()))), null);
+  });
+
+  test("failing tests: the user is asked at once", async () => {
+    const r = await commit(tested(reviewed(work()), "==== 1 failed, 2 passed in 0.1s ===="));
+    assert.equal(r.decision, "ask");
+    assert.match(r.reason, /tests fail/);
+  });
+
+  test("an open finding: the user is asked at once", async () => {
+    const r = await commit(tested(reviewed(work(UNSAFE))));
+    assert.deepEqual([r.decision, /1 open finding/.test(r.reason)], ["ask", true]);
+  });
+
+  test("a project with no test row and no recorded run: only the review counts", async () => {
+    assert.equal(await commit(reviewed(work())), null);
+  });
+
+  test("the rest of a split stays silent: a commit of a part changes no content", async () => {
+    const dir = work();
+    write(dir, { "src/r.py": SAFE });
+    tested(reviewed(dir));
+    assert.equal(await commit(dir), null);
+    git(dir, "commit", "-qm", "part one");
+    git(dir, "add", "-A");
+    assert.equal(await commit(dir), null);
+  });
+
+  test("a commit of text only is silent; git add in the same command counts all changes", async () => {
+    const dir = branch(SAFE + "# x\n");
+    write(dir, { "README.md": "x\n" });
+    git(dir, "add", "-A");
+    assert.equal(await commit(dir), null);
+    write(dir, { "src/q.py": SAFE + "# y\n" });
+    assert.equal(await commit(dir), null, "src/q.py is not staged");
+    assert.equal((await commit(dir, "git add -A && git commit -m x")).decision, "deny");
+    assert.ok(await commit(dir, "git commit -qam x"));
+  });
+
+  test("a review that cannot run does not lock the commit: the second try asks", async () => {
+    const dir = work(SAFE + "# z\n", AGENTS.replace(/`node [^`]*fake-sast[^`]*`/, "`no-such-tool {file}`"));
+    health(["review"], dir);
+    assert.deepEqual([(await commit(dir)).decision, (await commit(dir)).decision], ["deny", "ask"]);
   });
 });

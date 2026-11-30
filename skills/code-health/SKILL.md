@@ -26,8 +26,10 @@ decide:
 - **You are in the middle of the work:** say "code-health review: later" and go on. The hook is silent while a background
   task or a scheduled wake-up is pending.
 
-"Later" ends at `git push` and `gh pr create`: the hook `stale-checks` asks the user when pushed files are stale or have
-open findings. Stale is computed from the content of the files, the rows, the budgets, the rules and the accepted
+"Later" ends at `git commit`: a commit with a failing test breaks bisect. The hook `stale-checks` refuses the first try
+when the source files of the commit are not reviewed, or when no test ran since the last edit (in a project with a test
+row or a recorded run), and names what to run. The same state again, failing tests, or open findings ask the user. A
+`git push` and a `gh pr create` ask for stale files and open findings. Stale is computed from the content of the files, the rows, the budgets, the rules and the accepted
 findings, so a commit of reviewed work stays reviewed. In a multi-repo workspace each repository in `## Repositories`
 counts, with its own project file. `hook.review: off` turns both hooks off. The review prints:
 

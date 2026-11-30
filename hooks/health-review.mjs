@@ -6,8 +6,8 @@
  * source files were not reviewed since their last edit (`health.mjs review --status`, no analyzer runs) and tells the
  * model, which runs the review now or says "later" (owner decision of 2026-11-30). It never blocks. It is silent when
  * nothing is stale, when it told this state already, when a background task or a scheduled wake-up is pending (the
- * turn ends in the middle of the work), and after MAX_CHAIN notices in one turn. "Later" ends at `git push` and
- * `gh pr create`: hooks/stale-checks.mjs asks the user there.
+ * turn ends in the middle of the work), and after MAX_CHAIN notices in one turn. "Later" ends at `git commit`:
+ * hooks/stale-checks.mjs refuses it or asks the user there.
  *
  * `node health-review.mjs start` (SessionStart) records the plugin root in the plugin data folder (toolenv.mjs), and
  * the commit of each repository at the session start: the base of the review, so changes that the agent commits are
@@ -195,7 +195,7 @@ function noticeText(work) {
   return (
     `code-health (shark:code-health §1):\n${lines.join("\n")}\n` +
     "If the work is done, run the review now and treat its findings like a failing test. If you are in the middle of " +
-    'the work, say "code-health review: later" and go on. The user is asked at git push and gh pr create while it is stale.'
+    'the work, say "code-health review: later" and go on. A git commit of it is refused, or the user is asked, while it is stale.'
   );
 }
 
