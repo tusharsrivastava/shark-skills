@@ -176,14 +176,15 @@ node "${CLAUDE_PLUGIN_ROOT:-<directory of this skill>/../..}/skills/init/scripts
 ```
 
 It finds the languages of the repository and checks each part. It installs and writes nothing. `/shark:doctor` runs
-the same script at any time.
+the same script at any time. Add `--overdrive` when this session has the shark-overdrive add-on (a tool
+`mcp__shark-overdrive__show_document`, also as a deferred tool): the script cannot see a mod that `--plugin-dir` loads.
 
 | Area | Items |
 | --- | --- |
 | debugger | The `mcp-debugger` server in the npm cache; `.claude/mcp-debugger.log` in `.gitignore`; the debug adapter of each language (Python: `debugpy` from the shark tool folder or the project environment; JS/TS: Node 18 or later; Go: Delve) |
 | tools | `python3` 3.9 or later with `venv`, only when Lizard or debugpy must be installed |
 | code-health | Opengrep (the fixed version or later) and Lizard; the starter rules for each language in `.shark/rules/`; the `analyze:file` and `analyze:full` rows; the security analyzer of each main language (`security: <language>`: gosec for Go, bandit for Python, or "not checked" when shark has tested none); the baseline |
-| overdrive | Only when the shark-overdrive add-on is installed: Typst for the reader, and the fullscreen TUI (`"tui": "fullscreen"`) that the side pane and the reader are made for |
+| overdrive | In Claude Code, when the shark-overdrive add-on is not there: the offer to install it. When it is there: Typst for the reader, the fullscreen TUI (flicker-free mode, `"tui": "fullscreen"`) that the side pane and the reader are made for, and the settings of the add-on (Claude Code reads them from the user settings only) |
 | guards | The `## Secrets` lists (`deny-secrets`), the `## Invariants` rules (`shark:invariant-guard`), the `arch:check` row, the `.gitignore` line for `.shark/local/` (this machine's rows) |
 
 Each row has a status (`ok`, `warn`, `missing`, `fail`) and, when it is not ok, the fix and its scope. Exit code `0`:
@@ -206,6 +207,17 @@ start a debug session in init.
 
 Send one message with every value that is still unknown, and the fixes of step 6. Use a table: section, item,
 suggested value, why. Recommend each fix. Use the answer for the rest of the run.
+
+When the `fullscreen TUI` row is a warn with a fix, add this question to the same message: "The shark-overdrive side
+pane and reader work best in Claude Code's fullscreen TUI (flicker-free mode, a research preview). Turn it on for this
+project on this machine?" Name the limits: the mouse selects text in Claude Code and not in the terminal, and iTerm2's
+`tmux -CC` mode stays classic unless `CLAUDE_CODE_NO_FLICKER=1` is set. A warn without a fix names an environment
+variable that the user set: name it in the report, and change nothing.
+
+When the script prints a `shark-overdrive` row (only in Claude Code, when the add-on is not there), offer it in the same
+message: "Install the optional shark-overdrive add-on (a side pane, a document reader, diagrams)?" It is optional, it goes
+to the user's plugins for every project, and it loads from the next session. With the offer, also ask the fullscreen
+question. In another agent there is no row, and you do not name the add-on.
 
 ### 8. Plan the Working rules block
 
@@ -251,12 +263,13 @@ names `/shark:operator`, the kit hook `hooks/operator-start.mjs` loads the opera
       rows with the Edit tool only after its install succeeded. When the install fails, leave the rows as they are and
       name the language as not checked by that analyzer: a row with a tool that is not installed fails the smoke check,
       and then there is no baseline.
-   7. When the `fullscreen TUI` row is a warn, ask the user one time: "The shark-overdrive side pane and reader work
-      best in Claude Code's fullscreen TUI (a research preview). Turn it on for this project on this machine?" Name
-      the limit: it does not work under iTerm2's `tmux -CC` mode. On yes, add `"tui": "fullscreen"` to
+   7. When the user said yes to the shark-overdrive offer, its command is one of the installs of step 6; a failed install
+      changes nothing else. When the user said yes to the fullscreen question, set `"tui": "fullscreen"` in
       `.claude/settings.local.json` with the Edit tool (the Write tool when the file does not exist; keep its other
       keys), and tell the user: it applies from the next session; `/tui fullscreen` turns it on for every project;
       `/tui default` turns it off. Never write it to `.claude/settings.json`: that would turn it on for the whole team.
+      Do not write the settings of the add-on itself (for example the board at start): they are in the user settings,
+      and the user sets them with `/shark-settings`.
 
    Run one action in each Bash command; do not chain writes with `&&`. When a write or a command fails or is
    refused, stop only that item: keep its error for the report, and continue with the next item and with the
@@ -299,7 +312,11 @@ Report in ASD-STE100: outcome first. Name:
   - start a new session, so that Claude Code reads the new project file and the output style;
   - check the two lists in `## Secrets`: the `deny-secrets` hook of the kit reads them and refuses tool calls on those
     files;
-  - run `/shark:doctor` again after a new language or a new machine.
+  - run `/shark:doctor` again after a new language or a new machine;
+  - with shark-overdrive: `/shark-pane` opens the board, and `/shark-settings` can open it at each start (fullscreen,
+    144 columns or more) and change the icons to `plain` for a terminal without a Nerd Font;
+  - after an install of shark-overdrive: start a new session, then run `/shark:doctor` (it then checks Typst and the
+    settings of the add-on).
 
 Do not commit the files.
 

@@ -35,7 +35,7 @@ function real(p) {
   }
 }
 
-const configDir = (env) => env.CLAUDE_CONFIG_DIR || join(env.HOME || homedir(), ".claude");
+export const configDir = (env) => env.CLAUDE_CONFIG_DIR || join(env.HOME || homedir(), ".claude");
 
 /** SessionStart: writes the plugin root into the data folder, so that a script run by hand finds the folder. */
 export function recordDataDir(env = process.env, pluginRoot = PLUGIN_ROOT) {

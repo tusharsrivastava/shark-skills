@@ -303,11 +303,11 @@ test("typst row: only with a shark-overdrive data folder, and never worse than w
   const plugins = mkdtempSync(join(tmpdir(), "shark-data-"));
   const data = join(plugins, "shark-shark-skills");
   mkdirSync(data);
-  const env = { PATH: "/nonexistent" };
+  const env = { PATH: "/nonexistent", HOME: plugins };
   assert.deepEqual(checkOverdrive({ env, data }), []);
   mkdirSync(join(plugins, "shark-overdrive-shark-skills"));
   const rows = checkOverdrive({ env, data, root: plugins });
-  assert.equal(rows.length, 2);
+  assert.equal(rows.length, 3);
   assert.equal(rows[0].item, "typst");
   assert.equal(rows[0].status, "warn");
   assert.match(rows[0].fix.command, /install-tools\.sh.* typst$/);
@@ -422,6 +422,20 @@ describe("fullscreen TUI for the shark-overdrive side pane", () => {
     assert.equal(setup({ ".claude/settings.json": '{ "tui": "fullscreen" }' }).status, "ok");
     assert.equal(setup({ ".claude/settings.json": "{}" }, { CLAUDE_CODE_NO_FLICKER: "1" }).status, "ok");
   });
+  test("the file with the highest priority decides: local, then project, then user", () => {
+    const r = setup({ ".claude/settings.local.json": '{ "tui": "default" }', ".claude/settings.json": '{ "tui": "fullscreen" }' });
+    assert.equal(r.status, "warn");
+    assert.match(r.detail, /settings\.local\.json.*default/);
+  });
+  test("CLAUDE_CODE_NO_FLICKER=0 turns it off for the session: warn that names it", () => {
+    const r = setup({ ".claude/settings.json": '{ "tui": "fullscreen" }' }, { CLAUDE_CODE_NO_FLICKER: "0" });
+    assert.equal(r.status, "warn");
+    assert.match(r.detail, /CLAUDE_CODE_NO_FLICKER=0/);
+  });
+  test("iTerm2 tmux -CC keeps the classic renderer; the fix names the variable", () => {
+    assert.match(setup().detail, /flicker-free/);
+    assert.match(setup().detail, /tmux -CC.*CLAUDE_CODE_NO_FLICKER=1/);
+  });
   test("forced classic by CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN: warn that names it", () => {
     const r = setup({ ".claude/settings.local.json": '{ "tui": "fullscreen" }' }, { CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN: "1" });
     assert.equal(r.status, "warn");
@@ -452,5 +466,82 @@ describe("test summary", () => {
   test("a reporter is set: ok; no node --test at all: no item", () => {
     assert.equal(checkTestSummary(dir(), { "gate:fast": ["node --test --test-reporter=tap"] })[0].status, "ok");
     assert.deepEqual(checkTestSummary(dir(), { "gate:fast": ["pytest -q"] }), []);
+  });
+});
+
+// Seen 2026-12-01: the side pane ran, and doctor showed no overdrive row: Claude Code makes a data folder only for a
+// plugin that uses one, so the folder does not tell that the mod is there.
+describe("shark-overdrive: is it there", () => {
+  const items = ({ installed, ...o } = {}) => {
+    const config = tmp();
+    if (installed) write(config, { "plugins/installed_plugins.json": JSON.stringify({ version: 2, plugins: installed }) });
+    const data = join(config, "plugins", "data", "shark-shark-skills");
+    mkdirSync(data, { recursive: true });
+    return checkOverdrive({ env: { PATH: "/nonexistent", HOME: config, CLAUDE_CONFIG_DIR: config }, data, root: tmp(), ...o }).map((i) => i.item);
+  };
+  test("installed from a marketplace, with no data folder", () => {
+    assert.ok(items({ installed: { "shark-overdrive@shark-skills": [{}] } }).includes("fullscreen TUI"));
+  });
+  test("loaded with --plugin-dir: init and doctor say so with --overdrive", () => {
+    assert.ok(items({ overdrive: true }).includes("fullscreen TUI"));
+    const dir = repo({ "a.py": "x = 1\n" });
+    assert.match(main(["--no-smoke", "--overdrive"], dir).text, /fullscreen TUI/);
+  });
+  test("not there: no row", () => {
+    assert.deepEqual(items({ installed: { "shark@shark-skills": [{}] } }), []);
+    assert.deepEqual(items(), []);
+  });
+  // D-20261130-df31: init offers the add-on, in Claude Code only, and only from the marketplace that shark came from.
+  describe("the offer to install it", () => {
+    const offer = (env = {}, o = {}) => {
+      const config = tmp();
+      const pluginRoot = join(config, "plugins", "cache", "shark-skills", "shark", "0.3.3");
+      mkdirSync(pluginRoot, { recursive: true });
+      return checkOverdrive({ env: { PATH: "/nonexistent", CLAUDE_CONFIG_DIR: config, ...env }, data: join(config, "plugins", "data", "shark-x"), root: tmp(), pluginRoot, ...o });
+    };
+    test("in Claude Code: an ok row with the install command, so doctor's exit code stays", () => {
+      const [row, ...rest] = offer({ CLAUDECODE: "1" });
+      assert.deepEqual([row.item, row.status, rest.length], ["shark-overdrive", "ok", 0]);
+      assert.equal(row.fix.command, "claude plugin install shark-overdrive@shark-skills");
+    });
+    test("not in Claude Code, shark loaded from a folder, or the add-on is there: no offer", () => {
+      assert.deepEqual(offer(), []);
+      assert.deepEqual(offer({ CLAUDECODE: "1" }, { pluginRoot: tmp() }), []);
+      assert.ok(!offer({ CLAUDECODE: "1" }, { overdrive: true }).some((i) => i.item === "shark-overdrive"));
+    });
+    test("a marketplace name that is not a plain name: no offer", () => {
+      const root = join(tmp(), "plugins", "cache", "a b; rm", "shark", "1");
+      mkdirSync(root, { recursive: true });
+      assert.deepEqual(offer({ CLAUDECODE: "1" }, { pluginRoot: root }), []);
+    });
+  });
+  test("a plugin list that is not JSON: no row and no crash", () => {
+    const config = tmp();
+    write(config, { "plugins/installed_plugins.json": "{" });
+    assert.deepEqual(checkOverdrive({ env: { PATH: "/nonexistent", CLAUDE_CONFIG_DIR: config }, data: join(config, "plugins", "data", "shark-x"), root: tmp() }), []);
+  });
+});
+
+// D-20261130-cd90: Claude Code reads the options of a mod from the user settings only.
+describe("shark-overdrive: its settings", () => {
+  const board = (files = {}, user = null) => {
+    const config = tmp();
+    const root = tmp();
+    write(root, files);
+    if (user) write(config, { "settings.json": JSON.stringify(user) });
+    return checkOverdrive({ env: { PATH: "/nonexistent", CLAUDE_CONFIG_DIR: config }, data: join(config, "plugins", "data", "shark-x"), root, overdrive: true }).find((i) => i.item === "overdrive settings");
+  };
+  const options = (o) => ({ pluginConfigs: { "shark-overdrive": { options: o } } });
+  test("options in a project file have no effect: warn that names the file", () => {
+    const r = board({ ".claude/settings.local.json": JSON.stringify(options({ layout: "mini" })) });
+    assert.equal(r.status, "warn");
+    assert.match(r.detail, /\.claude\/settings\.local\.json.*no effect/);
+    assert.match(r.fix.command, /\/shark-settings/);
+  });
+  test("options in the user settings, or none: ok, and the detail says if the board opens at start", () => {
+    assert.match(board({}, options({ panesOnStartup: true })).detail, /opens at start/);
+    const off = board();
+    assert.equal(off.status, "ok");
+    assert.match(off.detail, /\/shark-pane.*\/shark-settings/);
   });
 });

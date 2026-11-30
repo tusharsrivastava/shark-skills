@@ -11,6 +11,9 @@ Run the check script. It installs and writes nothing:
 node "${CLAUDE_PLUGIN_ROOT:-<directory of this skill>/../..}/skills/init/scripts/doctor.mjs"
 ```
 
+Add `--overdrive` when this session has the shark-overdrive add-on (a tool `mcp__shark-overdrive__show_document`, also as
+a deferred tool): the script cannot see a mod that `--plugin-dir` loads.
+
 It prints the tool folder and one row for each item: status (`ok`, `warn`, `missing`, `fail`), area, item, detail
 and fix. Exit `0`: nothing is missing. Exit `1`: one or more items are missing or failed.
 
@@ -22,8 +25,8 @@ from it through `PYTHONPATH`. Nothing goes into the system Python or the project
 "externally managed" (PEP 668) is not a problem. The only machine need is `python3` 3.9 or later with `venv`.
 
 Typst (`bin/typst`, a pinned release binary, SHA-256 checked) goes there too, but only for the optional
-shark-overdrive add-on (Claude Code), whose document reader typesets with it. The table shows a `typst` row only when
-that add-on is installed, and the row is at most `warn`: the reader then draws documents as text.
+shark-overdrive add-on (Claude Code), whose document reader typesets with it. The table shows the `overdrive` rows
+(`typst`, `fullscreen TUI`, `overdrive settings`) only when that add-on is there, and they are at most `warn`.
 
 ## Steps
 

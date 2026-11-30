@@ -1,7 +1,10 @@
 #!/usr/bin/env node
 // Checks that the tools behind the shark hooks, guards and MCP server work in this project.
 //
-//   node doctor.mjs [--json] [--no-smoke] [--root <dir>]
+//   node doctor.mjs [--json] [--no-smoke] [--overdrive] [--root <dir>]
+//
+// --overdrive: the session has the shark-overdrive mod (a mod that `--plugin-dir` loads is in no file that this script
+// can read). An installed mod needs no option.
 //
 // It finds the languages of the repository, then checks each part: the mcp-debugger server and the debug adapter of
 // each language, the code-health analyzers, rules, rows and baseline, and the guard sections of AGENTS.md. Each item
@@ -19,7 +22,7 @@ import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { coveredLanguages, LANGS, LOCAL_FILES, cmdFile, loadProject, mainLanguages, projectOptedIn, SECURITY_TOOLS, securityProgram, STARTER_RULES } from "../../code-health/scripts/health.mjs";
 import { readSecretsPolicy, sectionOf } from "../../code-health/scripts/project.mjs";
-import { dataDir, debugpyEnv, PLUGIN_ROOT, toolEnv } from "../../code-health/scripts/toolenv.mjs";
+import { configDir, dataDir, debugpyEnv, PLUGIN_ROOT, toolEnv } from "../../code-health/scripts/toolenv.mjs";
 
 export { PLUGIN_ROOT };
 
@@ -428,15 +431,31 @@ const ARCH_CONFIGS = [
 ];
 
 /**
- * Typst, for the typeset reader of the shark-overdrive add-on (Claude Code only). Checked only when the add-on is
- * installed (a `shark-overdrive*` plugin data folder next to shark's), and only ever `warn`: the reader falls back
- * to text without it, and the portable kit never needs it.
+ * The shark-overdrive add-on (Claude Code only): Typst for its typeset reader, the fullscreen TUI and its settings.
+ * Checked only when the add-on is there, and only ever `warn`: the portable kit never needs it.
  */
-export function checkOverdrive({ env = process.env, data = dataDir(env), root = process.cwd() } = {}) {
+export function checkOverdrive({ env = process.env, data = dataDir(env), root = process.cwd(), overdrive = false, pluginRoot = PLUGIN_ROOT } = {}) {
+  if (!overdrive && !isOverdriveInstalled(env, data)) return overdriveOffer(env, pluginRoot);
+  return [checkTypst(env, data), checkFullscreen(root, env), checkOverdriveSettings(root, env)];
+}
+
+/**
+ * The offer to install the add-on (D-20261130-df31): in Claude Code only, and only when shark came from a marketplace,
+ * which then has the add-on too. An ok row: the add-on is optional.
+ */
+function overdriveOffer(env, pluginRoot) {
+  const marketplace = /[\\/]plugins[\\/]cache[\\/]([\w.-]+)[\\/][^\\/]+[\\/][^\\/]+$/.exec(realpathSync(pluginRoot))?.[1];
+  if (!env.CLAUDECODE || !marketplace) return [];
+  return [item("overdrive", "shark-overdrive", "ok", "optional, not installed: a side pane, a document reader and diagrams in Claude Code", {
+    kind: "install", command: `claude plugin install shark-overdrive@${marketplace}`, scope: "user plugins",
+  })];
+}
+
+/** Whether the add-on is installed: in the plugin list, or with a data folder (only a plugin that uses one has it). */
+function isOverdriveInstalled(env, data) {
+  const listed = Object.keys(readJson(join(configDir(env), "plugins", "installed_plugins.json"))?.plugins ?? {});
   const parent = resolve(data, "..");
-  const hasOverdrive = existsSync(parent) && readdirSync(parent).some((n) => n.startsWith("shark-overdrive"));
-  if (!hasOverdrive) return [];
-  return [checkTypst(env, data), checkFullscreen(root, env)];
+  return listed.some((n) => n.startsWith("shark-overdrive@")) || (existsSync(parent) && readdirSync(parent).some((n) => n.startsWith("shark-overdrive")));
 }
 
 function checkTypst(env, data) {
@@ -446,29 +465,57 @@ function checkTypst(env, data) {
   return item("overdrive", "typst", v === PINS.typst ? "ok" : "warn", v === PINS.typst ? `typst ${v}` : `typst ${v}; shark tested ${PINS.typst}`);
 }
 
-/** The `tui` value of a settings file, or null (no file, not JSON, no key). */
-function tuiIn(file) {
+/** The JSON of a file, or null (no file, not JSON). */
+function readJson(file) {
   try {
-    return JSON.parse(readFileSync(file, "utf8")).tui ?? null;
+    return JSON.parse(readFileSync(file, "utf8"));
   } catch {
     return null;
   }
 }
 
+/** The settings files of Claude Code that shark reads, highest priority first: [the name to show, the JSON or null]. */
+const settingsFiles = (root, env) => [
+  [".claude/settings.local.json", readJson(join(root, ".claude", "settings.local.json"))],
+  [".claude/settings.json", readJson(join(root, ".claude", "settings.json"))],
+  ["the user settings", readJson(join(configDir(env), "settings.json"))],
+];
+
+/** The reason why this environment keeps the classic renderer, or null. */
+function classicReason(env) {
+  if (env.CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN) return "CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN";
+  return env.CLAUDE_CODE_NO_FLICKER === "0" ? "CLAUDE_CODE_NO_FLICKER=0" : null;
+}
+
 /**
- * The fullscreen TUI (`"tui": "fullscreen"`, a research preview of Claude Code): the shark-overdrive side pane and
- * reader are drawn for it. Only ever a warn: the classic renderer still works. init writes it to this project's
+ * The fullscreen TUI (flicker-free mode, `"tui": "fullscreen"`, a research preview of Claude Code): the shark-overdrive
+ * side pane and reader are drawn for it. Only ever a warn: the classic renderer still works. init writes it to this project's
  * .claude/settings.local.json after the user says yes (`/tui fullscreen` sets it for every project).
  */
 function checkFullscreen(root, env) {
   const name = "fullscreen TUI";
-  if (env.CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN) return item("overdrive", name, "warn", "CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN forces the classic renderer: the side pane draws, but scrolling and the dock work best in fullscreen");
-  const user = join(env.CLAUDE_CONFIG_DIR || join(env.HOME ?? "", ".claude"), "settings.json");
-  const files = [join(root, ".claude", "settings.local.json"), join(root, ".claude", "settings.json"), user];
-  if (env.CLAUDE_CODE_NO_FLICKER === "1" || files.some((f) => tuiIn(f) === "fullscreen")) return item("overdrive", name, "ok", "the fullscreen TUI is on");
-  return item("overdrive", name, "warn", "the side pane and the reader are made for the fullscreen TUI (a research preview; not under iTerm2 tmux -CC)", {
+  const classic = classicReason(env);
+  if (classic) return item("overdrive", name, "warn", `${classic} forces the classic renderer: the side pane draws, but scrolling and the dock work best in fullscreen`);
+  const [file, settings] = settingsFiles(root, env).find(([, json]) => json?.tui) ?? [];
+  if (env.CLAUDE_CODE_NO_FLICKER === "1" || settings?.tui === "fullscreen") return item("overdrive", name, "ok", "the fullscreen TUI (flicker-free mode) is on");
+  const now = file ? `${file} sets "tui": "${settings.tui}"` : "no tui setting, so Claude Code chooses the renderer";
+  return item("overdrive", name, "warn", `${now}: the side pane and the reader are made for the fullscreen TUI (flicker-free mode, a research preview; iTerm2 tmux -CC also needs CLAUDE_CODE_NO_FLICKER=1)`, {
     kind: "edit", command: 'Add "tui": "fullscreen" to .claude/settings.local.json (this project, this machine), or run /tui fullscreen; /tui default undoes it', scope: "project",
   });
+}
+
+/** The options of the add-on: Claude Code reads them from the user settings only (D-20261130-cd90). */
+function checkOverdriveSettings(root, env) {
+  const name = "overdrive settings";
+  const all = settingsFiles(root, env).map(([file, json]) => [file, json?.pluginConfigs?.["shark-overdrive"]?.options]);
+  const ignored = all.slice(0, -1).filter(([, options]) => options).map(([file]) => file);
+  if (ignored.length) {
+    return item("overdrive", name, "warn", `${ignored.join(" and ")} has shark-overdrive options, and they have no effect: Claude Code reads them from the user settings only`, {
+      kind: "edit", command: "Set them with /shark-settings, then remove pluginConfigs.shark-overdrive from that file", scope: "user settings and project",
+    });
+  }
+  const opens = all.at(-1)[1]?.panesOnStartup === true;
+  return item("overdrive", name, "ok", opens ? "the board opens at start (fullscreen, 144 columns or more)" : "the board does not open at start: /shark-pane opens it, /shark-settings changes that");
 }
 
 function checkSecretsSection(text, root) {
@@ -561,11 +608,12 @@ export function main(argv, cwd = process.cwd()) {
   const json = args.includes("--json");
   const smoke = !args.includes("--no-smoke");
   const i = args.indexOf("--root");
-  const bad = args.filter((a, k) => !["--json", "--no-smoke", "--root"].includes(a) && !(i !== -1 && k === i + 1));
-  if (bad.length) return { code: 2, text: `doctor: unknown option ${bad[0]}. Usage: doctor.mjs [--json] [--no-smoke] [--root <dir>]` };
+  const overdrive = args.includes("--overdrive");
+  const bad = args.filter((a, k) => !["--json", "--no-smoke", "--overdrive", "--root"].includes(a) && !(i !== -1 && k === i + 1));
+  if (bad.length) return { code: 2, text: `doctor: unknown option ${bad[0]}. Usage: doctor.mjs [--json] [--no-smoke] [--overdrive] [--root <dir>]` };
   const root = realpathSync(i !== -1 ? resolve(cwd, args[i + 1]) : cwd);
   const top = run("git", ["rev-parse", "--show-toplevel"], { cwd: root });
-  const report = doctor(top.ok ? top.out : root, { smoke });
+  const report = doctor(top.ok ? top.out : root, { smoke, overdrive });
   const code = report.summary.missing || report.summary.fail ? 1 : 0;
   return { code, text: json ? JSON.stringify(report, null, 2) : format(report) };
 }
