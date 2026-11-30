@@ -1039,6 +1039,27 @@ describe("test runs: the exit code", () => {
     assert.equal(run(dir, "createdb x", "ok"), null);
   });
 
+  // Seen 2026-11-30: a pane test of 2 s was recorded with 59 s, the time of the whole call.
+  test("the time of a run is the runner's own time, not the time of the whole command", () => {
+    const ms = (command, output) => {
+      const dir = rowed();
+      return recordTestRun(dir, command, output, { exit: "ok", ms: 59000 }).ms;
+    };
+    assert.equal(ms("npx tsc --noEmit && claude plugin test .", " 5 pass\n 0 fail\nRan 5 tests across 1 files. [2.10s]\n"), 2100);
+    assert.equal(ms("npx tsc; node --test a.test.mjs", "ℹ pass 5\nℹ fail 0\nℹ duration_ms 213.6\n"), 214);
+    assert.equal(ms("npx tsc; node --test a.test.mjs", "# pass 5\n# fail 0\n# duration_ms 50\n"), 50);
+    assert.equal(ms("ruff check && pytest", "==== 3 passed in 1.20s ====\n"), 1200);
+    assert.equal(ms("npx tsc; vitest run", "      Tests  3 passed (3)\n   Duration  812ms (transform 1ms)\n"), 812);
+    assert.equal(ms("npx tsc; jest", "Tests:       3 passed, 3 total\nTime:        1.5 s, estimated 2 s\n"), 1500);
+    assert.equal(ms("node --test a.test.mjs; node --test a.test.mjs", "ℹ pass 5\nℹ fail 0\nℹ duration_ms 100\nℹ pass 5\nℹ fail 0\nℹ duration_ms 200\n"), 200);
+  });
+
+  test("a run that prints no time has the command's time only when it is the only step", () => {
+    const ms = (command) => recordTestRun(rowed(), command, "ok\n", { exit: "ok", ms: 59000 }).ms;
+    assert.equal(ms("cd . && make fast | tail -3"), 59000);
+    assert.equal(ms("npm ci && make fast"), undefined);
+  });
+
   test("the grade carries the state, the time and the command for the pane", () => {
     const dir = rowed();
     recordTestRun(dir, "make fast", "ok\n", { exit: "ok", ms: 1234 });

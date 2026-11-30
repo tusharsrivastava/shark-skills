@@ -24,20 +24,23 @@ const pairs = (pass, fail) => (t) => {
 const oneLine = (line, pass, fail) => (t) =>
   t.split("\n").filter((l) => line.test(l)).map((l) => ({ passed: Number(pass.exec(l)?.[1] ?? 0), failed: Number(fail.exec(l)?.[1] ?? 0) }));
 
-// One reader for each kind of summary: every summary in the output, in order.
+/** The times that a runner prints, in milliseconds and in order: the number, then its unit when it has one. */
+const times = (t, re) => (re ? [...t.matchAll(re)].map((m) => Math.round(Number(m[1]) * (m[2] === "s" ? 1000 : 1))) : []);
+
+// One reader for each kind of summary: every summary in the output, in order, and the line with the runner's own time.
 const READERS = [
   // node --test: "ℹ pass 5" and "ℹ fail 0".
-  { kind: "node", read: pairs(/^ℹ pass (\d+)$/gm, /^ℹ fail (\d+)$/gm) },
+  { kind: "node", read: pairs(/^ℹ pass (\d+)$/gm, /^ℹ fail (\d+)$/gm), time: /^ℹ duration_ms ([\d.]+)$/gm },
   // TAP (node --test-reporter=tap, tap, many runners): "# pass 4" and "# fail 2", last in the output.
-  { kind: "node", read: pairs(/^# pass (\d+)$/gm, /^# fail (\d+)$/gm) },
+  { kind: "node", read: pairs(/^# pass (\d+)$/gm, /^# fail (\d+)$/gm), time: /^# duration_ms ([\d.]+)$/gm },
   // vitest: "Tests  2 failed | 118 passed (120)".
-  { kind: "vitest", read: oneLine(/^\s*Tests\s+(\d+ failed( \| )?)?(\d+ passed)?/, /(\d+) passed/, /(\d+) failed/) },
+  { kind: "vitest", read: oneLine(/^\s*Tests\s+(\d+ failed( \| )?)?(\d+ passed)?/, /(\d+) passed/, /(\d+) failed/), time: /^\s*Duration\s+([\d.]+)(ms|s)\b/gm },
   // jest: "Tests:       2 failed, 118 passed, 120 total".
-  { kind: "jest", read: oneLine(/^Tests:\s+/, /(\d+) passed/, /(\d+) failed/) },
+  { kind: "jest", read: oneLine(/^Tests:\s+/, /(\d+) passed/, /(\d+) failed/), time: /^Time:\s+([\d.]+) ?(ms|s)\b/gm },
   // pytest: "==== 3 failed, 120 passed in 1.20s ====".
-  { kind: "pytest", read: oneLine(/^=+ .*\d+ (passed|failed).* in [\d.]+s/, /(\d+) passed/, /(\d+) failed/) },
+  { kind: "pytest", read: oneLine(/^=+ .*\d+ (passed|failed).* in [\d.]+s/, /(\d+) passed/, /(\d+) failed/), time: /^=+ .*\d+ (?:passed|failed).* in ([\d.]+)(s)/gm },
   // bun and `claude plugin test`: " 76 pass" and " 0 fail" on lines of their own.
-  { kind: "bun", read: pairs(/^ (\d+) pass$/gm, /^ (\d+) fail$/gm) },
+  { kind: "bun", read: pairs(/^ (\d+) pass$/gm, /^ (\d+) fail$/gm), time: /^Ran \d+ tests? across \d+ files?\. \[([\d.]+)(ms|s)\]/gm },
   // go test -v: one "--- PASS:" or "--- FAIL:" line for each test.
   {
     kind: "go",
@@ -45,10 +48,20 @@ const READERS = [
   },
 ];
 
-/** Every summary in an output: { kind, passed, failed }, in order for each kind. */
-const summariesIn = (output) => READERS.flatMap((r) => r.read(output).filter((c) => c.passed + c.failed > 0 || r.kind !== "vitest").map((c) => ({ kind: r.kind, ...c })));
+/** The summaries of one reader; each has its time when the output has one time for each summary. */
+function summariesOf({ kind, read, time }, output) {
+  const found = read(output).filter((c) => c.passed + c.failed > 0 || kind !== "vitest");
+  const ms = times(output, time);
+  return found.map((c, i) => ({ kind, ...c, ...(ms.length === found.length ? { ms: ms[i] } : {}) }));
+}
 
-const total = (list) => ({ passed: sum(list.map((x) => x.passed)), failed: sum(list.map((x) => x.failed)) });
+/** Every summary in an output: { kind, passed, failed, ms? }, in order for each kind. */
+const summariesIn = (output) => READERS.flatMap((r) => summariesOf(r, output));
+
+function total(list) {
+  const ms = list.every((x) => x.ms !== undefined) ? { ms: sum(list.map((x) => x.ms)) } : {};
+  return { passed: sum(list.map((x) => x.passed)), failed: sum(list.map((x) => x.failed)), ...ms };
+}
 
 // The lines that mark one failed test in the common runners: Node's spec (✖, but not the header of its failing
 // list), TAP (not ok), pytest's short summary (FAILED), go test -v (--- FAIL:), vitest and jest (FAIL).
@@ -162,6 +175,12 @@ function withExit(counts, exit) {
   if (exit === "failed" && !(counts.failed > 0)) return { ...counts, exit, failing: true };
   return exit === null ? counts : { ...counts, exit };
 }
+
+/** A step that only reads the output of the step before it. */
+const isFilter = (text) => /^(tail|head|grep|tee|cat|sed|awk)\b/.test(text);
+
+/** Whether a command does nothing but its one test run, so that its time is the time of the run. */
+export const isOnlyStep = (command) => stepsOf(command, "/").filter((s) => /\w/.test(s.text) && !isFilter(s.text)).length === 1; // the steps hold the separators too
 
 /**
  * The test runs of a command, one for each different step (the last run of a step wins): what the step is (testOf)

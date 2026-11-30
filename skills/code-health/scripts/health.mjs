@@ -40,7 +40,7 @@ import { COMPLEXITY_DEFAULTS, isBlocking, isWorse, metricsOf } from "./limits.mj
 import { scanMarkers } from "./markers.mjs";
 import { cells, findRoot, projectFile, projectText, readCommands, repositories, sectionOf, unquote } from "./project.mjs";
 import { readReviewed, recordReviewed, reviewState, signatures } from "./reviewed.mjs";
-import { covers, readTestRuns, UNKNOWN } from "./test-runs.mjs";
+import { covers, isOnlyStep, readTestRuns, UNKNOWN } from "./test-runs.mjs";
 // Other skills reach languages.mjs through this shared file (.dependency-cruiser.cjs, SHARED): doctor uses them.
 export { readCommands, repositories } from "./project.mjs";
 export { coveredLanguages, isSource, LANGS, mainLanguages, SECURITY_TOOLS, STARTER_RULES } from "./languages.mjs";
@@ -990,7 +990,8 @@ export function testState(project) {
  * its output, or `cut` (and `failing`) when the summary is not in the output. A command that runs no tests records
  * nothing. Each run keeps the fingerprint of the code it tested, and each command its own record, so a green run of
  * one suite does not hide a red run of another. A run counts in the repository of its folder; a folder that the command
- * does not tell counts nowhere. Returns the record of this repository or null.
+ * does not tell counts nowhere. The time is the runner's own; a run that prints none has the time of the command
+ * (`ms`), when the command is that run only. Returns the record of this repository or null.
  */
 export function recordTestRun(cwd, command, output, { exit = null, ms } = {}) {
   const here = loadProject(cwd);
@@ -999,7 +1000,7 @@ export function recordTestRun(cwd, command, output, { exit = null, ms } = {}) {
   for (const root of new Set(read(here).map((run) => run.root))) {
     if (root === null) continue;
     const project = root === realRoot(here.root) ? here : loadProject(root);
-    const record = recordRuns(project, read(project).filter((run) => run.root === root), ms);
+    const record = recordRuns(project, read(project).filter((run) => run.root === root), isOnlyStep(command) ? ms : undefined);
     if (project === here) mine = record;
   }
   return mine;
@@ -1020,7 +1021,7 @@ const rootOf = (dir) => (dir === UNKNOWN || !existsSync(dir) ? null : realRoot(f
 function recordRuns(project, found, ms) {
   if (!found.length) return null;
   const code = sourceFingerprint(project);
-  const fresh = found.map(({ root: _root, ...run }) => ({ ...run, at: Date.now(), ms, code }));
+  const fresh = found.map(({ root: _root, ...run }) => ({ ms, ...run, at: Date.now(), code }));
   const runs = new Map(Object.entries(readRecord(project)?.runs ?? {}).filter(([, old]) => old.code === code && old.key));
   for (const run of fresh) {
     for (const key of clearedBy(run, runs)) runs.delete(key);
