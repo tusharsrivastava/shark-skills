@@ -157,11 +157,17 @@ describe('the Waiting block', () => {
   const el = { Box: 'Box', Text: 'Text', Button: 'Button' }
   const data = (n: number) => ({ questions: Array.from({ length: n }, (_, i) => ({ id: `D-${i}`, text: 't', isDefault: false })), width: 50, selected: 0, onExplain: () => () => {}, onExplainAll: () => {}, onAnswer: () => {} })
 
-  test('the keys are in the footer, as in the other blocks; none without a question', async () => {
+  test('the keys are in the footer, as in the other blocks', async () => {
     const spec = waitingPanel(el as never, iconSet('plain'), data(2))
     expect(JSON.stringify(spec.footer)).toContain('explain all')
     expect(JSON.stringify(spec.keys ?? null)).not.toContain('explain-all')
-    expect(waitingPanel(el as never, iconSet('plain'), data(0)).footer).toBe(undefined)
+  })
+
+  // Owner, 2026-11-30: without a question the block had no footer, unlike the block above it.
+  test('without a question the footer stays, with the same words and no key to press', async () => {
+    const footer = JSON.stringify(waitingPanel(el as never, iconSet('plain'), data(0)).footer ?? null)
+    for (const part of ['explain all', '1-9 explain one', 'answer']) expect(footer).toContain(part)
+    expect(footer).not.toContain('hotkey')
   })
 })
 
