@@ -57,7 +57,7 @@ describe('operator marker at start', () => {
     on('tool.register', () => ({ value: { tool: 'x' } }))
     on('session.root', () => ({ value: '/repo' }))
     on('session.id', () => ({ value: 's1' }))
-    on('process.run', () => ({ value: { exitCode: 0, stdout: '.git/shark-health/operator.json\n', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }))
+    on('process.run', () => ({ value: { exitCode: 0, stdout: '.git/shark-health/operator\n', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }))
     on('fs.read', () => { if (marker === '') throw new Error('ENOENT'); return { value: marker } })
     on('session.start', (_, e) => ({ cwd: e.cwd }))
     on('ui.render', { component: 'StatusLine' }, ($, e) => {
@@ -74,5 +74,48 @@ describe('operator marker at start', () => {
     const second = await $.ui.mount({ ...STATUS })
     expect(shown).toContain('mode:direct')
     await second.unmount()
+  })
+
+  // The audit of 2026-11-30: the pane never went back to off.
+  test('a new session without a marker turns the mode off; a manual start holds for its own session only', async ($, on) => {
+    const clock = mock.clock(on)
+    const markers: Record<string, string> = { s1: '{"session_id":"s1"}' }
+    let session = 's1'
+    let shown = ''
+    on('command.register', () => ({ value: { command: 'x' } }))
+    on('tool.register', () => ({ value: { tool: 'x' } }))
+    on('session.root', () => ({ value: '/repo' }))
+    on('session.id', () => ({ value: session }))
+    on('process.run', () => ({ value: { exitCode: 0, stdout: '.git/shark-health/operator\n', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }))
+    on('fs.read', (_, e) => {
+      const text = markers[/operator\/(\w+)\.json$/.exec(e.path)?.[1] ?? '']
+      if (text === undefined) throw new Error('ENOENT')
+      return { value: text }
+    })
+    on('session.start', (_, e) => ({ cwd: e.cwd }))
+    on('skill.prompt', () => ({ text: '' }))
+    on('ui.render', { component: 'StatusLine' }, ($, e) => {
+      shown = String(e.props.text)
+      const { Text } = $.ui.resolve(e)
+      return <Text>ok</Text>
+    })
+    const look = async () => {
+      const ui = await $.ui.mount({ ...STATUS })
+      await ui.unmount()
+      return shown.includes('operator off') ? 'off' : 'on'
+    }
+    const start = () => $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+    await start()
+    expect(await look()).toBe('on')
+    session = 's2'
+    await start()
+    await clock.advance(20_000)
+    expect(await look()).toBe('off')
+    await $.skill.prompt({ skill: 'shark:operator', text: '' } as never)
+    expect(await look()).toBe('on')
+    session = 's3'
+    await start()
+    await clock.advance(20_000)
+    expect(await look()).toBe('off')
   })
 })

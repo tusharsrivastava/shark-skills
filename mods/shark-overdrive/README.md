@@ -19,7 +19,7 @@ only in Claude Code. The shark plugin works without it in Codex, Cursor and Clau
 | Reader (`/shark-read <file.md>`) | Shows a Markdown file in the transcript, typeset when Typst is installed. A band above the prompt picks a section, and `c` starts a review comment on it. When you ask Claude to show a Markdown file, Claude opens it here (setting `readerShowFiles`). |
 | Diagrams | Draws ```` ```mermaid ```` flowcharts and timelines and ```` ```shark-zones ```` boards in replies. |
 | Look | The shark status line, spinner words, tips and the deep-water desktop theme. |
-| Operator mode | Shows "operator on" when the kit's SessionStart hook has loaded `/shark:operator` for this session (it reads the marker `.git/shark-health/operator.json`). The kit does the start, not the mod. |
+| Operator mode | Shows "operator on" when the kit's SessionStart hook has loaded `/shark:operator` for this session (it reads the marker `.git/shark-health/operator/<session>.json`). The kit does the start, not the mod. |
 
 ## Settings
 

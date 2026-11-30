@@ -2,6 +2,7 @@
 // one shared object, so the panel's header and the status line agree.
 export const facts = {
   operatorOn: false, // the kit started the operator for this session (marker), or shark:operator ran
+  manualOperator: null as string | null, // the session where the person started shark:operator
   sharkAgents: 0, // shark:* agents that run now
   working: false, // a main-session turn runs now
 }
@@ -18,7 +19,10 @@ export const prettyModel = (id: string) => {
 export const modeWord = () =>
   !facts.operatorOn ? 'operator off' : facts.sharkAgents > 0 ? `orchestrated · ${facts.sharkAgents}` : 'direct'
 
-// True when the kit's marker (hooks/operator-start.mjs, `.git/shark-health/operator.json`) names this session.
+// The file name of a session's marker, as the kit writes it (recordOperatorStart in health.mjs).
+export const markerName = (sessionId: string) => `${sessionId.replace(/[^\w.-]/g, '_')}.json`
+
+// True when the kit's marker (hooks/operator-start.mjs, `.git/shark-health/operator/<session>.json`) names this session.
 export const markerIsFor = (json: string, sessionId: string) => {
   try {
     return (JSON.parse(json) as { session_id?: unknown }).session_id === sessionId

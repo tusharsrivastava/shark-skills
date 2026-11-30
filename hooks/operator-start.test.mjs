@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, utimesSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
@@ -30,7 +30,7 @@ const stubFile = (() => {
 })();
 const hook = (input) =>
   spawnSync("node", [HOOK], { input: JSON.stringify(input), encoding: "utf8", env: { ...process.env, SHARK_OPERATOR_SKILL: stubFile } });
-const marker = (dir) => join(dir, ".git/shark-health/operator.json");
+const marker = (dir, session = "s") => join(dir, `.git/shark-health/operator/${session}.json`);
 
 test("a harness that names the operator prints the skill body as session context and writes the marker", () => {
   const cwd = project({ "AGENTS.md": NAMES });
@@ -40,7 +40,7 @@ test("a harness that names the operator prints the skill body as session context
   assert.equal(out.hookEventName, "SessionStart");
   assert.match(out.additionalContext, /^shark: the operator is on for this session \(loaded by the kit at compact\); follow it\.\n\n/);
   assert.match(out.additionalContext, /# Operator/);
-  const m = JSON.parse(readFileSync(marker(cwd), "utf8"));
+  const m = JSON.parse(readFileSync(marker(cwd, "s1"), "utf8"));
   assert.deepEqual([m.session_id, m.source, typeof m.at], ["s1", "compact", "number"]);
 });
 
@@ -67,7 +67,7 @@ test("outside a git repository the context prints and the marker is skipped", ()
   const r = hook({ source: "startup", session_id: "s", cwd });
   assert.equal(r.status, 0);
   assert.match(r.stdout, /operator is on/);
-  assert.equal(existsSync(join(cwd, ".shark/.cache/operator.json")), false);
+  assert.equal(existsSync(join(cwd, ".shark/.cache/operator")), false);
 });
 
 test("an unreadable file and bad input exit 0 with no output", () => {
@@ -110,4 +110,35 @@ test("the real operator skill fits the limit today; a longer one needs the short
   const ctx = startContext(cwd, "compact", skill);
   assert.ok(ctx.includes("# Operator"), `the skill is over ${MAX_CONTEXT} characters: the hook sends only the ask`);
   assert.ok(ctx.length <= MAX_CONTEXT);
+});
+
+// The audit of 2026-11-30: one marker for each git folder, so a second session overwrote the first one's.
+test("two sessions in one repository keep their own markers", () => {
+  const cwd = project({ "AGENTS.md": NAMES });
+  for (const session of ["s1", "s2"]) hook({ source: "startup", session_id: session, cwd });
+  assert.deepEqual(["s1", "s2"].map((s) => JSON.parse(readFileSync(marker(cwd, s), "utf8")).session_id), ["s1", "s2"]);
+});
+
+test("a session start without the operator removes the session's marker, and no other", () => {
+  const cwd = project({ "AGENTS.md": NAMES });
+  for (const session of ["s1", "s2"]) hook({ source: "startup", session_id: session, cwd });
+  writeFileSync(join(cwd, "AGENTS.md"), "## Session harness\n\nNone.\n");
+  hook({ source: "clear", session_id: "s1", cwd });
+  assert.deepEqual(["s1", "s2"].map((s) => existsSync(marker(cwd, s))), [false, true]);
+});
+
+test("markers older than 14 days are removed at a session start", () => {
+  const cwd = project({ "AGENTS.md": NAMES });
+  hook({ source: "startup", session_id: "old", cwd });
+  const past = new Date(Date.now() - 15 * 86_400_000);
+  utimesSync(marker(cwd, "old"), past, past);
+  hook({ source: "startup", session_id: "new", cwd });
+  assert.deepEqual(["old", "new"].map((s) => existsSync(marker(cwd, s))), [false, true]);
+});
+
+test("a session id never leaves the marker folder", () => {
+  const cwd = project({ "AGENTS.md": NAMES });
+  hook({ source: "startup", session_id: "../../x", cwd });
+  assert.equal(existsSync(join(cwd, ".git/x.json")), false);
+  assert.equal(existsSync(marker(cwd, ".._.._x")), true);
 });

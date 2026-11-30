@@ -2,7 +2,7 @@ import type { EngineInterface, PluginOptions, Register, ThemeSetArgs } from 'cla
 
 import { makeColors } from './make-colors.js'
 import { ACCENT, AMBER, CORAL, MUTED, STEEL, TRACK } from './palette'
-import { facts, markerIsFor, prettyModel } from './facts'
+import { facts, markerIsFor, markerName, prettyModel } from './facts'
 import { registerSettings, startSettings } from './settings-pane'
 import { registerDiagrams } from './diagrams/register'
 import { registerReader, startReader } from './reader/register'
@@ -89,18 +89,20 @@ const isShark = (name: string) => name.startsWith('shark:')
 
 // The operator start. The kit's SessionStart hook (hooks/operator-start.mjs) loads the operator and writes a
 // marker in the git folder; the mod reads it, so a compaction or a reload does not turn the mode off.
-const MARKER = 'shark-health/operator.json'
+const MARKERS = 'shark-health/operator'
 
 type Engine = EngineInterface
 
-// True when the marker names this session. No marker, another session or a read failure counts as off.
+// True when this session has a marker. No marker or a read failure counts as off.
 const operatorMarked = async ($: Engine) => {
   try {
     const root = await $.session.root()
-    const ran = await $.process.run(['git', 'rev-parse', '--git-path', MARKER], { cwd: root })
+    const ran = await $.process.run(['git', 'rev-parse', '--git-path', MARKERS], { cwd: root })
     if (ran.exitCode !== 0) return false
-    const file = ran.stdout.trim()
-    return markerIsFor(await $.fs.read(file.startsWith('/') ? file : `${root}/${file}`), await $.session.id())
+    const dir = ran.stdout.trim()
+    const session = await $.session.id()
+    const file = `${dir.startsWith('/') ? dir : `${root}/${dir}`}/${markerName(session)}`
+    return markerIsFor(await $.fs.read(file), session)
   } catch {
     return false
   }
@@ -198,8 +200,8 @@ export const register: Register = (on, options) => {
     await startSettings($)
     await startBoard($)
     await startReader($, cfg.readerShowFiles)
-    // A reload or a resume reads the marker again; a manual /shark:operator stays on.
-    facts.operatorOn = facts.operatorOn || await operatorMarked($)
+    // A reload, a resume or a new session (/clear) reads the marker again; a manual /shark:operator holds for its session.
+    facts.operatorOn = facts.manualOperator === await $.session.id() || await operatorMarked($)
     watchMarker($)
     $.ui.invalidate('ui.render')
     return next(e)
@@ -253,9 +255,10 @@ export const register: Register = (on, options) => {
   })
 
   // Operator mode: on once shark:operator loads.
-  on('skill.prompt', ($, e, next) => {
+  on('skill.prompt', async ($, e, next) => {
     if (e.skill === 'shark:operator' || (e.pluginName === 'shark' && e.skill.endsWith('operator'))) {
       facts.operatorOn = true
+      facts.manualOperator = await $.session.id()
       $.ui.invalidate('ui.render')
     }
     return next(e)

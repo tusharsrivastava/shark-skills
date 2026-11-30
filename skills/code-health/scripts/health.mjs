@@ -1009,17 +1009,31 @@ function shownTests(project) {
   return run && { ...run, state: testState(project) };
 }
 
-const operatorFile = (project) => join(cacheDir(project), "operator.json");
+const OPERATOR_DAYS = 14;
+
+/** Removes the markers of sessions that started more than OPERATOR_DAYS ago, so the folder does not grow. */
+function removeOldMarkers(dir) {
+  if (!existsSync(dir)) return;
+  for (const name of readdirSync(dir)) {
+    const path = join(dir, name);
+    if (Date.now() - statSync(path).mtimeMs > OPERATOR_DAYS * 86_400_000) rmSync(path, { force: true });
+  }
+}
 
 /**
- * Records that the kit started the operator for a session (hooks/operator-start.mjs), in the git folder.
- * Returns the record, or null outside a git repository.
+ * Records whether the kit started the operator for a session (hooks/operator-start.mjs): one marker for each session in
+ * the git folder, `operator/<session>.json`. Without a `record`, the marker of the session is removed. Returns the
+ * record, or null outside a git repository.
  */
-export function recordOperatorStart(cwd, record) {
+export function recordOperatorStart(cwd, sessionId, record) {
   const project = loadProject(cwd);
   if (!project.gitDir) return null;
-  writeJson(operatorFile(project), record);
-  return record;
+  const dir = join(cacheDir(project), "operator");
+  const file = join(dir, `${String(sessionId ?? "nosession").replace(/[^\w.-]/g, "_")}.json`);
+  removeOldMarkers(dir);
+  if (record) writeJson(file, record);
+  else rmSync(file, { force: true });
+  return record ?? null;
 }
 
 const gradeText = (g) =>

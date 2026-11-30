@@ -4,7 +4,7 @@
  *
  * When the project's `## Session harness` (AGENTS.md, else CLAUDE.md, in the session folder) names `/shark:operator`,
  * it prints the operator skill as session context, for each source (startup, resume, clear, compact), so a compaction
- * loads it again. It also records `{ session_id, source, at }` in `.git/shark-health/operator.json`: the shark-overdrive
+ * loads it again. It also records `{ session_id, source, at }` in `.git/shark-health/operator/<session>.json`, one for each session: the shark-overdrive
  * pane reads that marker to show "operator on". It only observes: it exits 0 on every error and prints nothing when
  * the harness does not name the operator.
  */
@@ -57,11 +57,12 @@ async function handle(input) {
   const cwd = input?.cwd || process.cwd();
   const source = typeof input?.source === "string" ? input.source : "startup";
   const context = startContext(cwd, source, readFileSync(SKILL, "utf8"));
-  if (context === null) return;
-  process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: "SessionStart", additionalContext: context } }));
+  const isOn = context !== null;
+  if (isOn) process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: "SessionStart", additionalContext: context } }));
   try {
     const { recordOperatorStart } = await import(HEALTH);
-    recordOperatorStart(cwd, { session_id: input?.session_id ?? null, source, at: Date.now() });
+    const session = input?.session_id ?? null;
+    recordOperatorStart(cwd, session, isOn ? { session_id: session, source, at: Date.now() } : null);
   } catch {
     // No marker: the pane then waits for a manual /shark:operator.
   }
