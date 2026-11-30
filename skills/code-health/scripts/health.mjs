@@ -894,14 +894,15 @@ const gradeText = (g) =>
 /**
  * Grades the repository (grade.mjs): a full scan for quality and security, arch:check for architecture, the
  * issue comments, the handoff Queue and the accepted findings for known issues. The result is cached in the cache
- * folder; a cached result for the same HEAD and working tree younger than grade.max_age_min is returned without a
+ * folder; a cached result for the same HEAD, working tree, rows and budgets younger than grade.max_age_min is returned without a
  * scan, unless `force`. A result with a failed check is not cached: the next read tries again.
  */
-/** A cached grade for this HEAD and working tree that is younger than `grade.max_age_min`, or null. */
+/** A cached grade for the same key (HEAD, working tree, inputs) that is younger than `grade.max_age_min`, or null. */
 // 2: the overall grade carries the blocker cap (cappedBy); a grade cached before it is graded again.
 // 3: the cache key holds the working tree too (`tree`), so an uncommitted edit grades again (D-20261129-5a76).
+// 5: the key holds the rows, the budgets and the other inputs that git can ignore (`inputs`).
 // 4: a check that was not performed caps the grade, and known issues scans the code (D-20261130-e1c0, -fe1a).
-const GRADE_FORMAT = 4;
+const GRADE_FORMAT = 5;
 
 /**
  * A fingerprint of the uncommitted state: each changed or untracked path with its size and change time. An edit, a
@@ -925,11 +926,21 @@ export function treeFingerprint(root) {
   return hash.digest("hex");
 }
 
-function cachedGrade(file, head, tree, maxAgeMs) {
+/**
+ * A fingerprint of the grade's inputs that git can ignore, so treeFingerprint does not see them: the rows and budgets
+ * (`.shark/local/AGENTS.md`), the rule files that the rows name, the handoff Queue and the accepted findings.
+ */
+function inputsFingerprint(project) {
+  const rows = ["analyze:full", "analyze:file", "arch:check"].flatMap((key) => project.commands[key] ?? []);
+  const accepted = loadBaseline(project.root).allow.length;
+  return hash(JSON.stringify([rows, project.budgets, rulesStamp(project.root), commandFilesStamp(project.root, rows), queuedItems(project), accepted]));
+}
+
+function cachedGrade(file, key, maxAgeMs) {
   if (!existsSync(file)) return null;
   try {
     const cached = JSON.parse(readFileSync(file, "utf8"));
-    const same = cached.format === GRADE_FORMAT && cached.head === head && cached.tree === tree;
+    const same = Object.entries(key).every(([name, value]) => cached[name] === value);
     return same && Date.now() - cached.at < maxAgeMs ? cached : null;
   } catch {
     return null; // a broken cache counts as none
@@ -981,8 +992,8 @@ function gradeInputs(project, notVerified) {
 export function cmdGrade(project, { force = false } = {}) {
   const head = git(project.root, ["rev-parse", "HEAD"])?.trim() ?? null;
   const file = join(cacheDir(project), "grade.json");
-  const tree = treeFingerprint(project.root);
-  const cached = force ? null : cachedGrade(file, head, tree, Number(project.budgets["grade.max_age_min"]) * 60_000);
+  const key = { format: GRADE_FORMAT, head, tree: treeFingerprint(project.root), inputs: inputsFingerprint(project) };
+  const cached = force ? null : cachedGrade(file, key, Number(project.budgets["grade.max_age_min"]) * 60_000);
   const tests = lastTestRun(project);
   if (cached) {
     const graded = withTests({ ...cached, cached: true }, tests);
@@ -990,7 +1001,7 @@ export function cmdGrade(project, { force = false } = {}) {
   }
   const notVerified = [];
   const inputs = gradeInputs(project, notVerified);
-  const result = { ...grade(inputs, project.budgets), format: GRADE_FORMAT, at: Date.now(), head, tree, notVerified };
+  const result = { ...grade(inputs, project.budgets), ...key, at: Date.now(), notVerified };
   if (Object.keys(inputs.failures).length) rmSync(file, { force: true });
   else writeJson(file, result);
   const graded = withTests(result, tests);

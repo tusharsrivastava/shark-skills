@@ -647,3 +647,42 @@ describe("the known-issues scan", () => {
     assert.equal(issues(dir).score, 90);
   });
 });
+
+// Seen 2026-11-30: the key held HEAD and the working tree only, so a changed row in a file that git ignores kept an
+// old A+ after the architecture check was broken.
+describe("the grade cache and the files that git ignores", () => {
+  const IGNORED = ".shark/local/\nHANDOFF.md\n.shark/health-baseline.json\nlocal-rules.yaml\n";
+  const local = (arch, more = "") => ({ ".shark/local/AGENTS.md": `## Commands\n\n| Key | Command | Limit or note |\n| --- | --- | --- |\n| \`arch:check\` | \`${arch}\` | |\n${more}` });
+  const graded = () => {
+    const dir = repo({ "src/q.py": SAFE, ".gitignore": IGNORED });
+    write(dir, local(NO_BREAKS));
+    assert.equal(main(["grade", "--force"], dir).grade.overall.grade, "A+");
+    assert.equal(main(["grade"], dir).grade.cached, true);
+    return dir;
+  };
+
+  test("a changed row grades again", () => {
+    const dir = graded();
+    write(dir, local("no-such-tool"));
+    assert.deepEqual(main(["grade"], dir).grade.overall.notPerformed, ["architecture"]);
+  });
+
+  test("a changed budget grades again", () => {
+    const dir = graded();
+    write(dir, local(NO_BREAKS, "\n## Quality budgets\n\n| Key | Default | Meaning |\n| --- | --- | --- |\n| `nloc.warn` | 1 | x |\n"));
+    assert.notEqual(main(["grade"], dir).grade.cached, true);
+  });
+
+  test("a changed handoff Queue, accepted finding or rule file that a row names grades again", () => {
+    const dir = graded();
+    write(dir, { "HANDOFF.md": "# H\n\n## Queue\n\n- a\n" });
+    assert.notEqual(main(["grade"], dir).grade.cached, true);
+    write(dir, { ".shark/health-baseline.json": '{"version":1,"files":{},"allow":[{"id":"x"}]}' });
+    assert.notEqual(main(["grade"], dir).grade.cached, true);
+    write(dir, { "local-rules.yaml": "rules: []\n", ...local(`${NO_BREAKS}; test -f local-rules.yaml`) });
+    main(["grade"], dir);
+    assert.equal(main(["grade"], dir).grade.cached, true);
+    write(dir, { "local-rules.yaml": "rules: [longer]\n" });
+    assert.notEqual(main(["grade"], dir).grade.cached, true);
+  });
+});

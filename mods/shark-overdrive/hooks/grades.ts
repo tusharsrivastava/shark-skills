@@ -63,7 +63,7 @@ async function gradeOne($: Engine, script: string, repo: Repo, force: boolean) {
 }
 
 // Grades every repository, one after another, in the background. Without
-// `force` the kit answers from its cache (same HEAD, younger than
+// `force` the kit answers from its cache (nothing changed, younger than
 // grade.max_age_min), so this is cheap after each turn. `only` limits it to one path.
 export async function refreshGrades($: Engine, force: boolean, only?: string) {
   const script = await findHealthScript($)
