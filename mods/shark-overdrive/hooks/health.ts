@@ -76,9 +76,15 @@ export const scopeLook = (s: Scope) =>
   s === 'session' ? ({ icon: 'since', name: 'session', words: 'since the session start' } as const) : ({ icon: 'live', name: 'live', words: 'uncommitted only' } as const)
 export const reviewHookOf = (healthScript: string) => healthScript.replace(/skills\/code-health\/scripts\/health\.mjs$/, 'hooks/health-review.mjs')
 
-/** The review command: with the session's base for `session`, else (live, or no recorded base) the working tree. */
-export const diffArgv = (script: string, scope: Scope, base: string | null) =>
-  scope === 'session' && base !== null ? ['node', script, 'diff', '--json', '--base', base] : ['node', script, 'diff', '--json']
+/**
+ * The review command: with the session's base for `session`, else (live, or no recorded base) the working tree.
+ * Without `run` it only asks what is stale; no analyzer runs.
+ */
+export const reviewArgv = (script: string, scope: Scope, base: string | null, run: boolean) => [
+  'node', script, 'review', '--json',
+  ...(run ? [] : ['--status']),
+  ...(scope === 'session' && base !== null ? ['--base', base] : []),
+]
 
 /** The commit the stop review uses as its base in this session (recorded at its start), or null. */
 async function sessionBase($: Engine, script: string, root: string): Promise<string | null> {
@@ -94,21 +100,21 @@ export const reviewedScope = (h: Health): Scope => ((h.scope ?? 'session') === '
 /** The scope `v` picks: the one the block does not show now. */
 export const switchedScope = (h: Health): Scope => nextScope(reviewedScope(h))
 
-/**
- * Whether the kept review still answers for `tree`: the same tree, and a review made since the scope change (it has
- * a `base`, a commit or null). A review kept from before has none and runs again.
- */
-export const isCurrent = (h: Health, tree: string) => h.status !== 'unknown' && h.tree === tree && h.base !== undefined
-
-/** Switches the block between `session` and `live`, then reviews again. */
+/** Switches the block between `session` and `live`, then asks again. */
 export async function switchScope($: Engine, tree: string) {
   await update($, healthState, prev => ({ ...prev, scope: switchedScope(prev) }))
   await runHealth($, tree, false)
 }
 
-// What `health.mjs diff --json` printed, as the block's state.
+const statusOf = (h: { findings: HealthFinding[]; notVerified: string[]; stale: number }): Health['status'] => {
+  if (h.findings.length > 0) return 'findings'
+  if (h.notVerified.length > 0) return 'not-verified'
+  return h.stale > 0 ? 'stale' : 'clean'
+}
+
+// What `health.mjs review --json` printed, as the block's state.
 export const healthFrom = (exitCode: number, stdout: string, tree: string, at: number): Health => {
-  let parsed: { code?: number; findings?: HealthFinding[]; notVerified?: string[]; files?: string[] } = {}
+  let parsed: { code?: number; findings?: HealthFinding[]; notVerified?: string[]; files?: string[]; review?: { stale: string[] } } = {}
   try {
     parsed = JSON.parse(stdout) as typeof parsed
   } catch {
@@ -117,19 +123,18 @@ export const healthFrom = (exitCode: number, stdout: string, tree: string, at: n
   const findings = (parsed.findings ?? []).map(f => ({ ruleId: f.ruleId, level: f.level, file: f.file, line: f.line, message: f.message }))
   const notVerified = parsed.notVerified ?? []
   const files = parsed.files?.length ?? 0
+  const stale = parsed.review?.stale.length ?? 0
+  const base = { findings, notVerified, files, stale, at, tree }
   const code = parsed.code ?? exitCode
   if (code === EXIT_MISSING_ROWS) return { ...EMPTY_HEALTH, status: 'not-set-up', notVerified, at, tree }
-  if (findings.length > 0) return { status: 'findings', findings, notVerified, files, at, tree }
-  if (notVerified.length > 0) return { status: 'not-verified', findings, notVerified, files, at, tree }
-  return { status: 'clean', findings, notVerified, files, at, tree }
+  return { status: statusOf(base), ...base }
 }
 
-// Runs the review once; a second call while one runs does nothing. `tree` is
-// the porcelain text it reviews; with `onlyIfChanged`, a current review is kept (isCurrent).
-export async function runHealth($: Engine, tree: string, onlyIfChanged: boolean) {
+// Asks the kit what is stale, or with `run` (the rescan key) runs the review; a second call while one runs does
+// nothing. `tree` is the porcelain text at the call.
+export async function runHealth($: Engine, tree: string, run: boolean) {
   if (running) return
   const last = await read($, healthState)
-  if (onlyIfChanged && isCurrent(last, tree)) return
   running = true
   try {
     if (scriptPath === undefined) scriptPath = await findScript($)
@@ -137,13 +142,13 @@ export async function runHealth($: Engine, tree: string, onlyIfChanged: boolean)
       await update($, healthState, prev => ({ ...EMPTY_HEALTH, status: 'no-shark' as const, at: Date.now(), tree, scope: prev.scope }))
       return
     }
-    await update($, healthState, prev => ({ ...prev, status: 'running' as const }))
+    if (run) await update($, healthState, prev => ({ ...prev, status: 'running' as const }))
     const root = await $.session.root()
     const scope = last.scope ?? 'session'
     const base = scope === 'session' ? await sessionBase($, scriptPath, root) : null
     // The first review of a session analyzes every changed file (minutes on a long session); the kit caches each
     // file's result by content, so later reviews take seconds. Not awaited by the panel.
-    const ran = await $.process.run(diffArgv(scriptPath, scope, base), { cwd: root, timeoutMs: REVIEW_TIMEOUT_MS })
+    const ran = await $.process.run(reviewArgv(scriptPath, scope, base, run), { cwd: root, timeoutMs: REVIEW_TIMEOUT_MS })
     await update($, healthState, () => ({ ...healthFrom(ran.exitCode, ran.stdout, tree, Date.now()), scope, base }))
   } catch (error) {
     await update($, healthState, prev => ({ ...EMPTY_HEALTH, status: 'not-verified' as const, notVerified: [String(error)], at: Date.now(), tree, scope: prev.scope }))

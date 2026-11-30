@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'claude-code/testing'
 
-import { diffArgv, healthFrom, isCurrent, nextScope, reviewHookOf, scopeLook, switchedScope } from '../hooks/health'
+import { healthFrom, reviewArgv, nextScope, reviewHookOf, scopeLook, switchedScope } from '../hooks/health'
 import { liveText, reviewedScope } from '../hooks/health-view'
 
 // What the Health block makes of each answer of `health.mjs diff --json`.
@@ -41,12 +41,14 @@ describe('review scope', () => {
   // Seen 2026-11-29: after a commit the block said "no new issues" while the stop review (since the session start)
   // reported 6. The block now reviews the session by default; `v` switches to the uncommitted changes only.
   test('session: the diff from the review base of the session start', async () => {
-    expect(diffArgv('/k/health.mjs', 'session', 'abc123')).toEqual(['node', '/k/health.mjs', 'diff', '--json', '--base', 'abc123'])
+    expect(reviewArgv('/k/health.mjs', 'session', 'abc123', true)).toEqual(['node', '/k/health.mjs', 'review', '--json', '--base', 'abc123'])
+    // Without the rescan key the pane never runs an analyzer: it asks what is stale.
+    expect(reviewArgv('/k/health.mjs', 'session', 'abc123', false)).toEqual(['node', '/k/health.mjs', 'review', '--json', '--status', '--base', 'abc123'])
   })
 
   test('live, or a session with no recorded base: the uncommitted changes only', async () => {
-    expect(diffArgv('/k/health.mjs', 'live', 'abc123')).toEqual(['node', '/k/health.mjs', 'diff', '--json'])
-    expect(diffArgv('/k/health.mjs', 'session', null)).toEqual(['node', '/k/health.mjs', 'diff', '--json'])
+    expect(reviewArgv('/k/health.mjs', 'live', 'abc123', true)).toEqual(['node', '/k/health.mjs', 'review', '--json'])
+    expect(reviewArgv('/k/health.mjs', 'session', null, true)).toEqual(['node', '/k/health.mjs', 'review', '--json'])
   })
 
   test('the review hook sits next to the health script in the kit', async () => {
@@ -87,17 +89,32 @@ describe('a clean tree after the scope change', () => {
   // named from the picked scope (session), not the shown one (live).
   const h = { status: 'clean' as const, findings: [], notVerified: [], files: 0, at: 1, tree: '' }
 
-  test('a review kept from before the scope change runs again, even on the same tree', async () => {
-    expect(isCurrent({ ...h }, '')).toBe(false)
-    expect(isCurrent({ ...h, scope: 'session', base: 'abc123' }, '')).toBe(true)
-    expect(isCurrent({ ...h, scope: 'live', base: null }, '')).toBe(true)
-    expect(isCurrent({ ...h, scope: 'session', base: 'abc123' }, ' M a.ts')).toBe(false)
-    expect(isCurrent({ ...h, status: 'unknown', scope: 'session', base: 'abc123' }, '')).toBe(false)
-  })
-
   test('v offers the scope that is not shown', async () => {
     expect(switchedScope({ ...h })).toBe('session')
     expect(switchedScope({ ...h, scope: 'session', base: 'abc123' })).toBe('live')
     expect(switchedScope({ ...h, scope: 'live', base: null })).toBe('session')
+  })
+})
+
+// The stop and the pane do not run the review by themselves (owner, 2026-11-30): they say what is stale.
+describe('stale reviews', () => {
+  const out = (stale: string[], findings: unknown[] = []) => JSON.stringify({ code: findings.length > 0 ? 1 : 0, findings, notVerified: [], files: ['a.ts', 'b.ts'], review: { base: 'x', stale } })
+  const icons = { ok: 'ok', warn: '!', error: 'x' }
+  const finding = { ruleId: 'cx-ccn', level: 'warning', file: 'a.ts', line: 1, message: 'm' }
+
+  test('a file that is not reviewed is never "no new issues"', async () => {
+    const h = healthFrom(0, out(['a.ts']), '', 1)
+    expect([h.status, h.stale]).toEqual(['stale', 1])
+    expect(liveText(h, icons)).toBe('! stale: 1 of 2 changed files not reviewed. h: rescan')
+  })
+
+  test('open findings stay visible next to the stale count', async () => {
+    const h = healthFrom(1, out(['b.ts'], [finding]), '', 1)
+    expect(h.status).toBe('findings')
+    expect(liveText(h, icons)).toBe('! 1 new · 1 of 2 changed files not reviewed. h: rescan')
+  })
+
+  test('all reviewed, nothing open: clean', async () => {
+    expect(liveText(healthFrom(0, out([]), '', 1), icons)).toBe('ok no new issues')
   })
 })

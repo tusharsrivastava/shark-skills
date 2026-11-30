@@ -1,6 +1,6 @@
 ---
 name: code-health
-description: New security, complexity and architecture findings in your changes - how to read the code-health review that blocks your stop when you finish, fix each finding or accept it on purpose, and run the check for a diff. Use with shark:code-authoring when you write or correct code in a project whose AGENTS.md has analyze rows.
+description: New security, complexity and architecture findings in your changes - how to run the code-health review when the stale notice comes at the end of a turn, fix each finding or accept it on purpose, and run the check for a diff. Use with shark:code-authoring when you write or correct code in a project whose AGENTS.md has analyze rows.
 ---
 
 # Code health
@@ -12,13 +12,24 @@ where your session started. Old debt never shows. AGENTS.md wins over a rule her
 
 ## 1. When you finish: the review
 
-The shark hook `health-review` reviews your work when you end it, like a code reviewer. When the main session stops,
-or when `shark:code-writer` or `shark:lead-engineer` ends, it runs `analyze:file` on each source file that changed
-since the session started (also changes that you committed), and compares each file with its version at that commit.
-It prints nothing when nothing is new. When something is new, it stops you from ending and gives you a digest. You
-get each finding one time in a session, and at most 3 reviews block in one session. A later review checks only the
-files that changed since their last review; when none changed, it only runs `git`. In a multi-repo workspace it reviews each repository in `## Repositories`, with the
-project file of that repository (its `analyze:*` commands and budgets). `hook.review: off` turns it off.
+When the main session stops, or when `shark:code-writer` or `shark:lead-engineer` ends, the shark hook `health-review`
+computes which changed source files were not reviewed since their last edit (also changes that you committed). It runs
+no analyzer and does not block. When something is stale, it tells you one time for each state, with the command. You
+decide:
+
+- **The work is done:** run the review now:
+
+  ```bash
+  node "${CLAUDE_PLUGIN_ROOT:-<directory of this skill>/../..}/skills/code-health/scripts/health.mjs" review --base <the base in the notice>
+  ```
+
+- **You are in the middle of the work:** say "code-health review: later" and go on. The hook is silent while a background
+  task or a scheduled wake-up is pending.
+
+"Later" ends at `git push` and `gh pr create`: the hook `stale-checks` asks the user when pushed files are stale or have
+open findings. Stale is computed from the content of the files, the rows, the budgets, the rules and the accepted
+findings, so a commit of reviewed work stays reviewed. In a multi-repo workspace each repository in `## Repositories`
+counts, with its own project file. `hook.review: off` turns both hooks off. The review prints:
 
 ```text
 code-health: 2 new in src/billing/invoice.py (budget: ccn 10)
@@ -57,8 +68,7 @@ that crossed the complexity budget because you added a branch).
 
 ## 2. Your report, and the check by hand
 
-The review in §1 runs by itself. Run the same check by hand only when `hook.review` is `off`, or to check a branch
-(for example before a merge):
+To check a branch (for example before a merge), or when `hook.review` is `off`:
 
 ```bash
 node "${CLAUDE_PLUGIN_ROOT:-<directory of this skill>/../..}/skills/code-health/scripts/health.mjs" diff --base <the commit where your work started>
@@ -73,6 +83,7 @@ Your report has one line: `Code health: <n> new, <n> allowed (ids and reasons), 
 | Command | Does |
 | --- | --- |
 | `health.mjs file <path> [--base <ref>]` | New findings of one file (what the hook runs). |
+| `health.mjs review [--base <ref>] [--status] [--json]` | Runs the review of the changes since the base and records it. `--status` runs no analyzer: the stale files and the open findings. An incomplete run records nothing. |
 | `health.mjs diff [--base <ref>]` | New findings of all changed files, plus `arch:check`. |
 | `health.mjs baseline record` | Records the committed baseline (`.shark/health-baseline.json`) from the current code. |
 | `health.mjs baseline compare [--base <ref>]` | New, worsened and fixed findings. |
@@ -80,7 +91,7 @@ Your report has one line: `Code health: <n> new, <n> allowed (ids and reasons), 
 | `health.mjs baseline fold` | Moves the lane allow files into the baseline (the lead, at merge). |
 | `health.mjs sarif --out <file> [--only sec,arch,cx]` | Merged SARIF for CI, GitHub code scanning or SonarQube. |
 | `health.mjs rules add` | Copies the starter rules for the languages of the project to `.shark/rules/`. Keeps a rule file that exists. |
-| `health.mjs grade [--force] [--json]` | Grades the repository A+ to F for code quality, architecture, security and known issues, and overall (`grade.mjs` holds the rule). Cached in `.git/shark-health/grade.json` for the same `HEAD`, working tree, rows and budgets for `grade.max_age_min`; `--force` scans again. A result with a failed check is not cached. Known issues scans the source for FIXME, HACK, XXX and BUG comments, and adds the handoff Queue and the accepted findings; it finds only what is written down. A dimension without its row shows no grade and names the row; there is no overall grade without quality or security data. Any blocker caps the overall grade at C and is named in `cappedBy`: a security error, an `arch:check` break, a function over `ccn.block`, a main language that no security analyzer checks, a check that was not performed (a missing row or a failed analyzer, in any dimension; named in `notPerformed`), or failing tests in the last recorded test run (the hook `test-results` records each test command's pass and fail counts in `.git/shark-health/tests.json`; `tests` in the output). A run whose summary was cut (`| tail`, `| grep`) is recorded as not counted (`cut`); it caps the grade only when a failure is still visible in its output (`failing tests (output cut)`). |
+| `health.mjs grade [--force] [--json]` | Grades the repository A+ to F for code quality, architecture, security and known issues, and overall (`grade.mjs` holds the rule). Cached in `.git/shark-health/grade.json` for the same `HEAD`, working tree, rows and budgets for `grade.max_age_min`; `--force` scans again; `--cached` never scans and marks the last grade `stale` when something changed. A result with a failed check is not cached. Known issues scans the source for FIXME, HACK, XXX and BUG comments, and adds the handoff Queue and the accepted findings; it finds only what is written down. A dimension without its row shows no grade and names the row; there is no overall grade without quality or security data. Any blocker caps the overall grade at C and is named in `cappedBy`: a security error, an `arch:check` break, a function over `ccn.block`, a main language that no security analyzer checks, a check that was not performed (a missing row or a failed analyzer, in any dimension; named in `notPerformed`), or failing tests in the last recorded test run (the hook `test-results` records each test command's pass and fail counts in `.git/shark-health/tests.json`; `tests` in the output). A run whose summary was cut (`| tail`, `| grep`) is recorded as not counted (`cut`); it caps the grade only when a failure is still visible in its output (`failing tests (output cut)`). |
 | `health.mjs handoff [--json]` | The handoff file's path, its Next items and its Queue size, for the side pane. |
 
 Exit codes: 0 clean, 1 new findings, 2 usage error, 3 a command row is missing in AGENTS.md, 4 an analyzer crashed

@@ -44,9 +44,10 @@ export const notPerformedLine = (g: RepoGrade): string | null => {
 
 const overviewFacts = (grades: Grades) => {
   const overalls = grades.repos.map(r => overallIn(grades, r.path))
+  const isStale = grades.repos.some(r => resultIn(grades, r.path)?.stale === true)
   return {
-    headline: overalls.join(' / ') || 'not graded',
-    colour: toneOf([...overalls].sort().pop()),
+    headline: `${overalls.join(' / ') || 'not graded'}${isStale ? ' · stale' : ''}`,
+    colour: isStale ? MUTED : toneOf([...overalls].sort().pop()),
     gradedAt: Math.min(...grades.repos.map(r => resultIn(grades, r.path)?.at ?? Infinity)),
     hasGrades: grades.repos.some(r => resultIn(grades, r.path) !== null),
   }
@@ -54,8 +55,8 @@ const overviewFacts = (grades: Grades) => {
 
 const repoFacts = (current: RepoGrade | null) => ({
   kitCaps: current?.overall?.cappedBy ?? [],
-  headline: current?.overall?.grade ?? 'not graded',
-  colour: toneOf(current?.overall?.grade),
+  headline: `${current?.overall?.grade ?? 'not graded'}${current?.stale === true ? ' · stale' : ''}`,
+  colour: current?.stale === true ? MUTED : toneOf(current?.overall?.grade),
   gradedAt: current?.at ?? Infinity,
   hasGrades: current !== null,
 })
@@ -134,11 +135,15 @@ export function testsRow(el: El, I: Icons, t: TestRun | null, barCells: number):
 export function liveText(health: Health, I: Pick<Icons, 'ok' | 'warn' | 'error'> & Partial<Icons>): string {
   const errors = health.findings.filter(f => f.level === 'error').length
   const n = health.findings.length
+  const stale = health.stale ?? 0
+  const staleText = `${stale} of ${health.files} changed files not reviewed. h: rescan`
+  const more = stale > 0 ? ` · ${staleText}` : ''
   return {
     unknown: `${I.clock ?? ''} not reviewed yet`,
     running: `${I.running ?? ''} reviewing your changes`,
     clean: `${I.ok} no new issues`,
-    findings: errors > 0 ? `${I.error} ${errors} blocking · ${n} new` : `${I.warn} ${n} new`,
+    stale: `${I.warn} stale: ${staleText}`,
+    findings: (errors > 0 ? `${I.error} ${errors} blocking · ${n} new` : `${I.warn} ${n} new`) + more,
     'not-set-up': '',
     'not-verified': `${I.warn} not verified: ${health.notVerified.join('; ')}`,
     'no-shark': `${I.off ?? ''} shark is not loaded in this session`,
@@ -151,7 +156,7 @@ export function liveLines(el: El, I: Icons, health: Health, width: number, onFix
   const errors = health.findings.filter(f => f.level === 'error').length
   const text = liveText(health, I)
   if (text === '') return null
-  const colour = health.status === 'findings' ? (errors > 0 ? CORAL : AMBER) : health.status === 'clean' ? GREEN : MUTED
+  const colour = health.status === 'findings' ? (errors > 0 ? CORAL : AMBER) : health.status === 'clean' ? GREEN : health.status === 'stale' ? AMBER : MUTED
   return (
     <Box key="live" flexDirection="column">
       <Text color={colour} wrap="truncate-end">{`${I.live} ${text}`}</Text>

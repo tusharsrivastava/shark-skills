@@ -27,11 +27,12 @@ export type HealthFinding = { ruleId: string; level: 'error' | 'warning' | 'note
 
 // The code-health review of the working tree against HEAD (shark:code-health).
 export type Health = {
-  status: 'unknown' | 'running' | 'clean' | 'findings' | 'not-set-up' | 'not-verified' | 'no-shark'
+  status: 'unknown' | 'running' | 'clean' | 'findings' | 'stale' | 'not-set-up' | 'not-verified' | 'no-shark'
   findings: HealthFinding[]
   notVerified: string[]
-  files: number
-  at: number | null // when the last review ended (epoch ms)
+  files: number // the changed files in the range
+  stale?: number // those not reviewed since their last edit, as the kit computes it (`health.mjs review --status`)
+  at: number | null // when the pane asked last (epoch ms)
   tree: string // the `git status --porcelain` text it reviewed
   scope?: 'session' | 'live' // the range the user picked (`v`); none before 2026-11-29 means session
   base?: string | null // the session's review base it used; null: the uncommitted changes only
@@ -45,6 +46,7 @@ export type RepoGrade = {
   overall: { score: number; grade: string; cappedBy?: string[]; notPerformed?: string[] } | null
   dimensions: GradeDimension[]
   at: number
+  stale?: boolean // something changed since this grade (`grade --cached`)
   notVerified: string[]
   tests?: TestRun // the last recorded test run; failing tests are in overall.cappedBy
 }

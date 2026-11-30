@@ -50,10 +50,13 @@ async function reposOf($: Engine): Promise<Repo[]> {
 async function gradeOne($: Engine, script: string, repo: Repo, force: boolean) {
   await update($, gradesState, g => ({ ...g, running: repo.path }))
   try {
-    const argv = ['node', script, 'grade', '--json', ...(force ? ['--force'] : [])]
-    const ran = await $.process.run(argv, { cwd: repo.path, timeoutMs: 300_000 })
-    const parsed = JSON.parse(ran.stdout) as { grade?: RepoGrade; text?: string }
-    const result = parsed.grade ?? { error: parsed.text ?? `exit ${ran.exitCode}`, at: Date.now() }
+    const ask = async (flag: string[]) => {
+      const ran = await $.process.run(['node', script, 'grade', '--json', ...flag], { cwd: repo.path, timeoutMs: 300_000 })
+      return { exitCode: ran.exitCode, ...(JSON.parse(ran.stdout) as { grade?: RepoGrade; text?: string }) }
+    }
+    const last = force ? null : await ask(['--cached'])
+    const parsed = last?.grade !== undefined ? last : await ask(force ? ['--force'] : [])
+    const result = parsed.grade ?? { error: parsed.text ?? `exit ${parsed.exitCode}`, at: Date.now() }
     await update($, gradesState, g => ({ ...g, byPath: { ...g.byPath, [repo.path]: result } }))
   } catch (error) {
     await update($, gradesState, g => ({ ...g, byPath: { ...g.byPath, [repo.path]: { error: String(error), at: Date.now() } } }))
@@ -63,8 +66,8 @@ async function gradeOne($: Engine, script: string, repo: Repo, force: boolean) {
 }
 
 // Grades every repository, one after another, in the background. Without
-// `force` the kit answers from its cache (nothing changed, younger than
-// grade.max_age_min), so this is cheap after each turn. `only` limits it to one path.
+// `force` the kit gives its last grade, marked stale when something changed
+// (no scan), and scans only a repository that has no grade. `only` limits it to one path.
 export async function refreshGrades($: Engine, force: boolean, only?: string) {
   const script = await findHealthScript($)
   if (script === null) return

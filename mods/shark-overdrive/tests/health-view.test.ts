@@ -66,3 +66,13 @@ describe('checks that were not performed', () => {
     expect(notPerformedLine({ ...base, overall: { score: 99, grade: 'A+' } })).toBe(null)
   })
 })
+
+describe('a stale grade (D-20261130-6de7)', () => {
+  test('keeps the grade, says stale, and loses its good colour', async () => {
+    const fresh = healthModel(grades({ '/w/app': graded('A+') }))
+    const stale = healthModel(grades({ '/w/app': { ...graded('A+'), stale: true } }))
+    expect(stale.headline).toBe('A+ · stale')
+    expect(stale.colour === fresh.colour).toBe(false)
+    expect(healthModel(grades({ '/w/app': { ...graded('A+'), stale: false } })).headline).toBe('A+')
+  })
+})

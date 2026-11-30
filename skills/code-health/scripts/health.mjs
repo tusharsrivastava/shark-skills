@@ -12,8 +12,9 @@
  *   health.mjs baseline allow <id> --reason <text> [--lane <name>]
  *   health.mjs baseline fold
  *   health.mjs sarif --out <file> [--only sec,arch,cx]
- *   health.mjs grade [--force] [--json]
-  health.mjs handoff [--json]
+ *   health.mjs review [--base <ref>] [--status] [--json]
+ *   health.mjs grade [--force | --cached] [--json]
+ *   health.mjs handoff [--json]
  *
  * Commands come from the `## Commands` table of AGENTS.md (or CLAUDE.md; the rows of .shark/local/AGENTS.md win): `analyze:file`, `analyze:diff`,
  * `arch:check`, `analyze:full`. A cell can hold several commands (several code spans, or `&&`). Each command writes
@@ -27,7 +28,7 @@
  */
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, unlinkSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -35,6 +36,7 @@ import { depcruiseToSarif, isDepcruise } from "./depcruise2sarif.mjs";
 import { importLinterToSarif, isImportLinter } from "./importlinter2sarif.mjs";
 import { isSource, securityGaps } from "./languages.mjs";
 import { scanMarkers } from "./markers.mjs";
+import { readReviewed, recordReviewed, reviewState, signatures } from "./reviewed.mjs";
 import { readTestRun, testCommand } from "./test-runs.mjs";
 // Other skills reach languages.mjs through this shared file (.dependency-cruiser.cjs, SHARED): doctor uses them.
 export { coveredLanguages, isSource, LANGS, mainLanguages, SECURITY_TOOLS } from "./languages.mjs";
@@ -603,52 +605,148 @@ export function cmdFile(project, relPath, { base = "HEAD", near = [], timeoutMs 
   return { code: findings.length ? EXIT.NEW : EXIT.CLEAN, findings, notVerified, text };
 }
 
+const ARCH_MISSING = "arch:check missing";
+
+/** The commit of a base ref, or null when it is not a commit. `HEAD` of a repository without a commit stays "HEAD". */
+function commitOf(project, base) {
+  const sha = git(project.root, ["rev-parse", "--verify", "-q", `${base}^{commit}`])?.trim();
+  return sha || (base === "HEAD" ? base : null);
+}
+
+const badBase = (base) => ({ code: EXIT.USAGE, findings: [], notVerified: [`the base ${base} is not a commit`], text: `code-health: the base ${base} is not a commit: nothing was reviewed.` });
+
+const textOf = (project) => (f) => (existsSync(join(project.root, f)) ? readFileSync(join(project.root, f), "utf8") : null);
+const NOTHING = { findings: [], functions: [] };
+
+/** The findings of the `analyze:diff` row. */
+function addDiffRow({ project, base, files, fileCmds, diffCmds, baseline }, acc) {
+  const run = runRow(diffCmds, { base }, { cwd: project.root, budgets: project.budgets });
+  if (run.failed) acc.crashed++;
+  acc.notVerified.push(...run.errors);
+  const fns = functionKeys(functionsOf(run.log, { root: project.root }), textOf(project));
+  const flat = flatten(run.log, { root: project.root }).filter((f) => f.tool !== "lizard");
+  fingerprint(flat, textOf(project), fns);
+  for (const f of new Set([...files, ...flat.map((x) => x.file)])) {
+    const cur = { findings: flat.filter((x) => x.file === f), functions: fns.filter((x) => x.file === f) };
+    const old = fileCmds ? analyzeFile(project, f, { ref: base, cmds: fileCmds }) : NOTHING;
+    acc.all.push(...delta(cur, old, baseline, project.budgets, f));
+  }
+}
+
+/** The findings of the `analyze:file` row for one file. A file that one analyzer did not check is never clean. */
+function addFileRow({ project, base, fileCmds, baseline }, f, acc) {
+  const cur = analyzeFile(project, f, { cmds: fileCmds });
+  if (cur.errors.length) acc.notVerified.push(`${f}: ${cur.errors.join(", ")}`);
+  if (cur.failed) {
+    acc.crashed++;
+    return;
+  }
+  const old = analyzeFile(project, f, { ref: base, cmds: fileCmds });
+  acc.all.push(...delta(cur, old, baseline, project.budgets, f));
+}
+
+/** The findings of the `arch:check` row in the changed files. */
+function addArchRow({ project, files, baseline }, acc) {
+  const arch = project.commands["arch:check"];
+  if (!arch) {
+    acc.notVerified.push(ARCH_MISSING);
+    return;
+  }
+  const run = runRow(arch, {}, { cwd: project.root, budgets: project.budgets });
+  acc.notVerified.push(...run.errors);
+  const flat = fingerprint(flatten(run.log, { root: project.root }).filter((f) => files.includes(f.file)), textOf(project));
+  for (const f of files) acc.all.push(...delta({ findings: flat.filter((x) => x.file === f), functions: [] }, NOTHING, baseline, project.budgets, f));
+}
+
 export function cmdDiff(project, { base = "HEAD" } = {}) {
+  if (!commitOf(project, base)) return badBase(base);
   const fileCmds = project.commands["analyze:file"];
   const diffCmds = project.commands["analyze:diff"];
   if (!fileCmds && !diffCmds) return { code: EXIT.MISSING, findings: [], notVerified: ["analyze:file and analyze:diff rows missing"], text: "" };
   const files = changedFiles(project, base);
-  const baseline = loadBaseline(project.root);
-  const all = [];
-  const notVerified = [];
-  let crashed = 0;
-  if (diffCmds) {
-    const run = runRow(diffCmds, { base }, { cwd: project.root, budgets: project.budgets });
-    if (run.failed) crashed++;
-    notVerified.push(...run.errors);
-    const read = (f) => (existsSync(join(project.root, f)) ? readFileSync(join(project.root, f), "utf8") : null);
-    const fns = functionKeys(functionsOf(run.log, { root: project.root }), read);
-    const flat = flatten(run.log, { root: project.root }).filter((f) => f.tool !== "lizard");
-    fingerprint(flat, read, fns);
-    for (const f of new Set([...files, ...flat.map((x) => x.file)])) {
-      const cur = { findings: flat.filter((x) => x.file === f), functions: fns.filter((x) => x.file === f) };
-      const old = fileCmds ? analyzeFile(project, f, { ref: base, cmds: fileCmds }) : { findings: [], functions: [] };
-      all.push(...delta(cur, old, baseline, project.budgets, f));
-    }
-  } else {
-    for (const f of files) {
-      const cur = analyzeFile(project, f, { cmds: fileCmds });
-      if (cur.failed) {
-        crashed++;
-        notVerified.push(`${f}: ${cur.errors.join(", ")}`);
-        continue;
-      }
-      const old = analyzeFile(project, f, { ref: base, cmds: fileCmds });
-      all.push(...delta(cur, old, baseline, project.budgets, f));
-    }
-  }
-  const arch = project.commands["arch:check"];
-  if (arch) {
-    const run = runRow(arch, {}, { cwd: project.root, budgets: project.budgets });
-    notVerified.push(...run.errors);
-    const read = (f) => (existsSync(join(project.root, f)) ? readFileSync(join(project.root, f), "utf8") : null);
-    const flat = fingerprint(flatten(run.log, { root: project.root }).filter((f) => files.includes(f.file)), read);
-    for (const f of files) all.push(...delta({ findings: flat.filter((x) => x.file === f), functions: [] }, { findings: [], functions: [] }, baseline, project.budgets, f));
-  } else notVerified.push("arch:check missing");
+  const acc = { all: [], notVerified: [], crashed: 0 };
+  const ctx = { project, base, files, fileCmds, diffCmds, baseline: loadBaseline(project.root) };
+  if (diffCmds) addDiffRow(ctx, acc);
+  else for (const f of files) addFileRow(ctx, f, acc);
+  addArchRow(ctx, acc);
+  const { all, notVerified, crashed } = acc;
   if (crashed && !all.length && crashed === (diffCmds ? 1 : files.length)) return { code: EXIT.ANALYZER, findings: [], notVerified, text: "" };
   saveLast(project, all);
   const text = digest(all, { scope: "the diff", budgets: project.budgets, notVerified });
   return { code: all.length ? EXIT.NEW : EXIT.CLEAN, findings: all, notVerified, text, files };
+}
+
+// ---------------------------------------------------------------- review (stale or not)
+
+const reviewedFile = (project) => join(cacheDir(project), "reviewed.json");
+
+/** A fingerprint of everything but the files that a review's result depends on. */
+function reviewInputs(project) {
+  const rows = ["analyze:file", "analyze:diff", "arch:check"].flatMap((key) => project.commands[key] ?? []);
+  const accepted = loadBaseline(project.root).allow.map((a) => a.id).sort();
+  return hash(JSON.stringify([rows, project.budgets, rulesStamp(project.root), commandFilesStamp(project.root, rows), accepted]));
+}
+
+/** Appends one line to `.git/shark-health/events.log`: what the review or its hook did (never in a diff). */
+export function logEvent(project, entry) {
+  if (!project.gitDir) return;
+  try {
+    mkdirSync(cacheDir(project), { recursive: true });
+    appendFileSync(join(cacheDir(project), "events.log"), JSON.stringify({ at: new Date().toISOString(), ...entry }) + "\n");
+  } catch {
+    /* best effort */
+  }
+}
+
+/** True when the project has a row that reviews files. */
+export const hasReviewRow = (project) => Boolean(project.commands["analyze:file"] ?? project.commands["analyze:diff"]);
+
+/** Whether a review against an old base stands for `commit`: the same commit or an ancestor of it. */
+function coversOf(project, commit) {
+  const known = new Map();
+  return (old) => {
+    if (!known.has(old)) known.set(old, old === commit || git(project.root, ["merge-base", "--is-ancestor", old, commit]) !== null);
+    return known.get(old);
+  };
+}
+
+/**
+ * What is stale against `base`, without an analyzer run: the changed files that were not reviewed since their last
+ * edit, and the findings of the reviewed ones that are still there.
+ */
+export function reviewStatus(project, base = "HEAD") {
+  const commit = commitOf(project, base);
+  if (!commit) return badBase(base);
+  const files = changedFiles(project, commit);
+  const { stale, findings } = reviewState(readReviewed(reviewedFile(project)), signatures(project.root, files, reviewInputs(project)), coversOf(project, commit));
+  const text = `code-health: ${stale.length} of ${files.length} changed files not reviewed since their last edit; ${findings.length} open findings.`;
+  return { code: findings.length ? EXIT.NEW : EXIT.CLEAN, findings, notVerified: [], files, review: { base: commit, stale }, text };
+}
+
+/** Runs the review of the changes since `base` and records what it covered. An incomplete run records nothing. */
+export function cmdReview(project, { base = "HEAD", status = false } = {}) {
+  if (!hasReviewRow(project)) return cmdDiff(project, { base });
+  if (status) return reviewStatus(project, base);
+  const commit = commitOf(project, base);
+  return commit ? runReview(project, commit) : badBase(base);
+}
+
+function reviewKind(r, isComplete) {
+  if (r.findings.length) return "digest";
+  return isComplete ? "clean" : "not-verified";
+}
+
+function runReview(project, commit) {
+  const t0 = Date.now();
+  const inputs = reviewInputs(project);
+  const before = signatures(project.root, changedFiles(project, commit), inputs);
+  const r = cmdDiff(project, { base: commit });
+  const isComplete = [EXIT.CLEAN, EXIT.NEW].includes(r.code) && r.notVerified.every((x) => x === ARCH_MISSING);
+  if (isComplete) recordReviewed(reviewedFile(project), { before, after: signatures(project.root, Object.keys(before), inputs), base: commit, findings: r.findings, covers: coversOf(project, commit) });
+  const kind = reviewKind(r, isComplete);
+  logEvent(project, { event: "review", kind, files: Object.keys(before), ms: Date.now() - t0, ...(r.text ? { text: r.text } : {}) });
+  const result = isComplete ? `no new findings in ${Object.keys(before).length} changed files` : `not verified: ${r.notVerified.join("; ")}`;
+  return { ...r, text: r.text || `code-health: ${result}.`, files: Object.keys(before), review: reviewStatus(project, commit).review };
 }
 
 function trackedSources(project) {
@@ -888,6 +986,7 @@ export function recordOperatorStart(cwd, record) {
 const gradeText = (g) =>
   `code-health: grade ${g.overall?.grade ?? "none"} (${g.dimensions.map((d) => `${d.name} ${d.grade ?? "-"}`).join(", ")})` +
   (g.overall?.cappedBy?.length ? `; capped at C by ${g.overall.cappedBy.join(", ")}` : "") +
+  (g.stale ? "; stale: something changed since this grade" : "") +
   (g.notVerified?.length ? `; not verified: ${g.notVerified.join("; ")}` : "") +
   ".";
 
@@ -934,6 +1033,22 @@ function inputsFingerprint(project) {
   const rows = ["analyze:full", "analyze:file", "arch:check"].flatMap((key) => project.commands[key] ?? []);
   const accepted = loadBaseline(project.root).allow.length;
   return hash(JSON.stringify([rows, project.budgets, rulesStamp(project.root), commandFilesStamp(project.root, rows), queuedItems(project), accepted]));
+}
+
+/** The last grade, however old, with `stale` when its key is another one now; null without one of this format. */
+function lastGrade(file, key) {
+  try {
+    const last = JSON.parse(readFileSync(file, "utf8"));
+    if (last.format !== key.format) return null;
+    return { ...last, cached: true, stale: Object.entries(key).some(([name, value]) => last[name] !== value) };
+  } catch {
+    return null;
+  }
+}
+
+function lastGradeResult(project, last) {
+  const graded = last && withTests(last, lastTestRun(project));
+  return { code: EXIT.CLEAN, grade: graded, text: graded ? gradeText(graded) : "code-health: not graded yet." };
 }
 
 function cachedGrade(file, key, maxAgeMs) {
@@ -989,10 +1104,11 @@ function gradeInputs(project, notVerified) {
   return inputs;
 }
 
-export function cmdGrade(project, { force = false } = {}) {
+export function cmdGrade(project, { force = false, cachedOnly = false } = {}) {
   const head = git(project.root, ["rev-parse", "HEAD"])?.trim() ?? null;
   const file = join(cacheDir(project), "grade.json");
   const key = { format: GRADE_FORMAT, head, tree: treeFingerprint(project.root), inputs: inputsFingerprint(project) };
+  if (cachedOnly) return lastGradeResult(project, lastGrade(file, key));
   const cached = force ? null : cachedGrade(file, key, Number(project.budgets["grade.max_age_min"]) * 60_000);
   const tests = lastTestRun(project);
   if (cached) {
@@ -1010,13 +1126,14 @@ export function cmdGrade(project, { force = false } = {}) {
 
 // ---------------------------------------------------------------- CLI
 
+const FLAGS = new Set(["--json", "--force", "--status", "--cached"]);
+
 function parseArgs(argv) {
   const pos = [];
   const opt = {};
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
-    if (a === "--json") opt.json = true;
-    else if (a === "--force") opt.force = true;
+    if (FLAGS.has(a)) opt[a.slice(2)] = true;
     else if (a.startsWith("--")) {
       const v = argv[i + 1];
       if (v === undefined || v.startsWith("--")) throw new Error(`${a} needs a value`);
@@ -1033,7 +1150,8 @@ const USAGE = `usage:
   health.mjs arch
   health.mjs baseline record | compare [--base <ref>] | allow <id> --reason <text> [--lane <name>] | fold
   health.mjs sarif --out <file> [--only sec,arch,cx]
-  health.mjs grade [--force] [--json]
+  health.mjs review [--base <ref>] [--status] [--json]
+  health.mjs grade [--force | --cached] [--json]
   health.mjs handoff [--json]
   health.mjs rules add`;
 
@@ -1050,6 +1168,7 @@ function fileCommand(project, cwd, path, opt) {
 // The other commands, by "command sub" or "command".
 const COMMANDS = {
   diff: (p, opt) => cmdDiff(p, { base: opt.base ?? "HEAD" }),
+  review: (p, opt) => cmdReview(p, { base: opt.base ?? "HEAD", status: opt.status === true }),
   arch: (p) => cmdArch(p),
   "baseline record": (p) => cmdBaselineRecord(p),
   "baseline compare": (p, opt) => cmdBaselineCompare(p, { base: opt.base ?? "HEAD" }),
@@ -1057,7 +1176,7 @@ const COMMANDS = {
   "baseline fold": (p) => cmdBaselineFold(p),
   "rules add": (p) => cmdRulesAdd(p),
   sarif: (p, opt) => cmdSarif(p, { out: opt.out, only: opt.only }),
-  grade: (p, opt) => cmdGrade(p, { force: opt.force === true }),
+  grade: (p, opt) => cmdGrade(p, { force: opt.force === true, cachedOnly: opt.cached === true }),
   handoff: (p) => cmdHandoff(p),
   hotspots: () => ({ code: EXIT.USAGE, text: "code-health: hotspots comes in a later release (milestone M4)." }),
 };
@@ -1081,7 +1200,8 @@ export function main(argv, cwd = process.cwd()) {
 if (import.meta.url === `file://${process.argv[1]}`) {
   const argv = process.argv.slice(2);
   const r = main(argv);
-  if (argv.includes("--json")) process.stdout.write(JSON.stringify({ code: r.code, notVerified: r.notVerified ?? [], findings: r.findings ?? [], text: r.text ?? "", ...(r.grade ? { grade: r.grade } : {}), ...(r.handoff !== undefined ? { handoff: r.handoff } : {}) }) + "\n");
+  const { code, notVerified = [], findings = [], text = "", files, review, grade: graded, handoff } = r;
+  if (argv.includes("--json")) process.stdout.write(JSON.stringify({ code, notVerified, findings, text, files, review, grade: graded ?? undefined, handoff }) + "\n");
   else if (r.text) (r.code === EXIT.USAGE ? process.stderr : process.stdout).write(r.text + "\n");
   else if (r.code === EXIT.ANALYZER || r.code === EXIT.MISSING) process.stderr.write(`code-health: not verified: ${(r.notVerified ?? []).join("; ")}\n`);
   process.exit(r.code);

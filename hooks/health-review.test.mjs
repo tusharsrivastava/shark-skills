@@ -1,11 +1,13 @@
 import assert from "node:assert/strict";
-import { execFileSync, spawn, spawnSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { BUDGET_MS, MAX_BLOCKS, changed, review, reviewBase, start } from "./health-review.mjs";
+import { MAX_CHAIN, notice, reviewBase, start } from "./health-review.mjs";
+
+import { main as health } from "../skills/code-health/scripts/health.mjs";
 
 const HOOK = fileURLToPath(new URL("./health-review.mjs", import.meta.url));
 const TD = fileURLToPath(new URL("../skills/code-health/scripts/testdata/", import.meta.url));
@@ -21,7 +23,6 @@ after(() => dirs.forEach((d) => rmSync(d, { recursive: true, force: true })));
 const git = (cwd, ...args) => execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
 const SAFE = `def find(db, customer_id):\n    return db.execute("SELECT * FROM c WHERE id = ?", (customer_id,))\n`;
 const UNSAFE = `def find(db, customer_id):\n    return db.execute("SELECT * FROM c WHERE id = " + customer_id)\n`;
-const UNSAFE2 = `def other(db, name):\n    return db.execute("SELECT * FROM c WHERE name = '" + name + "'")\n`;
 
 function agents({ cmd = `\`node ${TD}fake-sast.mjs {file}\` and \`node ${TD}fake-lizard.mjs {file}\``, budgets = "" } = {}) {
   return `# AGENTS.md\n\n## Commands\n\n| Key | Command | Note |\n| --- | --- | --- |\n| \`analyze:file\` | ${cmd} | |\n\n${budgets}`;
@@ -52,204 +53,143 @@ const stop = (dir, extra = {}) => ({ session_id: sid(), hook_event_name: "Stop",
 const log = (dir) => readFileSync(join(dir, ".git/shark-health/events.log"), "utf8").trim().split("\n").map((l) => JSON.parse(l));
 const budgets = (rows) => `## Quality budgets\n\n| Key | Default |\n| --- | --- |\n${rows}`;
 
-describe("the review at the end of the work", () => {
-  test("a new finding blocks the stop once, with the digest as the reason", async () => {
+// Owner decision of 2026-11-30: the stop does not run the review. It says what is not reviewed, and the model runs it
+// now or later. Before, the stop ran every analyzer (15 s, up to 113 s), and after 3 blocks it was off without a word.
+describe("the stale notice at the end of a turn", () => {
+  test("a changed source file: what is stale, the command, and that later is allowed", async () => {
     const dir = repo();
     write(dir, { "src/q.py": UNSAFE });
-    const r = await review(stop(dir));
-    assert.match(r?.block ?? "", /sec\/sql-string-concat/);
-    assert.match(r.block, /src\/q\.py/);
-    assert.match(r.block, /baseline allow/, "the reason says how to accept a finding on purpose");
-    assert.ok(log(dir).some((e) => e.kind === "digest" && e.event === "Stop"));
+    const text = await notice(stop(dir));
+    assert.match(text, /not reviewed[^\n]*1 file \(src\/q\.py\)/);
+    assert.match(text, /health\.mjs" review --base [0-9a-f]{7,}/);
+    assert.match(text, /later/);
+    assert.ok(log(dir).some((e) => e.kind === "stale" && e.files.includes("src/q.py")));
   });
 
-  test("a clean change, a change to a file that is not source, and a project that did not opt in are silent", async () => {
-    const dir = repo();
-    write(dir, { "src/q.py": SAFE + "# ok\n", "README.md": "changed\n" });
-    assert.equal(await review(stop(dir)), null);
-    assert.ok(log(dir).some((e) => e.kind === "clean"));
+  test("the stop runs no analyzer", async () => {
+    const dir = repo(agents({ cmd: "`sh -c 'touch ran.txt' {file}`" }));
+    write(dir, { "src/q.py": UNSAFE });
+    assert.ok(await notice(stop(dir)));
+    assert.throws(() => readFileSync(join(dir, "ran.txt")));
+  });
+
+  test("silent: nothing changed, only text changed, not opted in, hook.review off", async () => {
+    assert.equal(await notice(stop(repo())), null);
+    const text = repo();
+    write(text, { "README.md": "changed\n" });
+    assert.equal(await notice(stop(text)), null);
     const plain = repo(null);
     write(plain, { "src/q.py": UNSAFE });
-    assert.equal(await review(stop(plain)), null);
+    assert.equal(await notice(stop(plain)), null);
+    const off = repo(agents({ budgets: budgets("| `hook.review` | `off` |\n") }));
+    write(off, { "src/q.py": UNSAFE });
+    assert.equal(await notice(stop(off)), null);
   });
 
-  test("hook.review: off turns it off", async () => {
-    const dir = repo(agents({ budgets: budgets("| `hook.review` | `off` |\n") }));
-    write(dir, { "src/q.py": UNSAFE });
-    assert.equal(await review(stop(dir)), null);
-  });
-
-  test("no change since the last review: no analysis at all", async () => {
-    const dir = repo();
-    write(dir, { "src/q.py": SAFE + "# ok\n" });
-    const input = stop(dir);
-    assert.equal(await review(input), null);
-    const before = log(dir).length;
-    assert.equal(await review({ ...input }), null);
-    assert.equal(log(dir).length, before, "the second stop did not run the analyzers");
-  });
-
-  test("a second review checks only the files that changed since the first review", async () => {
-    const dir = repo();
-    write(dir, { "src/q.py": UNSAFE, "src/other.py": SAFE + "# other\n" });
-    const input = stop(dir);
-    assert.ok((await review(input))?.block);
-    write(dir, { "src/q.py": SAFE + "# fixed\n" });
-    assert.equal(await review({ ...input, stop_hook_active: true }), null);
-    const checked = log(dir).filter((e) => e.kind !== "start").map((e) => e.files);
-    assert.deepEqual([...checked[0]].sort(), ["src/other.py", "src/q.py"]);
-    assert.deepEqual(checked[1], ["src/q.py"], "only the file that the agent changed after the first review");
-  });
-
-  test("a finding that was told is not told again; a new one is", async () => {
+  test("silent in the middle of work: a background task or a scheduled wake-up is pending", async () => {
     const dir = repo();
     write(dir, { "src/q.py": UNSAFE });
     const input = stop(dir);
-    assert.ok((await review(input))?.block);
-    write(dir, { "src/q.py": UNSAFE + "# still here\n" });
-    assert.equal(await review({ ...input, stop_hook_active: true }), null, "the same finding after a later edit");
-    write(dir, { "src/q.py": UNSAFE + UNSAFE2 });
-    assert.match((await review({ ...input, stop_hook_active: true }))?.block ?? "", /L4|other|sql-string-concat/);
+    assert.equal(await notice({ ...input, background_tasks: [{ id: "x" }] }), null);
+    assert.equal(await notice({ ...input, session_crons: [{ id: "y" }] }), null);
+    assert.ok(await notice({ ...input, background_tasks: [], session_crons: [] }), "then the work ends: it tells");
   });
 
-  test(`at most ${MAX_BLOCKS} blocks in one session`, async () => {
+  test("the same state is told one time; a new edit is told again; a review ends it", async () => {
+    const dir = repo();
+    write(dir, { "src/q.py": UNSAFE });
+    const input = stop(dir);
+    assert.ok(await notice(input));
+    assert.equal(await notice({ ...input, stop_hook_active: true }), null, "the model said later");
+    assert.equal(await notice(input), null, "the next turn, no edit");
+    write(dir, { "src/q.py": UNSAFE + "# x\n" });
+    assert.ok(await notice(input));
+    health(["review"], dir);
+    assert.equal(await notice(input), null);
+  });
+
+  test(`one turn gets at most ${MAX_CHAIN} notices, and the next turn starts again`, async () => {
     const dir = repo();
     const input = stop(dir);
-    let blocks = 0;
-    for (let i = 0; i < MAX_BLOCKS + 2; i++) {
-      write(dir, { [`src/n${i}.py`]: UNSAFE.replace("find", `find${i}`).replace("customer_id)", `customer_id + "${i}")`) });
-      if ((await review({ ...input, stop_hook_active: i > 0 }))?.block) blocks++;
+    let told = 0;
+    for (let i = 0; i < MAX_CHAIN + 2; i++) {
+      write(dir, { "src/q.py": `${SAFE}# ${i}\n` });
+      if (await notice({ ...input, stop_hook_active: i > 0 })) told++;
     }
-    assert.equal(blocks, MAX_BLOCKS);
+    assert.equal(told, MAX_CHAIN);
+    write(dir, { "src/q.py": `${SAFE}# next turn\n` });
+    assert.ok(await notice(input));
   });
 
-  test("the base is the commit at the session start: a finding that the agent committed is still reviewed", async () => {
+  test("work that the agent committed counts: the base is the commit at the session start", async () => {
     const dir = repo();
     const s = sid();
     await start({ session_id: s, hook_event_name: "SessionStart", cwd: dir, source: "startup" });
     write(dir, { "src/q.py": UNSAFE });
     git(dir, "commit", "-qam", "agent commit");
-    assert.match((await review(stop(dir, { session_id: s })))?.block ?? "", /sec\/sql-string-concat/);
+    assert.match(await notice(stop(dir, { session_id: s })), /src\/q\.py/);
   });
 
-  test("the files with the most changed lines come first", () => {
+  test("a long list of files is cut", async () => {
     const dir = repo();
-    write(dir, { "src/small.py": "a = 1\n", "src/big.py": "a = 1\nb = 2\nc = 3\n", "notes.txt": "x\n" });
-    const files = changed(dir, git(dir, "rev-parse", "HEAD"), (p) => p.endsWith(".py"));
-    assert.deepEqual(files, ["src/big.py", "src/small.py"]);
+    write(dir, Object.fromEntries(Array.from({ length: 9 }, (_, i) => [`src/f${i}.py`, SAFE])));
+    assert.match(await notice(stop(dir)), /9 files \([^)]*and 4 more\)/);
+  });
+
+  test("a generated file is not stale", async () => {
+    const dir = repo();
+    write(dir, { ".gitattributes": "gen/*.py linguist-generated=true\n", "gen/q.py": UNSAFE });
+    assert.equal(await notice(stop(dir)), null);
   });
 });
 
 describe("subagents", () => {
-  test("SubagentStop reviews shark:code-writer and shark:lead-engineer only", async () => {
+  test("SubagentStop tells shark:code-writer and shark:lead-engineer only", async () => {
     const dir = repo();
     write(dir, { "src/q.py": UNSAFE });
     const sub = (agent_type) => stop(dir, { hook_event_name: "SubagentStop", ...(agent_type ? { agent_type } : {}) });
-    assert.equal(await review(sub("Explore")), null);
-    assert.equal(await review(sub("shark:code-debugger")), null);
-    assert.equal(await review(sub(undefined)), null, "a subagent that is not named is not reviewed");
-    assert.ok((await review(sub("shark:code-writer")))?.block);
-    assert.ok((await review(sub("shark:lead-engineer")))?.block);
-  });
-});
-
-describe("analyzers that fail", () => {
-  test("a missing analyzer blocks one time with not verified, then lets the agent stop", async () => {
-    const dir = repo(agents({ cmd: "`no-such-analyzer-xyz {file}`" }));
-    write(dir, { "src/q.py": UNSAFE });
-    const input = stop(dir);
-    assert.match((await review(input))?.block ?? "", /code-health: not verified \(`no-such-analyzer-xyz` not installed\)/);
-    write(dir, { "src/q.py": UNSAFE + "# x\n" });
-    assert.equal(await review({ ...input, stop_hook_active: true }), null);
-    const kinds = log(dir).filter((e) => e.kind !== "start").map((e) => e.kind);
-    assert.deepEqual(kinds, ["not-verified", "not-verified"], "the second review is still not verified, never clean");
-  });
-
-  test("a clean result from the other analyzer still says not verified", async () => {
-    const dir = repo(agents({ cmd: `\`no-such-sast-xyz {file}\` and \`node ${TD}fake-lizard.mjs {file}\`` }));
-    write(dir, { "src/q.py": SAFE + "# ok\n" });
-    assert.match((await review(stop(dir)))?.block ?? "", /not verified \(`no-such-sast-xyz` not installed/);
+    for (const other of ["Explore", "shark:code-debugger", undefined]) assert.equal(await notice(sub(other)), null);
+    assert.ok(await notice(sub("shark:code-writer")));
+    assert.ok(await notice(sub("shark:lead-engineer")));
   });
 });
 
 describe("multi-repo workspace", () => {
-  function workspace() {
+  test("each repository in ## Repositories with its own project file; the command names its folder", async () => {
     const parent = tmp();
     const ws = repo(`# AGENTS.md: demo workspace\n\n## Repositories\n\n| Name | Path | Remote | Role |\n| --- | --- | --- | --- |\n| api | \`../api\` | none | API |\n| web | \`../web\` | none | UI |\n`, join(parent, "ws"));
     const api = repo(agents(), join(parent, "api"));
     const web = repo(null, join(parent, "web"));
-    return { ws, api, web };
-  }
-
-  test("a stop in the workspace reviews each repository in ## Repositories with its own project file", async () => {
-    const { ws, api, web } = workspace();
     write(api, { "src/q.py": UNSAFE });
     write(web, { "src/q.py": UNSAFE });
-    const r = await review(stop(ws));
-    assert.match(r?.block ?? "", /\.\.\/api\/src\/q\.py/, "the path names the repository folder");
-    assert.doesNotMatch(r.block, /web/, "web did not opt in");
-    assert.ok(log(api).some((e) => e.kind === "digest"), "the event goes to the log of that repository");
-  });
-});
-
-describe("time budget", () => {
-  test("files left when the time ends are named as not verified", async () => {
-    const dir = repo();
-    write(dir, { "src/a.py": SAFE + "# a\n", "src/b.py": SAFE + "# b\nx = 1\n" });
-    process.env.FAKE_SAST_SLEEP = "1500";
-    try {
-      const r = await review(stop(dir), { budgetMs: 2500 });
-      assert.match(r?.block ?? "", /not verified[^\n]*no time left/);
-    } finally {
-      delete process.env.FAKE_SAST_SLEEP;
-    }
-  });
-
-  test("the budget ends at least 10 s before the timeout of the hook entries in hooks.json", () => {
-    const cfg = JSON.parse(readFileSync(fileURLToPath(new URL("./hooks.json", import.meta.url)), "utf8"));
-    const entries = ["Stop", "SubagentStop"].flatMap((ev) => (cfg.hooks[ev] ?? []).flatMap((h) => h.hooks));
-    const mine = entries.filter((h) => (h.args ?? []).some((a) => a.endsWith("health-review.mjs")));
-    assert.equal(mine.length, 2, "one entry for Stop and one for SubagentStop");
-    for (const h of mine) {
-      assert.equal(h.command, "node");
-      assert.ok(h.timeout * 1000 >= BUDGET_MS + 10000, `timeout ${h.timeout} s`);
-    }
-    const start = (cfg.hooks.SessionStart ?? []).flatMap((h) => h.hooks).filter((h) => (h.args ?? []).includes("start"));
-    assert.equal(start.length, 1, "SessionStart records the base");
-    assert.ok(!JSON.stringify(cfg).includes("health-edit"), "the per-edit hook is gone");
+    const text = await notice(stop(ws));
+    assert.match(text, /cd "[^"]*\/api"/);
+    assert.doesNotMatch(text, /\/web"/, "web did not opt in");
+    assert.ok(log(api).some((e) => e.kind === "stale"));
   });
 });
 
 describe("process", () => {
-  test("the hook prints the block decision as JSON and exits 0", () => {
+  test("the hook gives context, never a block, and exits 0", () => {
     const dir = repo();
     write(dir, { "src/q.py": UNSAFE });
     const r = spawnSync("node", [HOOK], { input: JSON.stringify(stop(dir)), encoding: "utf8" });
     assert.equal(r.status, 0);
     const out = JSON.parse(r.stdout);
-    assert.equal(out.decision, "block");
-    assert.match(out.reason, /sec\/sql-string-concat/);
+    assert.equal(out.decision, undefined);
+    assert.equal(out.hookSpecificOutput.hookEventName, "Stop");
+    assert.match(out.hookSpecificOutput.additionalContext, /not reviewed/);
     assert.equal(spawnSync("node", [HOOK], { input: "nope", encoding: "utf8" }).status, 0);
     const s = spawnSync("node", [HOOK, "start"], { input: JSON.stringify({ session_id: sid(), hook_event_name: "SessionStart", cwd: dir }), encoding: "utf8" });
-    assert.equal(s.status, 0);
-    assert.equal(s.stdout, "");
+    assert.deepEqual([s.status, s.stdout], [0, ""]);
   });
 
-  test("two reviews that overlap in one session tell a finding one time", async () => {
-    const dir = repo();
-    write(dir, { "src/q.py": UNSAFE });
-    const input = JSON.stringify(stop(dir));
-    const env = { ...process.env, FAKE_SAST_SLEEP: "1500" };
-    const run = () =>
-      new Promise((done) => {
-        const p = spawn("node", [HOOK], { env });
-        let out = "";
-        p.stdout.on("data", (c) => (out += c));
-        p.on("close", () => done(out));
-        p.stdin.end(input);
-      });
-    const outs = await Promise.all([run(), run()]);
-    assert.equal(outs.filter((o) => /sql-string-concat/.test(o)).length, 1, outs.join(" | "));
+  test("hooks.json: one entry for Stop and SubagentStop, one start, and the push gate", () => {
+    const cfg = JSON.parse(readFileSync(fileURLToPath(new URL("./hooks.json", import.meta.url)), "utf8"));
+    const names = (ev) => (cfg.hooks[ev] ?? []).flatMap((h) => h.hooks).flatMap((h) => h.args ?? []);
+    for (const ev of ["Stop", "SubagentStop"]) assert.equal(names(ev).filter((a) => a.endsWith("health-review.mjs")).length, 1, ev);
+    assert.equal(names("SessionStart").filter((a) => a === "start").length, 1);
+    assert.equal(names("PreToolUse").filter((a) => a.endsWith("stale-checks.mjs")).length, 1);
   });
 });
 
@@ -275,18 +215,5 @@ describe("the review base for other tools", () => {
     assert.equal(reviewBase("never-started", dir), null);
     const r = spawnSync("node", [HOOK, "base"], { input: JSON.stringify({ session_id: "never-started", cwd: dir }), encoding: "utf8" });
     assert.equal(r.stdout, "");
-  });
-});
-
-describe("generated files", () => {
-  test("a changed file that .gitattributes marks linguist-generated is not reviewed at the stop", async () => {
-    const dir = repo();
-    write(dir, { ".gitattributes": "gen/*.py linguist-generated=true\n", "gen/q.py": UNSAFE });
-    git(dir, "add", "-A");
-    git(dir, "commit", "-qm", "gen");
-    const input = stop(dir);
-    await start({ ...input, hook_event_name: "SessionStart" });
-    write(dir, { "gen/q.py": UNSAFE2 });
-    assert.equal(await review(input), null);
   });
 });

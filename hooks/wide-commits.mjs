@@ -33,11 +33,11 @@ export function baseOf(command, cwd) {
 }
 
 /**
- * The folder where `gh pr create` runs: the last `cd <dir>` before it in the command, else the session folder. In a
+ * The folder where `gh pr create` (or the command of `pattern`) runs: the last `cd <dir>` before it in the command, else the session folder. In a
  * multi-repo workspace the session folder is the workspace, and the agent changes into a repository first.
  */
-export function dirOf(command, cwd) {
-  const head = command.slice(0, command.search(PR_CREATE) + 1);
+export function dirOf(command, cwd, pattern = PR_CREATE) {
+  const head = command.slice(0, command.search(pattern) + 1);
   let dir = cwd;
   for (const m of head.matchAll(/(?:^|[;&|(]\s*)cd\s+(?:"([^"]+)"|'([^']+)'|([^\s;&|)]+))/g)) {
     const target = m[1] ?? m[2] ?? m[3];

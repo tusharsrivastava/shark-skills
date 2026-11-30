@@ -686,3 +686,129 @@ describe("the grade cache and the files that git ignores", () => {
     assert.notEqual(main(["grade"], dir).grade.cached, true);
   });
 });
+
+// Owner decision of 2026-11-30: a review is stale when its inputs changed, and stale is computed, never marked.
+describe("review: what is stale", () => {
+  const status = (dir, base = "HEAD") => main(["review", "--status", "--base", base], dir);
+  const changedRepo = (text = SAFE + "# ok\n") => {
+    const dir = repo({ "src/q.py": SAFE, "src/r.py": SAFE, "README.md": "x\n" });
+    write(dir, { "src/q.py": text });
+    return dir;
+  };
+
+  test("a changed file is stale until a review; the status runs no analyzer", () => {
+    const dir = changedRepo();
+    process.env.FAKE_SAST_CRASH = "1";
+    try {
+      assert.deepEqual(status(dir).review.stale, ["src/q.py"]);
+    } finally {
+      delete process.env.FAKE_SAST_CRASH;
+    }
+    assert.equal(main(["review"], dir).code, 0);
+    assert.deepEqual(status(dir).review.stale, []);
+    write(dir, { "src/q.py": SAFE + "# again\n" });
+    assert.deepEqual(status(dir).review.stale, ["src/q.py"]);
+  });
+
+  test("a file that is not source, and a touch without an edit, make nothing stale", () => {
+    const dir = changedRepo();
+    main(["review"], dir);
+    write(dir, { "README.md": "y\n", "src/q.py": SAFE + "# ok\n" });
+    assert.deepEqual(status(dir).review.stale, []);
+  });
+
+  test("a commit of reviewed work keeps it reviewed", () => {
+    const dir = changedRepo();
+    const base = git(dir, "rev-parse", "HEAD");
+    main(["review", "--base", base], dir);
+    git(dir, "commit", "-qam", "work");
+    assert.deepEqual(status(dir, base).review.stale, []);
+  });
+
+  test("the findings of the last review stay open until they are fixed or accepted", () => {
+    const dir = changedRepo(UNSAFE);
+    const r = main(["review"], dir);
+    assert.equal(r.code, 1);
+    assert.match(r.text, /sql-string-concat/);
+    const s = status(dir);
+    assert.deepEqual([s.code, s.findings.length, s.findings[0].file, s.review.stale], [1, 1, "src/q.py", []]);
+    main(["baseline", "allow", r.findings[0].fp, "--reason", "test"], dir);
+    assert.deepEqual(status(dir).review.stale, ["src/q.py"], "an accepted finding is an input: the review runs again");
+    assert.equal(main(["review"], dir).code, 0);
+    assert.equal(status(dir).findings.length, 0);
+  });
+
+  test("a review against a newer base does not stand for an older base; an older one stands for a newer", () => {
+    const dir = changedRepo(UNSAFE);
+    const first = git(dir, "rev-parse", "HEAD");
+    git(dir, "commit", "-qam", "unsafe");
+    write(dir, { "src/q.py": UNSAFE + "# later\n" });
+    assert.equal(main(["review", "--base", "HEAD"], dir).code, 0, "the finding is older than HEAD");
+    assert.deepEqual(status(dir, first).review.stale, ["src/q.py"]);
+    assert.equal(main(["review", "--base", first], dir).code, 1);
+    assert.deepEqual(status(dir, "HEAD").review.stale, []);
+  });
+
+  // Seen 2026-11-30: a second session's rescan (base HEAD) replaced the record of the review since an older commit.
+  test("a later review against a newer base keeps the record, and the findings, of the older base", () => {
+    const dir = changedRepo(UNSAFE);
+    const first = git(dir, "rev-parse", "HEAD");
+    git(dir, "commit", "-qam", "unsafe");
+    write(dir, { "src/q.py": UNSAFE + "# later\n" });
+    assert.equal(main(["review", "--base", first], dir).code, 1);
+    assert.equal(main(["review", "--base", "HEAD"], dir).code, 0);
+    const s = status(dir, first);
+    assert.deepEqual([s.review.stale, s.findings.length], [[], 1]);
+  });
+
+  test("a failed analyzer leaves the files stale and says not verified", () => {
+    const dir = changedRepo();
+    const r = withCrash(() => main(["review"], dir));
+    assert.ok(r.notVerified.length > 0);
+    assert.deepEqual(status(dir).review.stale, ["src/q.py"]);
+  });
+
+  test("a changed row or budget makes the review stale; a missing arch:check row does not block it", () => {
+    const dir = changedRepo();
+    main(["review"], dir);
+    write(dir, rows());
+    assert.deepEqual(status(dir).review.stale, ["src/q.py"]);
+  });
+
+  test("each run is in the event log, with the digest", () => {
+    const dir = changedRepo(UNSAFE);
+    main(["review"], dir);
+    const log = readFileSync(join(dir, ".git/shark-health/events.log"), "utf8");
+    assert.match(log, /"kind":"digest"[^\n]*src\/q\.py[^\n]*sec\/sql-string-concat/);
+  });
+
+  // Seen 2026-11-30: diff and review against a ref that does not exist printed nothing and exited 0: clean.
+  test("a base that is not a commit is a usage error, never clean", () => {
+    const dir = changedRepo(UNSAFE);
+    for (const cmd of ["diff", "review"]) {
+      const r = main([cmd, "--base", "no-such-ref"], dir);
+      assert.equal(r.code, 2, cmd);
+      assert.match(r.text, /no-such-ref/, cmd);
+    }
+  });
+
+  test("the JSON output holds the files and the review state", () => {
+    const dir = changedRepo();
+    const out = JSON.parse(spawnSync("node", [SCRIPT, "review", "--json"], { cwd: dir, encoding: "utf8" }).stdout);
+    assert.deepEqual([out.files, out.review.stale], [["src/q.py"], []]);
+  });
+});
+
+describe("grade --cached", () => {
+  test("never scans: the last grade, marked stale when its inputs changed", () => {
+    const dir = repo({ "src/q.py": SAFE, ...ARCH_OK });
+    assert.equal(main(["grade", "--cached"], dir).grade, null, "no grade yet");
+    main(["grade", "--force"], dir);
+    assert.equal(main(["grade", "--cached"], dir).grade.stale, false);
+    write(dir, { "src/q.py": UNSAFE });
+    const g = main(["grade", "--cached"], dir).grade;
+    assert.deepEqual([g.stale, g.overall.grade], [true, "A+"]);
+    assert.notEqual(main(["grade"], dir).grade.overall.grade, "A+");
+    assert.equal(main(["grade", "--cached"], dir).grade.stale, false);
+  });
+});

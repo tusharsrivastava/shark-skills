@@ -143,9 +143,8 @@ async function gitFacts($: Engine) {
 // and on the `r` key. The pane draws from the state this writes.
 export async function refreshBoard($: Engine) {
   const [questions, handoff, git] = await Promise.all([questionsFromStore($), handoffFacts($), gitFacts($)])
-  // The code-health review runs again only when the working tree changed;
-  // not awaited, so the panel does not wait for the analyzers.
-  if (git !== null && sections.includes('health')) void runHealth($, git.tree, true)
+  // What code-health did not review: the kit computes it (no analyzer runs); not awaited, so the panel does not wait.
+  if (git !== null && sections.includes('health')) void runHealth($, git.tree, false)
   await update($, boardState, prev => ({
     questions,
     next: handoff?.next ?? [],
@@ -156,10 +155,10 @@ export async function refreshBoard($: Engine) {
   }))
 }
 
-// The `h` key: review the working tree now, changed or not.
+// The `h` key: run the review and the grade now.
 async function rescanHealth($: Engine) {
   const git = await gitFacts($)
-  void runHealth($, git?.tree ?? '', false)
+  void runHealth($, git?.tree ?? '', true)
   const grades = await read($, gradesState)
   await refreshGrades($, true, grades.tab === 'overview' ? undefined : grades.tab)
 }

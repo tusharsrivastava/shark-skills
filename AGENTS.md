@@ -98,7 +98,7 @@ Examples (keep the ones that apply):
 | `params.warn` | 5 | Parameter count. |
 | `security.block` | `error` | The SARIF level of a security finding that blocks the merge. |
 | `digest.max_findings` | 5 | The most findings in one digest. |
-| `hook.review` | `on` | The review when the agent ends its work: the digest of the new findings in the session's changes. `on` or `off`. |
+| `hook.review` | `on` | The stale notice at the end of a turn (what code-health did not review), and the question before a push of it. `on` or `off`. |
 | `grade.block_fn` | 5 | `health.mjs grade`: points that code quality loses for each function over `ccn.block`. |
 | `grade.sec_error` | 25 | Points that security loses for each `error` finding. Any error also caps security at C. |
 | `grade.sec_warning` | 5 | Points that security loses for each `warning` finding. |
