@@ -54,6 +54,7 @@ const RESET = '\x1b[0m'
 // Session facts the status line shows. Module state: a reload starts it again,
 // and the next turn refills it.
 let contextPercent: number | undefined
+const COMPACT_REDRAW_MS = 500
 
 const modeText = () => {
   if (!facts.operatorOn) return `${sgr(MUTED)}operator off${RESET}`
@@ -211,7 +212,8 @@ export const register: Register = (on, options) => {
   if (cfg.statusLine !== 'command') on('ui.render', { component: 'StatusLine' }, async ($, e, next) => {
     try {
       const { context, cost } = await $.session.usage()
-      if (context.percent !== undefined) contextPercent = context.percent
+      // Absent from a compaction or /clear until the next response: the old fill is not true any more.
+      contextPercent = context.percent
       if (cost !== undefined) costUsd = cost.usd
       modelName = await $.session.model()
     } catch {
@@ -221,6 +223,13 @@ export const register: Register = (on, options) => {
     const mark = markText()
     const text = cfg.statusLine === 'shark+command' && e.props.text !== null ? `${mark}  ${e.props.text}` : mark
     return next({ ...e, props: { ...e.props, text } })
+  })
+
+  // A compaction runs between turns: draw again once the engine has replaced the conversation.
+  on('session.compact', async ($, e, next) => {
+    const done = await next(e)
+    $.clock.after(COMPACT_REDRAW_MS, () => $.ui.invalidate('ui.render'))
+    return done
   })
 
   // While the main turn runs: move the spinner verb on and redraw the status
