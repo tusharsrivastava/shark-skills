@@ -51,6 +51,71 @@ const paramsOf = (sig) => {
 const xmlUnescape = (s) =>
   s.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, "&");
 
+/** The XML format (`--xml`): no end line and no parameter count. */
+function parseXml(t) {
+  const fnBlock = t.match(/<measure type="Function">([\s\S]*?)<\/measure>/);
+  if (!fnBlock) return [];
+  const labels = [...fnBlock[1].matchAll(/<label>([^<]*)<\/label>/g)].map((m) => m[1].toLowerCase());
+  const out = [];
+  for (const m of fnBlock[1].matchAll(/<item name="([^"]*)">([\s\S]*?)<\/item>/g)) {
+    const at = xmlUnescape(m[1]).match(/^(.*) at (.*):(\d+)$/);
+    if (!at) continue;
+    const values = [...m[2].matchAll(/<value>([^<]*)<\/value>/g)].map((v) => Number(v[1]));
+    out.push({
+      file: clean(at[2]),
+      name: at[1].replace(/\s*\((?:\.\.\.|[^()]*)\)\s*$/, "").trim() || at[1],
+      start: Number(at[3]),
+      end: Number(at[3]),
+      ccn: values[labels.indexOf("ccn")] ?? 0,
+      nloc: values[labels.indexOf("ncss")] ?? 0,
+      // the XML format writes each signature as "(...)": the parameter count is not in it
+      params: /\(\.\.\.\)\s*$/.test(at[1]) ? 0 : paramsOf(at[1]),
+    });
+  }
+  return out;
+}
+
+/** The warnings format (`-w`). */
+const parseWarnings = (t) =>
+  [...t.matchAll(/^(.+?):(\d+): warning: (.+?) has (\d+) NLOC, (\d+) CCN, \d+ token, (\d+) PARAM, (\d+) length/gm)].map((m) => ({
+    file: clean(m[1]),
+    name: m[3].replace(/@.*$/, ""),
+    start: Number(m[2]),
+    end: Number(m[2]) + Number(m[7]) - 1,
+    ccn: Number(m[5]),
+    nloc: Number(m[4]),
+    params: Number(m[6]),
+  }));
+
+/** The default table format. */
+const parseTable = (t) =>
+  [...t.matchAll(/^\s*(\d+)\s+(\d+)\s+\d+\s+(\d+)\s+\d+\s+(.+)@(\d+)-(\d+)@(.+?)\s*$/gm)].map((m) => ({
+    file: clean(m[7]),
+    name: m[4].trim(),
+    start: Number(m[5]),
+    end: Number(m[6]),
+    ccn: Number(m[2]),
+    nloc: Number(m[1]),
+    params: Number(m[3]),
+  }));
+
+/** The CSV format (`--csv`); null when a row is not one. */
+function parseCsv(t) {
+  const rows = csvRows(t);
+  if (!rows.length) return /no function|^\s*$/i.test(t) ? [] : null;
+  const body = /^nloc$/i.test(rows[0][0]?.trim()) ? rows.slice(1) : rows;
+  if (body.some((r) => r.length < 11 || !/^\d+$/.test(r[0].trim()))) return null;
+  return body.map((r) => ({
+    file: clean(r[6]),
+    name: r[7],
+    start: Number(r[9]),
+    end: Number(r[10]),
+    ccn: Number(r[1]),
+    nloc: Number(r[0]),
+    params: Number(r[3]),
+  }));
+}
+
 /**
  * Parses Lizard output.
  *
@@ -58,73 +123,10 @@ const xmlUnescape = (s) =>
  *   The functions, or null when the text is not Lizard output.
  */
 export function parseLizard(text) {
-  const t = String(text ?? "");
-  if (/<cppncss/.test(t)) {
-    const out = [];
-    const fnBlock = t.match(/<measure type="Function">([\s\S]*?)<\/measure>/);
-    if (!fnBlock) return out;
-    const labels = [...fnBlock[1].matchAll(/<label>([^<]*)<\/label>/g)].map((m) => m[1].toLowerCase());
-    const iN = labels.indexOf("ncss");
-    const iC = labels.indexOf("ccn");
-    for (const m of fnBlock[1].matchAll(/<item name="([^"]*)">([\s\S]*?)<\/item>/g)) {
-      const name = xmlUnescape(m[1]);
-      const at = name.match(/^(.*) at (.*):(\d+)$/);
-      if (!at) continue;
-      const values = [...m[2].matchAll(/<value>([^<]*)<\/value>/g)].map((v) => Number(v[1]));
-      out.push({
-        file: clean(at[2]),
-        name: at[1].replace(/\s*\((?:\.\.\.|[^()]*)\)\s*$/, "").trim() || at[1],
-        start: Number(at[3]),
-        end: Number(at[3]),
-        ccn: values[iC] ?? 0,
-        nloc: values[iN] ?? 0,
-        // the XML format writes each signature as "(...)": the parameter count is not in it
-        params: /\(\.\.\.\)\s*$/.test(at[1]) ? 0 : paramsOf(at[1]),
-      });
-    }
-    return out;
-  }
-  const warn = [...t.matchAll(/^(.+?):(\d+): warning: (.+?) has (\d+) NLOC, (\d+) CCN, \d+ token, (\d+) PARAM, (\d+) length/gm)];
-  if (warn.length) {
-    return warn.map((m) => ({
-      file: clean(m[1]),
-      name: m[3].replace(/@.*$/, ""),
-      start: Number(m[2]),
-      end: Number(m[2]) + Number(m[7]) - 1,
-      ccn: Number(m[5]),
-      nloc: Number(m[4]),
-      params: Number(m[6]),
-    }));
-  }
-  const table = [...t.matchAll(/^\s*(\d+)\s+(\d+)\s+\d+\s+(\d+)\s+\d+\s+(.+)@(\d+)-(\d+)@(.+?)\s*$/gm)];
-  if (table.length) {
-    return table.map((m) => ({
-      file: clean(m[7]),
-      name: m[4].trim(),
-      start: Number(m[5]),
-      end: Number(m[6]),
-      ccn: Number(m[2]),
-      nloc: Number(m[1]),
-      params: Number(m[3]),
-    }));
-  }
-  const rows = csvRows(t);
-  if (!rows.length) return /no function|^\s*$/i.test(t) ? [] : null;
-  const body = /^nloc$/i.test(rows[0][0]?.trim()) ? rows.slice(1) : rows;
-  const out = [];
-  for (const r of body) {
-    if (r.length < 11 || !/^\d+$/.test(r[0].trim())) return null;
-    out.push({
-      file: clean(r[6]),
-      name: r[7],
-      start: Number(r[9]),
-      end: Number(r[10]),
-      ccn: Number(r[1]),
-      nloc: Number(r[0]),
-      params: Number(r[3]),
-    });
-  }
-  return out;
+  // `-Eduplicate` prints its blocks after the functions: they are not functions.
+  const t = String(text ?? "").split(/^Duplicates\s*$/m)[0];
+  if (/<cppncss/.test(t)) return parseXml(t);
+  return [parseWarnings(t), parseTable(t)].find((found) => found.length) ?? parseCsv(t);
 }
 
 /** Whether `text` looks like any Lizard output format. */

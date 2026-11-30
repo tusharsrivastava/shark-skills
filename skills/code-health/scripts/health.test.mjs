@@ -1057,3 +1057,11 @@ describe("test runs: the repository of the run", () => {
     assert.deepEqual([state(here), state(there)], ["green", "red"]);
   });
 });
+
+// Found 2026-11-30: a Lizard output that could not be read became an empty list, so quality said "no functions found".
+test("a Lizard output that cannot be read is a failed check, never an empty one", () => {
+  const dir = repo({ "a.py": SAFE, "bad.txt": "NLOC,CCN,token,PARAM,length,location\nbroken row\n", "lizard.sh": "cat bad.txt\n", ...rows("| `analyze:full` | `sh lizard.sh` | |\n") });
+  const g = main(["grade", "--force"], dir).grade;
+  assert.equal(dimOf(g, "quality").grade, null);
+  assert.ok(g.notVerified.some((x) => /could not be read/.test(x)), g.notVerified.join());
+});

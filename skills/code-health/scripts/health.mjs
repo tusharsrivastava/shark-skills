@@ -145,10 +145,9 @@ function parseOutput({ text, cmd, status, stderr, budgets, cwd }) {
   const sarif = parseSarif(text);
   if (sarif) return { log: sarif };
   if (isLizard(text) || (status === 0 && /lizard/.test(cmd) && !String(text).trim())) {
-    const fns = parseLizard(text) ?? [];
-    return {
-      log: lizardToSarif(fns, budgets),
-    };
+    const fns = String(text).trim() ? parseLizard(text) : [];
+    if (fns === null) return { error: `\`${cmd.split(" ")[0]}\` output could not be read` };
+    return { log: lizardToSarif(fns, budgets) };
   }
   if (isDepcruise(text)) return { log: depcruiseToSarif(JSON.parse(text), (f) => readSource(cwd, f)) };
   if (isImportLinter(text)) return { log: importLinterToSarif(text, (f) => readSource(cwd, f)) };
