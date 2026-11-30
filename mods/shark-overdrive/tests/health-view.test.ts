@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'claude-code/testing'
 
 import type { Grades, RepoGrade } from '../types'
-import { barCellsFor, healthModel, LABEL_W } from '../hooks/health-view'
+import { barCellsFor, healthModel, LABEL_W, notPerformedLine } from '../hooks/health-view'
 
 const dim = (name: string, grade: string | null, score: number | null, missing = false) => ({ name, grade, score, reason: '', ...(missing ? { missing } : {}) })
 const graded = (overall: string | null, dims = [dim('quality', 'C', 75), dim('architecture', null, null, true), dim('security', 'C', 75), dim('known issues', 'A-', 90)]): RepoGrade => ({
@@ -21,6 +21,11 @@ describe('healthModel', () => {
   test('no quality, architecture or security data: not set up, whatever known issues say', async () => {
     const none = graded(null, [dim('quality', null, null, true), dim('architecture', null, null, true), dim('security', null, null, true), dim('known issues', 'A', 95)])
     expect(healthModel(grades({ '/w/app': none })).notSetUp).toBe(true)
+  })
+
+  test('analyzers that failed are not "not set up" (seen 2026-11-30)', async () => {
+    const failed = { ...graded(null, [dim('quality', null, null, true), dim('architecture', null, null, true), dim('security', null, null, true), dim('known issues', 'A', 95)]), notVerified: ['`opengrep` not installed'] }
+    expect(healthModel(grades({ '/w/app': failed })).notSetUp).toBe(false)
   })
 
   test('before the first answer: not graded, not "not set up"', async () => {
@@ -44,5 +49,20 @@ describe('dimension row widths', () => {
 
   test('a narrow panel keeps a bar of 8 cells', async () => {
     expect(barCellsFor(20)).toBe(8)
+  })
+})
+
+// Decision D-20261130-e1c0: the kit caps the grade at C for a check that was not performed; the pane names the check,
+// why it did not run, and the rescan key.
+describe('checks that were not performed', () => {
+  const base = graded('C', [dim('quality', 'A+', 99), { ...dim('architecture', null, null, true), reason: 'add the arch:check row' }, dim('security', 'A+', 100), dim('known issues', 'A+', 100)])
+
+  test('each is named with its reason, and the rescan key', async () => {
+    const g = { ...base, overall: { score: 76, grade: 'C', cappedBy: ['check not performed: architecture'], notPerformed: ['architecture'] } }
+    expect(notPerformedLine(g)).toBe('check not performed: architecture (add the arch:check row). h: rescan')
+  })
+
+  test('a complete scan has no such line', async () => {
+    expect(notPerformedLine({ ...base, overall: { score: 99, grade: 'A+' } })).toBe(null)
   })
 })

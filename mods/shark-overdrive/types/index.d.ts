@@ -40,8 +40,9 @@ export type Health = {
 // `health.mjs grade --json` (the kit's grade rule), for one repository.
 export type GradeDimension = { name: string; score: number | null; grade: string | null; reason: string; missing?: boolean }
 export type RepoGrade = {
-  // cappedBy: the blockers that cap the kit's grade at C (grade.mjs, since 2026-11-29)
-  overall: { score: number; grade: string; cappedBy?: string[] } | null
+  // cappedBy: the blockers that cap the kit's grade at C (grade.mjs, since 2026-11-29); notPerformed: the dimensions
+  // whose check did not run (D-20261130-e1c0)
+  overall: { score: number; grade: string; cappedBy?: string[]; notPerformed?: string[] } | null
   dimensions: GradeDimension[]
   at: number
   notVerified: string[]

@@ -30,9 +30,17 @@ const overallIn = (grades: Grades, path: string) => resultIn(grades, path)?.over
 
 const tabOf = (grades: Grades) => (grades.repos.length > 1 ? grades.tab : (grades.repos[0]?.path ?? 'overview'))
 
-// Not set up: the kit answered, but with no quality, architecture or security data.
+// Not set up: the kit answered, but with no quality, architecture or security data, and no analyzer failed.
 const isNotSetUp = (current: RepoGrade | null) =>
-  current !== null && current.overall === null && current.dimensions.every(d => d.missing === true || d.name === 'known issues')
+  current !== null && current.overall === null && current.notVerified.length === 0 && current.dimensions.every(d => d.missing === true || d.name === 'known issues')
+
+/** The checks that the kit's grade says were not performed, each with its reason, and the key that runs them. */
+export const notPerformedLine = (g: RepoGrade): string | null => {
+  const names = g.overall?.notPerformed ?? []
+  if (names.length === 0) return null
+  const reasonOf = (name: string) => g.dimensions.find(d => d.name === name)?.reason ?? ''
+  return `check not performed: ${names.map(n => `${n} (${reasonOf(n)})`).join(', ')}. h: rescan`
+}
 
 const overviewFacts = (grades: Grades) => {
   const overalls = grades.repos.map(r => overallIn(grades, r.path))
@@ -217,11 +225,11 @@ export function repoBody(el: El, I: Icons, m: HealthModel, grades: Grades, barCe
       </Text>
     )
   }
-  const unverified = m.current.notVerified.length > 0 ? (
-    <Text key="unverified" color={AMBER} wrap="truncate-end">{`${I.warn} not verified: ${m.current.notVerified.join('; ')}`}</Text>
-  ) : null
+  const notPerformed = notPerformedLine(m.current)
+  const unverified = notPerformed ?? (m.current.notVerified.length > 0 ? `not verified: ${m.current.notVerified.join('; ')}. h: rescan` : null)
+  const warning = unverified === null ? null : <Text key="unverified" color={AMBER} wrap="wrap">{`${I.warn} ${unverified}`}</Text>
   const tests = testsRow(el, I, m.current.tests ?? null, barCells)
-  return [...m.current.dimensions.map((d, i) => dimensionRow(el, I, d, i, barCells)), tests, unverified]
+  return [...m.current.dimensions.map((d, i) => dimensionRow(el, I, d, i, barCells)), tests, warning]
 }
 
 export type HealthData = {

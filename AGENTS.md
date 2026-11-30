@@ -105,6 +105,7 @@ Examples (keep the ones that apply):
 | `grade.arch_break` | 10 | Points that architecture loses for each `arch:check` break. |
 | `grade.queued` | 5 | Points that known issues lose for each item in the handoff Queue. |
 | `grade.accepted` | 2 | Points that known issues lose for each finding accepted on purpose (baseline allow list). |
+| `grade.marker` | 2 | Points that known issues lose for each FIXME, HACK, XXX or BUG comment in the source (TODO is listed, not scored). |
 | `grade.max_age_min` | 30 | Minutes a cached grade for the same `HEAD` stays valid. |
 
 ## Test scope

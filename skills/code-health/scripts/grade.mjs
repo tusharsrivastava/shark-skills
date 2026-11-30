@@ -6,11 +6,14 @@
  *                 over ccn.block
  *   architecture  100 - grade.arch_break x breaks
  *   security      100 - grade.sec_error x errors - grade.sec_warning x warnings; any error caps the grade at C
- *   known issues  100 - grade.queued x queued items - grade.accepted x accepted findings
+ *   known issues  100 - grade.queued x queued items - grade.accepted x accepted findings - grade.marker x issue
+ *                 comments in the code (markers.mjs: FIXME, HACK, XXX, BUG; TODO is listed, not scored)
  *   overall       the mean of the dimensions with data, capped at one band above the worst dimension; none
  *                 without quality or security data. Any blocker caps it at C (owner decision 2026-11-29): a security
  *                 error, an arch:check break, a function over ccn.block, or a main language that no security
- *                 analyzer checks. `overall.cappedBy` names each one, so the side pane shows this grade as it is.
+ *                 analyzer checks. A check that was not performed caps it too (D-20261130-e1c0), for any dimension:
+ *                 an incomplete scan never shows a good grade. `overall.cappedBy` names each one, so the side pane
+ *                 shows this grade as it is; `overall.notPerformed` lists the dimensions.
  *
  * Each weight is a `## Quality budgets` key; DEFAULT_GRADE_BUDGETS holds the defaults.
  */
@@ -22,6 +25,7 @@ export const DEFAULT_GRADE_BUDGETS = {
   "grade.arch_break": 10,
   "grade.queued": 5,
   "grade.accepted": 2,
+  "grade.marker": 2,
   "grade.max_age_min": 30,
 };
 
@@ -91,14 +95,23 @@ export function scoreSecurity(findings, budgets) {
   return { score, grade: gradeOf(score), reason };
 }
 
-/** Known issues from the handoff Queue and the findings accepted on purpose (baseline allow list). */
-export function scoreKnownIssues(queued, accepted, budgets) {
-  if (queued === null && accepted === null) return null;
+function knownIssuesReason({ q, a, markers, hasHandoff }) {
+  const scored = [q && `${q} queued`, a && `${a} accepted`, markers.marked && `${markers.marked} marked in code`].filter(Boolean);
+  const notes = [markers.todo && `${markers.todo} TODO not scored`, !hasHandoff && "no handoff file"].filter(Boolean);
+  return [...(scored.length ? scored : [`none in ${plural(markers.files, "file")}`]), ...notes].join(", ");
+}
+
+/**
+ * Known issues from the scan of the code (markers.mjs), the handoff Queue and the findings accepted on purpose
+ * (baseline allow list). Null without a scan: the check was not performed, whatever the handoff file says.
+ */
+export function scoreKnownIssues(queued, accepted, budgets, markers) {
+  if (!markers) return null;
   const q = queued ?? 0;
   const a = accepted ?? 0;
-  const score = clamp(100 - num(budgets, "grade.queued") * q - num(budgets, "grade.accepted") * a);
-  const reason = q + a === 0 ? "none queued or accepted" : [q && `${q} queued`, a && `${a} accepted`].filter(Boolean).join(", ");
-  return { score, grade: gradeOf(score), reason };
+  const points = num(budgets, "grade.queued") * q + num(budgets, "grade.accepted") * a + num(budgets, "grade.marker") * markers.marked;
+  const score = clamp(100 - points);
+  return { score, grade: gradeOf(score), reason: knownIssuesReason({ q, a, markers, hasHandoff: (queued ?? null) !== null }) };
 }
 
 /** The overall grade: the mean of the dimensions with data, at most one band above the worst of them. */
@@ -114,21 +127,39 @@ export function scoreOverall(dimensions) {
 
 /**
  * All grades from gathered inputs. A dimension without data has score null and names what adds it.
- * inputs: { functions?, securityFindings?, securityGaps?, archBreaks?, queued?, accepted? }; a missing input is undefined or null.
+ * inputs: { functions?, securityFindings?, securityGaps?, archBreaks?, queued?, accepted?, markers?, failures? }; a
+ * missing input is undefined or null. `failures` gives, for a dimension whose check failed, the reason.
  */
 /** Why security has no score: the languages that no analyzer covers (languages.mjs), or no analyze:full row. */
 const securityMissing = (gaps) => (gaps?.length ? `not checked for ${gaps.join(", ")}: no security analyzer in analyze:full covers it` : "add the analyze:full row");
 
+/** The dimensions whose check did not run. A language gap in security has its own blocker. */
+const notPerformedIn = (inputs) =>
+  [
+    ["quality", inputs.functions],
+    ["architecture", inputs.archBreaks],
+    ["security", inputs.securityGaps?.length ? [] : inputs.securityFindings],
+    ["known issues", inputs.markers],
+  ]
+    .filter(([, data]) => data === null || data === undefined)
+    .map(([name]) => name);
+
 export function grade(inputs, budgets = {}) {
+  const failed = inputs.failures ?? {};
+  // A language that no analyzer checks says more than a command that failed.
+  const reasonOf = (name, missing) => (name === "security" && inputs.securityGaps?.length ? missing : (failed[name] ?? missing));
   const dims = [
-    ["quality", scoreQuality(inputs.functions ?? [], budgets), "add the analyze:full row"],
+    ["quality", scoreQuality(inputs.functions ?? [], budgets), inputs.functions ? "no functions found" : "add the analyze:full row"],
     ["architecture", scoreArchitecture(inputs.archBreaks, budgets), "add the arch:check row"],
     ["security", inputs.securityGaps?.length ? null : scoreSecurity(inputs.securityFindings, budgets), securityMissing(inputs.securityGaps)],
-    ["known issues", scoreKnownIssues(inputs.queued ?? null, inputs.accepted ?? null, budgets), "add a handoff file"],
-  ].map(([name, r, missing]) => (r ? { name, ...r } : { name, score: null, grade: null, reason: missing, missing: true }));
+    ["known issues", scoreKnownIssues(inputs.queued ?? null, inputs.accepted ?? null, budgets, inputs.markers), "not a git repository"],
+  ].map(([name, r, missing]) => (r ? { name, ...r } : { name, score: null, grade: null, reason: reasonOf(name, missing), missing: true }));
   // Quality and security carry the overall grade: without either, it would claim more than was measured.
   const core = dims.filter((d) => (d.name === "quality" || d.name === "security") && !d.missing);
-  return { overall: core.length ? capOverall(scoreOverall(dims), blockersOf(inputs, budgets)) : null, dimensions: dims };
+  if (!core.length) return { overall: null, dimensions: dims };
+  const notPerformed = notPerformedIn(inputs);
+  const overall = capOverall(scoreOverall(dims), blockersOf(inputs, budgets));
+  return { overall: notPerformed.length ? { ...overall, notPerformed } : overall, dimensions: dims };
 }
 
 /** What blocks a merge in the inputs, one phrase each (grade.mjs header); none, an empty list. */
@@ -136,11 +167,13 @@ export function blockersOf(inputs, budgets = {}) {
   const errors = (inputs.securityFindings ?? []).filter((f) => f.level === "error").length;
   const overBlock = (inputs.functions ?? []).filter((fn) => fn.ccn > num(budgets, "ccn.block")).length;
   const breaks = inputs.archBreaks ?? 0;
+  const notPerformed = notPerformedIn(inputs);
   return [
     errors && plural(errors, "security error"),
     breaks && plural(breaks, "rule break"),
     overBlock && `${plural(overBlock, "function")} over ccn.block`,
     inputs.securityGaps?.length && `security not checked for ${inputs.securityGaps.join(", ")}`,
+    notPerformed.length && `check not performed: ${notPerformed.join(", ")}`,
   ].filter(Boolean);
 }
 
@@ -156,7 +189,7 @@ export function withTests(result, run) {
   const cause = run.failed > 0 ? plural(run.failed, "failing test") : run.cut && run.failing ? "failing tests (output cut)" : null;
   if (cause && result.overall) {
     const cap = capOverall(result.overall, [cause]);
-    out.overall = { ...cap, cappedBy: [...(result.overall.cappedBy ?? []), ...cap.cappedBy] };
+    out.overall = { ...result.overall, ...cap, cappedBy: [...(result.overall.cappedBy ?? []), ...cap.cappedBy] };
   }
   return out;
 }

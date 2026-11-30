@@ -34,6 +34,7 @@ import { fileURLToPath } from "node:url";
 import { depcruiseToSarif, isDepcruise } from "./depcruise2sarif.mjs";
 import { importLinterToSarif, isImportLinter } from "./importlinter2sarif.mjs";
 import { securityGaps } from "./languages.mjs";
+import { scanMarkers } from "./markers.mjs";
 import { readTestRun, testCommand } from "./test-runs.mjs";
 // Other skills reach languages.mjs through this shared file (.dependency-cruiser.cjs, SHARED): doctor uses them.
 export { coveredLanguages, LANGS, mainLanguages, SECURITY_TOOLS } from "./languages.mjs";
@@ -236,17 +237,21 @@ function readSource(cwd, file) {
  * @param {{ file?: string, base?: string }[]} sides Placeholder values, one set for each side.
  * The commands run with the shark tool folder first on PATH (toolenv.mjs), so `opengrep` and `lizard` need no PATH
  * setup on the machine.
- * @returns {{ log: object, errors: string[], failed: boolean }[]} One result for each side.
+ * @returns {{ log: object, errors: string[], failedCmds: string[], failed: boolean }[]} One result for each side:
+ *   `failedCmds` is the command of each error; `failed` when no command gave a log.
  */
 export function runSides(cmds, sides, { cwd, timeoutMs = 600000, budgets = DEFAULT_BUDGETS, env = toolEnv() } = {}) {
   const deadline = Date.now() + timeoutMs;
-  const res = sides.map(() => ({ logs: [], errors: [] }));
+  const res = sides.map(() => ({ logs: [], errors: [], failedCmds: [] }));
   const tmp = mkdtempSync(join(tmpdir(), "shark-health-"));
   try {
     cmds.forEach((cmd, i) => {
       const left = deadline - Date.now();
       if (left <= 0) {
-        res.forEach((r) => r.errors.push(`timed out before \`${cmd.split(" ")[0]}\``));
+        res.forEach((r) => {
+          r.errors.push(`timed out before \`${cmd.split(" ")[0]}\``);
+          r.failedCmds.push(cmd);
+        });
         return;
       }
       const f = (k, name) => join(tmp, `${name}-${i}-${k}`);
@@ -263,19 +268,23 @@ export function runSides(cmds, sides, { cwd, timeoutMs = 600000, budgets = DEFAU
         const read = (name) => (existsSync(f(k, name)) ? readFileSync(f(k, name), "utf8") : "");
         if (timedOut && !existsSync(f(k, "rc"))) {
           res[k].errors.push(`\`${cmd.split(" ")[0]}\` timed out`);
+          res[k].failedCmds.push(cmd);
           return;
         }
         const status = Number(read("rc").trim() || 1);
         const text = cmd.includes("{out}") && existsSync(f(k, "out")) ? read("out") : read("stdout");
         const out = parseOutput({ text, cmd, status, stderr: read("stderr"), budgets, cwd });
         if (out.log) res[k].logs.push(out.log);
-        else res[k].errors.push(out.error);
+        else {
+          res[k].errors.push(out.error);
+          res[k].failedCmds.push(cmd);
+        }
       });
     });
   } finally {
     rmSync(tmp, { recursive: true, force: true });
   }
-  return res.map((r) => ({ log: { version: "2.1.0", runs: r.logs.flatMap((l) => l.runs) }, errors: r.errors, failed: r.logs.length === 0 && r.errors.length > 0 }));
+  return res.map((r) => ({ log: { version: "2.1.0", runs: r.logs.flatMap((l) => l.runs) }, errors: r.errors, failedCmds: r.failedCmds, failed: r.logs.length === 0 && r.errors.length > 0 }));
 }
 
 /** Runs the commands of one row once. */
@@ -437,7 +446,7 @@ function finishSide(project, relPath, side, run) {
     read,
     functions,
   );
-  const result = { findings, functions, errors: run.errors, failed: run.failed };
+  const result = { findings, functions, errors: run.errors, failedCmds: run.failedCmds, failed: run.failed };
   if (side.cacheFile && !run.failed && !run.errors.length) writeJson(side.cacheFile, result);
   return result;
 }
@@ -657,16 +666,17 @@ function fullFindings(project) {
     const flat = fingerprint(flatten(run.log, { root: project.root }), read, fns);
     const marked = generatedPaths(project.root, [...new Set([...flat, ...fns].map((x) => x.file))]);
     const kept = (x) => !marked.has(x.file);
-    return { findings: flat.filter(kept), functions: fns.filter(kept), errors: run.errors, failed: run.failed };
+    return { findings: flat.filter(kept), functions: fns.filter(kept), errors: run.errors, failedCmds: run.failedCmds, failed: run.failed };
   }
   const cmds = project.commands["analyze:file"];
   if (!cmds) return null;
-  const out = { findings: [], functions: [], errors: [], failed: false };
+  const out = { findings: [], functions: [], errors: [], failedCmds: [], failed: false };
   for (const f of trackedSources(project)) {
     const r = analyzeFile(project, f, { cmds });
     out.findings.push(...r.findings);
     out.functions.push(...r.functions);
     out.errors.push(...r.errors.map((e) => `${f}: ${e}`));
+    out.failedCmds.push(...(r.failedCmds ?? []));
   }
   return out;
 }
@@ -885,13 +895,15 @@ const gradeText = (g) =>
 
 /**
  * Grades the repository (grade.mjs): a full scan for quality and security, arch:check for architecture, the
- * handoff Queue and the accepted findings for known issues. The result is cached in the cache folder; a cached
- * result for the same HEAD and working tree younger than grade.max_age_min is returned without a scan, unless `force`.
+ * issue comments, the handoff Queue and the accepted findings for known issues. The result is cached in the cache
+ * folder; a cached result for the same HEAD and working tree younger than grade.max_age_min is returned without a
+ * scan, unless `force`. A result with a failed check is not cached: the next read tries again.
  */
 /** A cached grade for this HEAD and working tree that is younger than `grade.max_age_min`, or null. */
 // 2: the overall grade carries the blocker cap (cappedBy); a grade cached before it is graded again.
 // 3: the cache key holds the working tree too (`tree`), so an uncommitted edit grades again (D-20261129-5a76).
-const GRADE_FORMAT = 3;
+// 4: a check that was not performed caps the grade, and known issues scans the code (D-20261130-e1c0, -fe1a).
+const GRADE_FORMAT = 4;
 
 /**
  * A fingerprint of the uncommitted state: each changed or untracked path with its size and change time. An edit, a
@@ -926,20 +938,41 @@ function cachedGrade(file, head, tree, maxAgeMs) {
   }
 }
 
+/** The issue comments of the source files, tracked or new (markers.mjs); null outside a git repository. */
+function issueMarkers(project) {
+  const listed = git(project.root, ["ls-files", "--cached", "--others", "--exclude-standard"]);
+  if (listed === null || listed === undefined) return null;
+  const files = listed.split("\n").filter((p) => p && SOURCE_EXT.test(p));
+  return scanMarkers(project.root, withoutGenerated(project.root, files));
+}
+
+/**
+ * The quality and security inputs of the full scan. A failed Lizard command leaves quality without data, and any
+ * other failed command leaves security without data: a scan that did not run never counts as "no findings".
+ */
+function addFullScan(project, inputs, notVerified) {
+  const full = fullFindings(project);
+  if (!full) return;
+  const reason = [...new Set(full.errors)].slice(0, 2).join("; ");
+  const hasFailed = (isQuality) => full.failed || full.failedCmds.some((c) => /\blizard\b/i.test(c) === isQuality);
+  notVerified.push(...full.errors);
+  if (hasFailed(true)) inputs.failures.quality = reason;
+  else inputs.functions = full.functions;
+  if (hasFailed(false)) inputs.failures.security = reason;
+  else inputs.securityFindings = full.findings.filter((f) => category(f) === "sec");
+}
+
 /** The facts that grade() scores: null for a dimension that has no data. */
 function gradeInputs(project, notVerified) {
-  const inputs = { functions: null, securityFindings: null, archBreaks: null, queued: queuedItems(project), accepted: null };
-  const full = fullFindings(project);
-  if (full?.failed) notVerified.push(...full.errors);
-  else if (full) {
-    inputs.functions = full.functions;
-    inputs.securityFindings = full.findings.filter((f) => category(f) === "sec");
-  }
+  const inputs = { functions: null, securityFindings: null, archBreaks: null, queued: queuedItems(project), accepted: null, markers: issueMarkers(project), failures: {} };
+  addFullScan(project, inputs, notVerified);
   const arch = project.commands["arch:check"];
   if (arch) {
     const run = runRow(arch, {}, { cwd: project.root, budgets: project.budgets });
-    if (run.failed) notVerified.push(...run.errors);
-    else inputs.archBreaks = flatten(run.log, { root: project.root }).length;
+    if (run.errors.length) {
+      notVerified.push(...run.errors);
+      inputs.failures.architecture = run.errors.join("; ");
+    } else inputs.archBreaks = flatten(run.log, { root: project.root }).length;
   }
   if (existsSync(baselinePath(project.root))) inputs.accepted = loadBaseline(project.root).allow?.length ?? 0;
   inputs.securityGaps = securityGaps(trackedSources(project), project.commands["analyze:full"] ?? project.commands["analyze:file"] ?? [], project.root);
@@ -958,8 +991,10 @@ export function cmdGrade(project, { force = false } = {}) {
     return { code: EXIT.CLEAN, grade: graded, text: gradeText(graded) };
   }
   const notVerified = [];
-  const result = { ...grade(gradeInputs(project, notVerified), project.budgets), format: GRADE_FORMAT, at: Date.now(), head, tree, notVerified };
-  writeJson(file, result);
+  const inputs = gradeInputs(project, notVerified);
+  const result = { ...grade(inputs, project.budgets), format: GRADE_FORMAT, at: Date.now(), head, tree, notVerified };
+  if (Object.keys(inputs.failures).length) rmSync(file, { force: true });
+  else writeJson(file, result);
   const graded = withTests(result, tests);
   return { code: EXIT.CLEAN, grade: graded, notVerified, text: gradeText(graded) };
 }

@@ -22,6 +22,11 @@ function agents({ file = true, budgets = "" } = {}) {
   return `# AGENTS.md: demo\n\n## Commands\n\n| Key | Command | Limit or note |\n| --- | --- | --- |\n| \`gate:fast\` | \`pytest\` | |\n${row}\n${budgets}\n## Invariants\n`;
 }
 
+// A complete project: every dimension has a check. Without it the grade is at most C (D-20261130-e1c0).
+const NO_BREAKS = `echo '{"version":"2.1.0","runs":[]}'`;
+const rows = (more = "") => ({ "AGENTS.local.md": `## Commands\n\n| Key | Command | Limit or note |\n| --- | --- | --- |\n| \`arch:check\` | \`${NO_BREAKS}\` | |\n${more}` });
+const ARCH_OK = rows();
+
 function repo(files, opts) {
   const dir = mkdtempSync(join(tmpdir(), "health-test-"));
   dirs.push(dir);
@@ -488,7 +493,7 @@ describe("the last test run", () => {
   });
 
   test("failing tests cap the grade at C; the next green run lifts the cap without a new scan", () => {
-    const dir = repo({ "a.py": SAFE });
+    const dir = repo({ "a.py": SAFE, ...ARCH_OK });
     main(["grade", "--force"], dir);
     recordTestRun(dir, "pytest", "==== 2 failed, 8 passed in 1.0s ====");
     const red = main(["grade"], dir).grade;
@@ -505,7 +510,7 @@ describe("the last test run", () => {
 
 describe("a cut test run (D-20261129-29e5)", () => {
   test("it replaces an older green run: never a stale A+; visible failures cap the grade", () => {
-    const dir = repo({ "a.py": SAFE });
+    const dir = repo({ "a.py": SAFE, ...ARCH_OK });
     main(["grade", "--force"], dir);
     recordTestRun(dir, "pytest", "==== 10 passed in 1.0s ====");
     const cut = recordTestRun(dir, "pytest | tail -5", "FAILED tests/test_a.py::test_x - AssertionError\n");
@@ -532,7 +537,7 @@ describe("handoff", () => {
 // D-20261129-5a76: key it on HEAD plus the working tree).
 describe("the grade cache and the working tree", () => {
   test("an uncommitted edit grades again; no change reuses the cache", () => {
-    const dir = repo({ "src/q.py": SAFE });
+    const dir = repo({ "src/q.py": SAFE, ...ARCH_OK });
     assert.equal(main(["grade", "--force"], dir).grade.overall.grade, "A+");
     assert.equal(main(["grade"], dir).grade.cached, true);
     write(dir, { "src/q.py": branches("mine", 30) });
@@ -544,9 +549,101 @@ describe("the grade cache and the working tree", () => {
   });
 
   test("a new untracked source file grades again", () => {
-    const dir = repo({ "src/q.py": SAFE });
+    const dir = repo({ "src/q.py": SAFE, ...ARCH_OK });
     main(["grade", "--force"], dir);
     write(dir, { "src/new.py": branches("fresh", 30) });
     assert.notEqual(main(["grade"], dir).grade.cached, true);
+  });
+});
+
+const dimOf = (g, name) => g.dimensions.find((d) => d.name === name);
+const withCrash = (run) => {
+  process.env.FAKE_SAST_CRASH = "1";
+  try {
+    return run();
+  } finally {
+    delete process.env.FAKE_SAST_CRASH;
+  }
+};
+
+// Seen 2026-11-30: one session saw the tools as missing, and that grade stayed in the cache after they were back.
+describe("a grade with a failed check", () => {
+  test("is not cached: the next read scans again, without --force", () => {
+    const dir = repo({ "src/q.py": SAFE, ...ARCH_OK });
+    const bad = withCrash(() => main(["grade"], dir).grade);
+    assert.equal(dimOf(bad, "security").grade, null);
+    const good = main(["grade"], dir).grade;
+    assert.notEqual(good.cached, true);
+    assert.equal(good.overall.grade, "A+");
+  });
+
+  test("a forced scan that fails also drops the older good grade", () => {
+    const row = `| \`analyze:full\` | \`node ${SAST} src/q.py\` and \`node ${LIZ} src/q.py\` | |\n`;
+    const dir = repo({ "src/q.py": SAFE, ...rows(row) });
+    assert.equal(main(["grade", "--force"], dir).grade.overall.grade, "A+");
+    withCrash(() => {
+      assert.equal(main(["grade", "--force"], dir).grade.overall.grade, "C");
+      const again = main(["grade"], dir).grade;
+      assert.notEqual(again.cached, true);
+    });
+  });
+
+  for (const [key, arg] of [["analyze:file", "{file}"], ["analyze:full", "src/q.py"]]) {
+    test(`one failed analyzer of ${key}: its dimension is not performed, never "no findings"`, () => {
+      const dir = repo({ "src/q.py": SAFE, ...rows(`| \`${key}\` | \`node ${SAST} ${arg}\` and \`node ${LIZ} ${arg}\` | |\n`) });
+      const g = withCrash(() => main(["grade", "--force"], dir).grade);
+      assert.equal(dimOf(g, "security").grade, null);
+      assert.match(dimOf(g, "security").reason, /exit 5/);
+      assert.equal(dimOf(g, "quality").grade, "A+");
+      assert.equal(g.overall.grade, "C");
+      assert.deepEqual(g.overall.notPerformed, ["security"]);
+      assert.ok(g.notVerified.length > 0);
+    });
+  }
+
+  test("an arch:check with one failed command is not performed", () => {
+    const arch = rows()["AGENTS.local.md"].replace("` | |", "` and `no-such-tool` | |");
+    const dir = repo({ "src/q.py": SAFE, "AGENTS.local.md": arch });
+    const g = main(["grade", "--force"], dir).grade;
+    assert.equal(dimOf(g, "architecture").grade, null);
+    assert.match(dimOf(g, "architecture").reason, /not installed/);
+  });
+});
+
+// Owner decision D-20261130-fe1a: the known-issues check scans the code, so it runs in every repository.
+describe("the known-issues scan", () => {
+  const issues = (dir) => dimOf(main(["grade", "--force"], dir).grade, "known issues");
+  const py = (word, rest = "") => `# ${word}${rest}\n`;
+
+  test("counts FIXME, HACK, XXX and BUG comments of tracked and new source files; TODO is listed", () => {
+    const dir = repo({ "a.py": `${py("FIXME", ": one")}x = 1  ${py("HACK", "(me): two")}${py("TODO", ": later")}`, "b.js": `/* ${"XXX"} three */\n// ${"BUG"} four\n`, "notes.md": py("FIXME", ": not source"), ...ARCH_OK });
+    write(dir, { "new.py": py("FIXME", " five") });
+    const d = issues(dir);
+    assert.equal(d.score, 90);
+    assert.equal(d.reason, "5 marked in code, 1 TODO not scored, no handoff file");
+  });
+
+  test("a word inside a string, a name or a sentence is not a marker", () => {
+    const dir = repo({ "a.py": `m = "${py("FIXME", ': text"')}BUG = 1\n# the HACK list\n# BUGS: none\n`, ...ARCH_OK });
+    assert.equal(issues(dir).score, 100);
+  });
+
+  test("a project without a handoff file is checked; a generated file does not count", () => {
+    const dir = repo({ "a.py": SAFE, "gen.py": py("FIXME", ": x"), ".gitattributes": "gen.py linguist-generated=true\n", ...ARCH_OK });
+    const g = main(["grade", "--force"], dir).grade;
+    assert.equal(dimOf(g, "known issues").reason, "none in 1 file, no handoff file");
+    assert.equal(g.overall.grade, "A+");
+  });
+
+  test("outside a git repository the check is not performed", () => {
+    const dir = mkdtempSync(join(tmpdir(), "health-nogit-"));
+    dirs.push(dir);
+    write(dir, { "AGENTS.md": agents(), "a.py": SAFE });
+    assert.equal(issues(dir).grade, null);
+  });
+
+  test("grade.marker sets the points", () => {
+    const dir = repo({ "a.py": py("FIXME", ": x"), ...ARCH_OK }, { budgets: "## Quality budgets\n\n| Key | Default | Meaning |\n| --- | --- | --- |\n| `grade.marker` | 10 | x |\n" });
+    assert.equal(issues(dir).score, 90);
   });
 });
