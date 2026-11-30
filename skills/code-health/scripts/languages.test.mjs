@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, describe, test } from "node:test";
-import { coveredLanguages, mainLanguages, SECURITY_TOOLS, securityGaps } from "./languages.mjs";
+import { coveredLanguages, isSource, LANGS, mainLanguages, SECURITY_TOOLS, securityGaps } from "./languages.mjs";
 
 // Seen 2026-11-29: the kit ships opengrep starter rules for Python and JS/TS only. On a Go project, opengrep ran with
 // no rule for Go (and a Lizard-only row ran no security check at all), and the grade said security A+.
@@ -70,5 +70,41 @@ describe("SECURITY_TOOLS", () => {
     assert.match(SECURITY_TOOLS.python.file, /\{file\}/);
     assert.match(SECURITY_TOOLS.go.full, /^gosec -fmt sarif -no-fail \.\/\.\.\.$/);
     assert.equal(SECURITY_TOOLS.go.file, null);
+  });
+});
+
+// Seen 2026-11-30: the source files came from a second list that had PHP, Swift and others; a PHP project then had no
+// main language, so no gap, and security graded A+ with Python rules only. LANGS is the one list now.
+describe("one language list", () => {
+  test("each source file has exactly one language", () => {
+    const names = "py pyi js mjs cjs jsx ts tsx mts cts go rs java kt kts scala rb php cs c h cc cpp cxx hpp swift m mm lua dart vue svelte sol ex exs erl";
+    for (const ext of names.split(" ")) {
+      const file = `src/a.${ext}`;
+      assert.equal(isSource(file), true, ext);
+      assert.equal(Object.values(LANGS).filter((re) => re.test(file)).length, 1, ext);
+      assert.equal(mainLanguages([file]).length, 1, ext);
+    }
+    assert.equal(isSource("README.md"), false);
+  });
+
+  test("a PHP project with Python rules only is not checked; PHP rules close the gap", () => {
+    const root = rules({ "py.yaml": "rules:\n  - languages: [python]\n", "php.yaml": "rules:\n  - languages: [php]\n" });
+    const files = Array(3).fill("a.php");
+    assert.deepEqual(securityGaps(files, ["opengrep scan -f py.yaml ."], root), ["php"]);
+    assert.deepEqual(securityGaps(files, ["opengrep scan -f php.yaml ."], root), []);
+  });
+
+  // Measured 2026-11-30 with opengrep: a java rule reads no .kt file, a c rule no .cpp file, a js rule no .vue file.
+  test("a rule covers its own language only: Kotlin is not Java, C++ is not C, Vue is not JavaScript", () => {
+    const root = rules({ "r.yaml": "rules:\n  - languages: [java, c, javascript]\n", "own.yaml": "rules:\n  - languages: [kotlin, cpp]\n" });
+    const gaps = (ext, file = "r.yaml") => securityGaps(Array(3).fill(`a.${ext}`), [`opengrep scan -f ${file} .`], root);
+    assert.deepEqual([gaps("kt"), gaps("cpp"), gaps("vue")], [["kotlin"], ["cpp"], ["vue"]]);
+    assert.deepEqual([gaps("java"), gaps("c"), gaps("ts")], [[], [], []]);
+    assert.deepEqual([gaps("kt", "own.yaml"), gaps("cpp", "own.yaml")], [[], []]);
+  });
+
+  test("a C++ project's .h files are C++ headers, not a second language", () => {
+    assert.deepEqual(mainLanguages(["a.cpp", "b.cpp", "c.cpp", "a.h", "b.h", "c.h"]), ["cpp"]);
+    assert.deepEqual(mainLanguages(["a.c", "b.c", "a.h"]), ["c"]);
   });
 });

@@ -12,23 +12,46 @@
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
 
-/** Source files by language (doctor uses it for the debuggers and the rules too). */
+/**
+ * Source files by language: the one list of the kit. What counts as a source file (isSource) and what each security
+ * check must cover both come from it, so a file cannot be graded without a language. Doctor uses it for the debuggers
+ * and the rules too. One extension, one language: an opengrep rule reads only the files of its own language (measured
+ * 2026-11-30: java reads no .kt, c no .cpp, javascript no .vue).
+ */
 export const LANGS = {
   python: /\.(py|pyi)$/i,
   javascript: /\.(js|mjs|cjs|jsx)$/i,
   typescript: /\.(ts|tsx|mts|cts)$/i,
   go: /\.go$/i,
   rust: /\.rs$/i,
-  java: /\.(java|kt|kts)$/i,
+  java: /\.java$/i,
+  kotlin: /\.(kt|kts)$/i,
+  scala: /\.scala$/i,
   ruby: /\.rb$/i,
+  php: /\.php$/i,
   csharp: /\.cs$/i,
-  c: /\.(c|h|cc|cpp|cxx|hpp)$/i,
+  c: /\.(c|h)$/i,
+  cpp: /\.(cc|cpp|cxx|hpp)$/i,
+  swift: /\.swift$/i,
+  objectivec: /\.(m|mm)$/i,
+  lua: /\.lua$/i,
+  dart: /\.dart$/i,
+  vue: /\.vue$/i,
+  svelte: /\.svelte$/i,
+  solidity: /\.sol$/i,
+  elixir: /\.(ex|exs)$/i,
+  erlang: /\.erl$/i,
 };
+
+const languageOf = (file) => Object.keys(LANGS).find((l) => LANGS[l].test(file));
+
+/** Whether a file is source code, in any language of LANGS. */
+export const isSource = (file) => languageOf(file) !== undefined;
 
 // One security language for each LANGS entry: a JS rule set checks TypeScript too.
 const SECURITY_LANG = { typescript: "javascript" };
 // The names that opengrep rule files use in `languages:`, as LANGS names.
-const RULE_LANG = { js: "javascript", ts: "javascript", typescript: "javascript", golang: "go", py: "python", "c#": "csharp", kotlin: "java", cpp: "c", "c++": "c" };
+const RULE_LANG = { js: "javascript", ts: "javascript", typescript: "javascript", golang: "go", py: "python", "c#": "csharp", kt: "kotlin", "c++": "cpp", sol: "solidity", ex: "elixir" };
 
 /**
  * The maintained, openly licensed security analyzer that shark suggests for a language, tested with its real SARIF
@@ -93,8 +116,9 @@ export function coveredLanguages(cmds, root) {
  */
 export function mainLanguages(files) {
   const counts = {};
+  const hasCpp = files.some((f) => LANGS.cpp.test(f));
   for (const f of files) {
-    const lang = Object.keys(LANGS).find((l) => LANGS[l].test(f));
+    const lang = hasCpp && /\.h$/i.test(f) ? "cpp" : languageOf(f); // a header of a C++ project is C++
     if (lang) counts[SECURITY_LANG[lang] ?? lang] = (counts[SECURITY_LANG[lang] ?? lang] ?? 0) + 1;
   }
   const total = Object.values(counts).reduce((a, b) => a + b, 0);

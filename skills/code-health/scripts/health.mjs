@@ -33,11 +33,11 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { depcruiseToSarif, isDepcruise } from "./depcruise2sarif.mjs";
 import { importLinterToSarif, isImportLinter } from "./importlinter2sarif.mjs";
-import { securityGaps } from "./languages.mjs";
+import { isSource, securityGaps } from "./languages.mjs";
 import { scanMarkers } from "./markers.mjs";
 import { readTestRun, testCommand } from "./test-runs.mjs";
 // Other skills reach languages.mjs through this shared file (.dependency-cruiser.cjs, SHARED): doctor uses them.
-export { coveredLanguages, LANGS, mainLanguages, SECURITY_TOOLS } from "./languages.mjs";
+export { coveredLanguages, isSource, LANGS, mainLanguages, SECURITY_TOOLS } from "./languages.mjs";
 import { isLizard, lizardToSarif, parseLizard } from "./lizard2sarif.mjs";
 import { category, displayRule, fingerprint, flatten, functionsOf, hash, LEVELS, parseSarif, toSarif } from "./sarif.mjs";
 import { toolEnv } from "./toolenv.mjs";
@@ -55,8 +55,6 @@ export const DEFAULT_BUDGETS = {
   "hook.review": "on",
   ...DEFAULT_GRADE_BUDGETS,
 };
-export const SOURCE_EXT =
-  /\.(py|pyi|js|mjs|cjs|jsx|ts|tsx|mts|cts|go|rs|java|kt|kts|scala|rb|php|cs|c|h|cc|cpp|cxx|hpp|swift|m|mm|lua|dart|vue|svelte|sol|ex|exs|erl)$/i;
 const PROJECT_FILES = ["CLAUDE.md", "AGENTS.md", ".claude/CLAUDE.md"];
 // A file of this machine, not committed: its `## Commands` rows and `## Quality budgets` win, key by key, over the
 // project file's. For a repository whose project file is shared text (a template), or a person who tries rows first.
@@ -580,7 +578,7 @@ function changedFiles(project, base) {
   const untracked = git(root, ["ls-files", "--others", "--exclude-standard"]) ?? "";
   const files = [...new Set([...tracked.split("\n"), ...untracked.split("\n")])]
     .map((s) => s.trim())
-    .filter((p) => p && SOURCE_EXT.test(p) && existsSync(join(root, p)));
+    .filter((p) => p && isSource(p) && existsSync(join(root, p)));
   return withoutGenerated(root, files);
 }
 
@@ -654,7 +652,7 @@ export function cmdDiff(project, { base = "HEAD" } = {}) {
 }
 
 function trackedSources(project) {
-  return withoutGenerated(project.root, (git(project.root, ["ls-files"]) ?? "").split("\n").filter((p) => p && SOURCE_EXT.test(p)));
+  return withoutGenerated(project.root, (git(project.root, ["ls-files"]) ?? "").split("\n").filter((p) => p && isSource(p)));
 }
 
 function fullFindings(project) {
@@ -942,7 +940,7 @@ function cachedGrade(file, head, tree, maxAgeMs) {
 function issueMarkers(project) {
   const listed = git(project.root, ["ls-files", "--cached", "--others", "--exclude-standard"]);
   if (listed === null || listed === undefined) return null;
-  const files = listed.split("\n").filter((p) => p && SOURCE_EXT.test(p));
+  const files = listed.split("\n").filter((p) => p && isSource(p));
   return scanMarkers(project.root, withoutGenerated(project.root, files));
 }
 

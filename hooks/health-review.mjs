@@ -194,7 +194,7 @@ function activeProjects(h, all) {
 
 /** The files of each project that changed since their last review. Sets the base of a project that has none. */
 function pendingWork(h, active, state) {
-  const isSource = (p) => h.SOURCE_EXT.test(p);
+  const isSource = (p) => h.isSource(p);
   const work = [];
   for (const { project, key } of active) {
     state.bases[key] ??= git(project.root, ["rev-parse", "HEAD"]).trim() || "HEAD";
