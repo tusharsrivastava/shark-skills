@@ -8,10 +8,13 @@
  *
  * <data> is the plugin data folder that Claude Code gives to hooks and MCP servers (`CLAUDE_PLUGIN_DATA`,
  * `~/.claude/plugins/data/<plugin>-<marketplace>/`). A script that the agent runs by hand does not get that variable.
- * So the SessionStart hook records the plugin root in the data folder (`plugin-root`), and a script finds the folder
- * whose record names its own plugin root. Without a record: the folder from the install path of the plugin.
+ * So the SessionStart hook records the plugin root in the data folder, and a script finds the folder that has a record
+ * of its own plugin root. Every copy of the kit that is loaded with --plugin-dir shares one data folder, so each root
+ * has its own record file (`plugin-roots/<hash>`). `plugin-root` holds the last root, for older readers and the side
+ * pane. Without a record: the folder from the install path of the plugin.
  */
-import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { delimiter, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -19,7 +22,10 @@ import { fileURLToPath } from "node:url";
 export const PLUGIN_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
 
 const id = (s) => s.replace(/[^\w.-]/g, "-");
-const RECORD = "plugin-root";
+const RECORD = "plugin-root"; // the last root
+const RECORDS = "plugin-roots"; // one file for each root
+
+const recordName = (root) => createHash("sha256").update(root).digest("hex").slice(0, 16);
 
 function real(p) {
   try {
@@ -35,11 +41,33 @@ const configDir = (env) => env.CLAUDE_CONFIG_DIR || join(env.HOME || homedir(), 
 export function recordDataDir(env = process.env, pluginRoot = PLUGIN_ROOT) {
   if (!env.CLAUDE_PLUGIN_DATA) return false;
   mkdirSync(env.CLAUDE_PLUGIN_DATA, { recursive: true });
-  writeFileSync(join(env.CLAUDE_PLUGIN_DATA, RECORD), `${real(pluginRoot)}\n`);
+  const root = real(pluginRoot);
+  const records = join(env.CLAUDE_PLUGIN_DATA, RECORDS);
+  mkdirSync(records, { recursive: true });
+  writeFileSync(join(records, recordName(root)), `${root}\n`);
+  writeFileSync(join(env.CLAUDE_PLUGIN_DATA, RECORD), `${root}\n`);
+  removeDeadRecords(records);
   return true;
 }
 
-/** The data folder whose record names this plugin root, or null. */
+/** Removes the records of kit copies that are gone, so the folder does not grow. */
+function removeDeadRecords(records) {
+  for (const name of readdirSync(records)) {
+    const recordedRoot = readRecord(join(records, name));
+    if (recordedRoot && !existsSync(recordedRoot)) rmSync(join(records, name), { force: true });
+  }
+}
+
+/** The root that a record file holds, or null. */
+function readRecord(path) {
+  try {
+    return readFileSync(path, "utf8").trim() || null;
+  } catch {
+    return null;
+  }
+}
+
+/** The data folder that has a record of this plugin root, or null. */
 function recorded(env, root) {
   const base = join(configDir(env), "plugins", "data");
   let names = [];
@@ -48,14 +76,8 @@ function recorded(env, root) {
   } catch {
     return null;
   }
-  for (const name of names) {
-    try {
-      if (readFileSync(join(base, name, RECORD), "utf8").trim() === root) return join(base, name);
-    } catch {
-      /* no record */
-    }
-  }
-  return null;
+  const hasRecord = (data) => readRecord(join(data, RECORDS, recordName(root))) === root || readRecord(join(data, RECORD)) === root;
+  return names.map((name) => join(base, name)).find(hasRecord) ?? null;
 }
 
 /** The plugin data folder of shark. */

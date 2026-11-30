@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, describe, test } from "node:test";
@@ -183,6 +183,34 @@ describe("the shark tool folder", () => {
     assert.equal(dataDir({ HOME: home }, root), data);
     assert.equal(dataDir({ HOME: home }, tmp()), join(home, ".claude/plugins/data/shark-local"), "another root has no record");
     assert.equal(recordDataDir({}, root), false, "no record without CLAUDE_PLUGIN_DATA");
+  });
+  // Seen 2026-11-30: a second copy of the kit (--plugin-dir) took over the one record of the shared data folder, and
+  // the first copy then reported its installed tools as missing.
+  test("two copies of the kit share one data folder: each keeps its own record", () => {
+    const home = tmp();
+    const [first, second] = [tmp(), tmp()];
+    const data = join(home, ".claude/plugins/data/shark-inline");
+    recordDataDir({ CLAUDE_PLUGIN_DATA: data }, first);
+    recordDataDir({ CLAUDE_PLUGIN_DATA: data }, second);
+    assert.equal(dataDir({ HOME: home }, first), data);
+    assert.equal(dataDir({ HOME: home }, second), data);
+  });
+  test("a record of an older kit version (one plugin-root file) is still read", () => {
+    const home = tmp();
+    const root = tmp();
+    const data = join(home, ".claude/plugins/data/shark-inline");
+    mkdirSync(data, { recursive: true });
+    writeFileSync(join(data, "plugin-root"), `${realpathSync(root)}\n`);
+    assert.equal(dataDir({ HOME: home }, root), data);
+  });
+  test("the record of a copy that is gone is removed at the next session start", () => {
+    const home = tmp();
+    const [gone, kept] = [tmp(), tmp()];
+    const data = join(home, ".claude/plugins/data/shark-inline");
+    recordDataDir({ CLAUDE_PLUGIN_DATA: data }, gone);
+    rmSync(gone, { recursive: true });
+    recordDataDir({ CLAUDE_PLUGIN_DATA: data }, kept);
+    assert.equal(readdirSync(join(data, "plugin-roots")).length, 1);
   });
   test("is shark-local for a plugin loaded from a folder", () => {
     assert.equal(dataDir({ HOME: "/h" }, "/src/shark-skills"), "/h/.claude/plugins/data/shark-local");
