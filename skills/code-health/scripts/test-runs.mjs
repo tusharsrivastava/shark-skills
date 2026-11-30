@@ -136,6 +136,7 @@ function runnerOf(text) {
 
 /** The test run of one step, or null: its name, the kind of its summary, and what it covers. */
 function testOf({ text, dir }, rows) {
+  if (/\bverify-staged\.mjs\b/.test(text)) return null; // it runs tests on the staged part, and records them itself
   const keyed = rows.find((r) => text.startsWith(r.command));
   const { runner, kind } = runnerOf(text);
   if (!keyed && !runner) return null;

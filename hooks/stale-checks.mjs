@@ -7,11 +7,14 @@
  * - Failing tests or open findings: the user is asked.
  * - Not reviewed or not tested, at a commit: the first try is refused with what to run, so the model can run it. The
  *   same state again asks the user, so a check that cannot run never locks a commit. A push or a pull request asks.
+ * - A commit of a part: the tests must have passed on the staged source itself (skills/commit-blocks verify-staged.mjs),
+ *   not only on the working folder, which still holds the rest.
  */
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { dirname, join, relative, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { withoutHeredocs } from "../skills/code-health/scripts/shell.mjs";
 import { baseOf, dirOf } from "./wide-commits.mjs";
 import { fileList, isReviewed, reviewCommand } from "./health-review.mjs";
@@ -53,11 +56,14 @@ function pushBase(command, dir, kind) {
 
 const lines = (text) => text.split("\n").filter(Boolean);
 
+const COMMITS_ALL = /\bcommit\b[^;&|\n]*\s(-[a-z]*a[a-z]*|--all)(\s|$)/;
+
+/** Whether the command stages files itself. */
+const addsFiles = (text) => /\bgit\s+[^;&|\n]*\badd\b/.test(text) || COMMITS_ALL.test(text);
+
 /** The files that a commit can hold: the staged ones, or every change when the command adds files itself. */
 function commitFiles(command, root) {
-  const text = bare(command);
-  const addsItself = /\bgit\s+[^;&|\n]*\badd\b/.test(text) || /\bcommit\b[^;&|\n]*\s(-[a-z]*a[a-z]*|--all)(\s|$)/.test(text);
-  if (!addsItself) return lines(git(root, ["diff", "--cached", "--name-only", "--no-renames"]));
+  if (!addsFiles(bare(command))) return lines(git(root, ["diff", "--cached", "--name-only", "--no-renames"]));
   return [...lines(git(root, ["diff", "--name-only", "--no-renames", "HEAD"])), ...lines(git(root, ["ls-files", "--others", "--exclude-standard"]))];
 }
 
@@ -72,12 +78,48 @@ function reviewParts(h, project, base, files) {
   };
 }
 
-function testParts(h, project) {
-  const state = h.testState(project);
+const VERIFY = fileURLToPath(new URL("../skills/commit-blocks/scripts/verify-staged.mjs", import.meta.url));
+const TODO = {
+  code: "no test run since the last edit. Run the tests (the gate row of the project)",
+  part: `the staged part is not the code that was tested. Run the tests (the gate row of the project) on it alone: node "${VERIFY}" "<test command>"`,
+  unknown: "this command stages only a part, so the gate cannot see what it commits. Run git add in its own command",
+};
+
+/** What the tests say about the commit: of the staged part, or of the whole folder when the command stages all of it. */
+function testParts(h, project, staging) {
+  const { state, isPart } = staging === "all" ? { state: h.testState(project), isPart: false } : h.stagedTestState(project);
+  if (state === "none") return { todo: [], open: [] };
+  if (staging === "part") return { todo: [TODO.unknown], open: [] };
   return {
-    todo: state === "stale" ? ["no test run since the last edit. Run the tests (the gate row of the project)"] : [],
-    open: state === "red" ? ["tests fail on this code"] : [],
+    todo: state === "stale" ? [isPart ? TODO.part : TODO.code] : [],
+    open: state === "red" ? [`tests fail on ${isPart ? "the staged part" : "this code"}`] : [],
   };
+}
+
+/** Whether a path is one of the paths that the command adds, or in one of its folders. */
+const isAdded = (path, added) => added.some((p) => path === p || path.startsWith(`${p}/`));
+
+/** The paths that `git add` steps name, relative to the root; null when a step chooses hunks or a path has a wildcard. */
+function addedPaths(text, dir, root) {
+  const words = [...text.matchAll(/\bgit\s+(?:-C\s+\S+\s+)?add\s+([^;&|\n]*)/g)].flatMap((m) => m[1].trim().split(/\s+/));
+  if (words.some((w) => /^(-p|--patch|-i|--interactive|-e|--edit|-N|--intent-to-add|Q)$|[*?$[`]/.test(w))) return null;
+  const here = existsSync(dir) ? realpathSync(dir) : dir; // git gives the root without symbolic links
+  if (words.some((w) => /^(-A|--all)$/.test(w)) && words.every((w) => w.startsWith("-"))) return [""];
+  return words.filter((w) => !w.startsWith("-")).map((w) => relative(root, resolve(here, w)));
+}
+
+/** What a commit command stages: "staged" (the index as it is), "all" (every changed source file) or "part" (not known). */
+function stagingOf(command, { dir, root, isSource }) {
+  const text = bare(command);
+  if (!addsFiles(text)) return "staged";
+  const untracked = lines(git(root, ["ls-files", "--others", "--exclude-standard"])).filter(isSource);
+  const changed = [...lines(git(root, ["diff", "--name-only", "--no-renames"])).filter(isSource), ...untracked];
+  const added = /\bgit\s+[^;&|\n]*\badd\b/.test(text) ? addedPaths(text, dir, root) : [];
+  if (added === null) return "part";
+  const isAll = (path) => added.includes("") || isAdded(path, added);
+  const rest = changed.filter((path) => !isAll(path));
+  const left = COMMITS_ALL.test(text) ? rest.filter((path) => untracked.includes(path)) : rest;
+  return left.length ? "part" : "all";
 }
 
 /** Whether this state of the project is new here; it is remembered, so the second try of the same state is not new. */
@@ -95,11 +137,11 @@ function isNewState(project, text) {
 }
 
 /** The answer before a commit, or null. */
-function commitAnswer(h, project, command) {
+function commitAnswer(h, project, command, dir) {
   const files = commitFiles(command, project.root).filter(h.isSource);
   if (!files.length) return null;
   const review = reviewParts(h, project, "HEAD", new Set(files));
-  const tests = testParts(h, project);
+  const tests = testParts(h, project, stagingOf(command, { dir, root: project.root, isSource: h.isSource }));
   const open = [...tests.open, ...review.open];
   const todo = [...review.todo, ...tests.todo];
   if (!open.length && !todo.length) return null;
@@ -136,7 +178,7 @@ export async function decide(input) {
 function answerFor(h, command, { kind, dir }) {
   const project = h.loadProject(dir);
   if (!isReviewed(h, project) || !project.gitDir) return null;
-  return kind === "commit" ? commitAnswer(h, project, command) : pushAnswer(h, project, command, { dir, kind });
+  return kind === "commit" ? commitAnswer(h, project, command, dir) : pushAnswer(h, project, command, { dir, kind });
 }
 
 function main() {

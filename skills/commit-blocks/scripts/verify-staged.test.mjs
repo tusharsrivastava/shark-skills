@@ -1,0 +1,106 @@
+import assert from "node:assert/strict";
+import { execFileSync, spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { after, describe, test } from "node:test";
+import { fileURLToPath } from "node:url";
+import { recordTestRun } from "../../code-health/scripts/health.mjs";
+
+const SCRIPT = fileURLToPath(new URL("./verify-staged.mjs", import.meta.url));
+const dirs = [];
+after(() => dirs.forEach((d) => rmSync(d, { recursive: true, force: true })));
+const git = (cwd, ...args) => execFileSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
+const write = (dir, files) => {
+  for (const [name, text] of Object.entries(files)) {
+    mkdirSync(dirname(join(dir, name)), { recursive: true });
+    writeFileSync(join(dir, name), text);
+  }
+};
+const PASS = 'import { test } from "node:test";\ntest("a", () => {});\n';
+function repo() {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), "verify-staged-")));
+  dirs.push(dir);
+  git(dir, "init", "-q", "-b", "main");
+  for (const [k, v] of [["user.email", "t@example.com"], ["user.name", "t"], ["commit.gpgsign", "false"]]) git(dir, "config", k, v);
+  write(dir, { "a.mjs": "export const a = 1;\n", "a.test.mjs": PASS });
+  git(dir, "add", "-A");
+  git(dir, "commit", "-qm", "base");
+  return dir;
+}
+const run = (dir, ...args) => spawnSync("node", [SCRIPT, ...args], { cwd: dir, encoding: "utf8", env: { ...process.env, NODE_TEST_CONTEXT: undefined } });
+const record = (dir) => {
+  const file = join(dir, ".git", "shark-health", "staged-tests.json");
+  return existsSync(file) ? Object.values(JSON.parse(readFileSync(file, "utf8"))).map((r) => r.state) : [];
+};
+
+describe("verify-staged", () => {
+  test("runs the command on the staged part only, and leaves the folder, the index and the worktrees as they were", () => {
+    const dir = repo();
+    write(dir, { "a.mjs": "export const a = 2;\n", "new.mjs": "export const n = 1;\n", "not-staged.mjs": "x\n" });
+    git(dir, "add", "a.mjs", "new.mjs");
+    write(dir, { "a.mjs": "export const a = 3;\n" });
+    const before = git(dir, "status", "--porcelain");
+    const r = run(dir, "cat a.mjs && ls && node --test");
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(r.stdout, /a = 2/);
+    assert.match(r.stdout, /new\.mjs/);
+    assert.doesNotMatch(r.stdout, /not-staged/);
+    assert.equal(git(dir, "status", "--porcelain"), before);
+    assert.equal(git(dir, "worktree", "list").split("\n").length, 1);
+    assert.deepEqual(record(dir), ["green"]);
+  });
+  test("a failing command: its exit code, a red record, and no worktree left", () => {
+    const dir = repo();
+    write(dir, { "a.test.mjs": PASS.replace("{}", '{ throw new Error("x"); }') });
+    git(dir, "add", "-A");
+    assert.equal(run(dir, "node --test").status, 1);
+    assert.deepEqual(record(dir), ["red"]);
+    assert.equal(git(dir, "worktree", "list").split("\n").length, 1);
+  });
+  test("a red summary with exit 0 (a pipe) is red", () => {
+    const dir = repo();
+    write(dir, { "a.test.mjs": PASS.replace("{}", '{ throw new Error("x"); }') });
+    git(dir, "add", "-A");
+    run(dir, "node --test | cat");
+    assert.deepEqual(record(dir), ["red"]);
+  });
+  test("a command that runs no tests records nothing and says so", () => {
+    const dir = repo();
+    write(dir, { "a.mjs": "export const a = 2;\n" });
+    git(dir, "add", "-A");
+    const r = run(dir, "echo ok");
+    assert.equal(r.status, 2);
+    assert.match(r.stderr, /no test run/);
+    assert.deepEqual(record(dir), []);
+  });
+  test("a setup that fails stops before the tests", () => {
+    const dir = repo();
+    write(dir, { "a.mjs": "export const a = 2;\n" });
+    git(dir, "add", "-A");
+    const r = run(dir, "--setup", "exit 7", "node --test");
+    assert.equal(r.status, 2);
+    assert.match(r.stderr, /setup failed/);
+    assert.deepEqual(record(dir), []);
+  });
+  test("an index that changes during the run records nothing", () => {
+    const dir = repo();
+    write(dir, { "a.mjs": "export const a = 2;\n" });
+    git(dir, "add", "-A");
+    write(dir, { "a.mjs": "export const a = 9;\n" });
+    const r = run(dir, `node --test && git -C ${dir} add a.mjs`);
+    assert.equal(r.status, 2);
+    assert.match(r.stderr, /staged part changed/);
+    assert.deepEqual(record(dir), []);
+  });
+  test("usage: no command, and outside a repository", () => {
+    assert.equal(run(repo()).status, 2);
+    const plain = mkdtempSync(join(tmpdir(), "verify-staged-"));
+    dirs.push(plain);
+    assert.equal(run(plain, "node --test").status, 2);
+  });
+  test("the call itself is no test run of the working folder", () => {
+    const dir = repo();
+    assert.equal(recordTestRun(dir, `node ${SCRIPT} "node --test"`, "ℹ pass 1\nℹ fail 0\n", { exit: "ok" }), null);
+  });
+});

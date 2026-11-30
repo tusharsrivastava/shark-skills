@@ -107,15 +107,15 @@ changes of another person, and `git stash pop` applies the newest entry, also wh
 nothing.
 
 ```bash
-git add <paths for this commit>
-WT="$(mktemp -d)/wt"                         # outside the repository
-git worktree add --detach --quiet "$WT" HEAD  # a clean checkout of the last commit
-git diff --cached --binary | git -C "$WT" apply --index   # only the staged change, new files included
-(cd "$WT" && <setup>)                         # `setup` (AGENTS.md > Commands), if the checkout needs it
-(cd "$WT" && <gate:scoped <paths>>)           # the gate on exactly what you will commit
-git worktree remove --force "$WT"
+git add <paths for this commit>               # its own command: the commit gate looks at the staged part
+VERIFY="${CLAUDE_PLUGIN_ROOT:-<directory of this skill>/../..}/skills/commit-blocks/scripts/verify-staged.mjs"
+node "$VERIFY" --setup "<setup>" "<gate:scoped <paths>>"   # the gate on exactly what you will commit
 git commit                                    # only if the gate was green
 ```
+
+The script puts HEAD and the staged change in a temporary worktree outside the repository, runs the gate there, removes the
+worktree, and records the result. `--setup` is the `setup` command, only when the checkout needs it. The commit gate
+(`stale-checks`) accepts a part only with that record.
 
 `git diff --cached` is the exact content of the next commit, and `HEAD` is exactly its parent. Thus the
 temporary worktree holds what a clean checkout of the new commit will hold. Your working tree and your index do

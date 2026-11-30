@@ -28,7 +28,10 @@ decide:
 
 "Later" ends at `git commit`: a commit with a failing test breaks bisect. The hook `stale-checks` refuses the first try
 when the source files of the commit are not reviewed, or when no test ran since the last edit (in a project with a test
-row or a recorded run), and names what to run. The same state again, failing tests, or open findings ask the user. A
+row or a recorded run), and names what to run. The same state again, failing tests, or open findings ask the user. When the
+staged source is not the working folder (a part of a split), the tests must have passed on the staged part alone: run
+`verify-staged.mjs "<test command>"` (`shark:commit-blocks`). Run `git add` of a part in its own command, so that the gate
+can see it. The review reads the files of the working folder, also for a part. A
 `git push` and a `gh pr create` ask for stale files and open findings. Stale is computed from the content of the files, the rows, the budgets, the rules and the accepted
 findings, so a commit of reviewed work stays reviewed. In a multi-repo workspace each repository in `## Repositories`
 counts, with its own project file. `hook.review: off` turns both hooks off.

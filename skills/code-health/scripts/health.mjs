@@ -913,6 +913,24 @@ const queuedItems = (project) => handoffFacts(project)?.queue ?? null;
 
 // ---------------------------------------------------------------- test runs
 
+/** The NUL-separated lines of a git command. */
+const listed = (project, args) => (git(project.root, args) ?? "").split("\0").filter(Boolean);
+
+/** Each source file of the index with its blob id. */
+function stagedBlobs(project) {
+  const blobs = new Map();
+  for (const line of listed(project, ["ls-files", "-s", "-z"])) {
+    const [meta, path] = line.split("\t");
+    if (isSource(path)) blobs.set(path, meta.split(" ")[1]);
+  }
+  return blobs;
+}
+
+const fingerprintOf = (blobs) => hash([...blobs].sort().join("\n"), 24);
+
+/** The fingerprint of the source code that the next commit will hold: sourceFingerprint of the index. */
+export const stagedFingerprint = (project) => (project.gitDir ? fingerprintOf(stagedBlobs(project)) : null);
+
 const testRunFile = (project) => join(cacheDir(project), "tests.json");
 
 /**
@@ -921,18 +939,14 @@ const testRunFile = (project) => join(cacheDir(project), "tests.json");
  */
 function sourceFingerprint(project) {
   if (!project.gitDir) return null;
-  const list = (args) => (git(project.root, args) ?? "").split("\0").filter(Boolean);
-  const blobs = new Map();
-  for (const line of list(["ls-files", "-s", "-z"])) {
-    const [meta, path] = line.split("\t");
-    if (isSource(path)) blobs.set(path, meta.split(" ")[1]);
-  }
+  const list = (args) => listed(project, args);
+  const blobs = stagedBlobs(project);
   const edited = [...list(["diff", "--name-only", "-z"]), ...list(["ls-files", "--others", "--exclude-standard", "-z"])].filter(isSource);
   for (const path of new Set(edited)) if (!existsSync(join(project.root, path))) blobs.delete(path);
   const present = [...new Set(edited)].filter((p) => existsSync(join(project.root, p)));
   const ids = present.length ? (git(project.root, ["hash-object", "--stdin-paths"], { input: present.join("\n") }) ?? "").trim().split("\n") : [];
   present.forEach((p, i) => blobs.set(p, ids[i]));
-  return hash([...blobs].sort().join("\n"), 24);
+  return fingerprintOf(blobs);
 }
 
 /** The part of a run that the grade shows. */
@@ -981,9 +995,51 @@ export function testState(project) {
   if (!last && !hasRow) return "none";
   const runs = currentRuns(project, last);
   if (runs.some(isRed)) return "red";
+  return runs.some((run) => isCounted(run) && isGateRun(project, run)) ? "green" : "stale";
+}
+
+/** Whether a run counts for the state: a run of a `gate:*` row, in a project that has one. */
+function isGateRun(project, run) {
   const gates = Object.keys(project.commands).filter((key) => key.startsWith("gate:"));
-  const counts = (run) => isCounted(run) && (!gates.length || gates.includes(run.name));
-  return runs.some(counts) ? "green" : "stale";
+  return !gates.length || gates.includes(run.name);
+}
+
+const STAGED_KEPT = 20; // the staged parts that the record keeps
+const stagedRunFile = (project) => join(cacheDir(project), "staged-tests.json");
+
+function readStagedRuns(project) {
+  try {
+    return JSON.parse(readFileSync(stagedRunFile(project), "utf8"));
+  } catch {
+    return {}; // none yet, or a broken file
+  }
+}
+
+/**
+ * Records the tests of a staged part that ran alone (skills/commit-blocks verify-staged.mjs): "green", "red", or
+ * "partial" when no gate row ran. `run`: { code (stagedFingerprint), command, output, exit, dir }. Null when the command
+ * runs no tests.
+ */
+export function recordStagedRun(project, { code, command, output, exit, dir }) {
+  const runs = readTestRuns(command, output, testRows(project), dir, exit === 0 ? "ok" : "failed");
+  if (!runs.length) return null;
+  const green = runs.some((run) => isGateRun(project, run)) ? "green" : "partial";
+  const state = exit !== 0 || runs.some(isRed) ? "red" : green;
+  const kept = Object.entries(readStagedRuns(project)).filter(([old]) => old !== code).slice(1 - STAGED_KEPT);
+  writeJson(stagedRunFile(project), Object.fromEntries([...kept, [code, { state, command, at: Date.now() }]]));
+  return state;
+}
+
+/**
+ * The test state of the code that the next commit will hold: testState when the working folder has exactly that source
+ * code, else the state of a run on the staged part alone ("none" in a project without tests).
+ */
+export function stagedTestState(project) {
+  const state = testState(project);
+  const code = stagedFingerprint(project);
+  if (state === "none" || code === sourceFingerprint(project)) return { state, isPart: false };
+  const own = readStagedRuns(project)[code]?.state;
+  return { state: own === "green" || own === "red" ? own : "stale", isPart: true };
 }
 
 /**

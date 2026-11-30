@@ -9,6 +9,7 @@ import { main as health, recordTestRun } from "../skills/code-health/scripts/hea
 import { decide, kindsOf } from "./stale-checks.mjs";
 
 // D-20261130-5803: the model may say later at a stop, but not at git commit, git push or gh pr create.
+const VERIFY = fileURLToPath(new URL("../skills/commit-blocks/scripts/verify-staged.mjs", import.meta.url));
 const HOOK = fileURLToPath(new URL("./stale-checks.mjs", import.meta.url));
 const TD = fileURLToPath(new URL("../skills/code-health/scripts/testdata/", import.meta.url));
 const dirs = [];
@@ -157,14 +158,77 @@ describe("the commit gate", () => {
     assert.equal(await commit(reviewed(work())), null);
   });
 
-  test("the rest of a split stays silent: a commit of a part changes no content", async () => {
-    const dir = work();
-    write(dir, { "src/r.py": SAFE });
-    tested(reviewed(dir));
-    assert.equal(await commit(dir), null);
-    git(dir, "commit", "-qm", "part one");
-    git(dir, "add", "-A");
-    assert.equal(await commit(dir), null);
+  // D-20261130-5819: the gate checked the working folder, so a part of a split could fail alone and land all the same.
+  describe("a commit of a part", () => {
+    const split = () => {
+      const dir = work();
+      write(dir, { "src/r.py": SAFE });
+      return tested(reviewed(dir));
+    };
+    const env = { ...process.env, NODE_TEST_CONTEXT: undefined }; // else the inner `node --test` reports to this run
+    const verify = (dir, command) => spawnSync("node", [VERIFY, command], { cwd: dir, encoding: "utf8", env });
+
+    test("the working folder is tested, the staged part is not: refused with the command, then the user is asked", async () => {
+      const dir = split();
+      const first = await commit(dir);
+      assert.equal(first.decision, "deny");
+      assert.match(first.reason, /staged part is not the code that was tested[^;]*verify-staged\.mjs/);
+      assert.equal((await commit(dir)).decision, "ask");
+    });
+    test("the staged part passed alone: silent; the rest is the tested folder: silent", async () => {
+      const dir = split();
+      const r = verify(dir, "node --test");
+      assert.equal(r.status, 0, r.stdout + r.stderr);
+      assert.equal(await commit(dir), null);
+      git(dir, "commit", "-qm", "part one");
+      git(dir, "add", "-A");
+      assert.equal(await commit(dir), null);
+    });
+    test("the staged part failed alone: the user is asked at once", async () => {
+      const dir = split();
+      assert.notEqual(verify(dir, "node --test src/r.py && pytest-that-is-not-there").status, 0);
+      const r = await commit(dir);
+      assert.deepEqual([r.decision, /tests fail on the staged part/.test(r.reason)], ["ask", true]);
+    });
+    test("a new staged edit after the check is not covered", async () => {
+      const dir = split();
+      verify(dir, "node --test");
+      write(dir, { "src/q.py": SAFE + "# later\n" });
+      git(dir, "add", "src/q.py");
+      reviewed(dir);
+      assert.match((await commit(dir)).reason, /staged part/);
+    });
+    test("red tests of the rest of the work do not stop a part that passed alone", async () => {
+      const dir = split();
+      verify(dir, "node --test");
+      recordTestRun(dir, "pytest", "==== 1 failed, 2 passed in 0.1s ====");
+      assert.equal(await commit(dir), null);
+    });
+    test("git add of some paths in the same command: what it stages is not known, so it goes in its own command", async () => {
+      const dir = split();
+      git(dir, "reset", "-q");
+      assert.match((await commit(dir, "git add src/q.py && git commit -m x")).reason, /git add in its own command/);
+      assert.match((await commit(dir, "git commit -am x")).reason, /git add in its own command/, "src/r.py is untracked");
+      assert.equal(await commit(dir, "git add -A && git commit -m x"), null);
+      assert.equal(await commit(dir, "git add src/q.py src/r.py && git commit -m x"), null);
+      assert.equal(await commit(dir, "git add src && git commit -m x"), null);
+      assert.match((await commit(dir, "git add -p src && git commit -m x")).reason, /git add in its own command/);
+    });
+    test("a text file that is not staged is no part: silent", async () => {
+      const dir = tested(reviewed(work()));
+      write(dir, { "NOTES.md": "x\n" });
+      assert.equal(await commit(dir), null);
+    });
+    test("a project with a gate row: the gate must run on the staged part", async () => {
+      const dir = work(SAFE + "# new\n", `${AGENTS}| \`gate:fast\` | \`node --test --test-reporter=tap\` | |\n`);
+      write(dir, { "src/r.py": SAFE });
+      recordTestRun(dir, "node --test --test-reporter=tap", "# pass 3\n# fail 0\n");
+      reviewed(dir);
+      verify(dir, "node --test");
+      assert.match((await commit(dir)).reason, /staged part/);
+      assert.equal(verify(dir, "node --test --test-reporter=tap").status, 0);
+      assert.equal(await commit(dir), null);
+    });
   });
 
   test("a commit of text only is silent; git add in the same command counts all changes", async () => {
