@@ -47,6 +47,16 @@ describe('the open issues in the pane', () => {
     await ui.unmount()
   })
 
+  test('a pane of 24 rows: the last block is one line with its name and state, and no block is cut', async ($, on) => {
+    on('session.model', () => ({ value: 'claude-opus-5-5' }))
+    on('state.get', (_, e) => ({ value: stored(e.key) }))
+    const ui = await $.ui.mount(pane(24))
+    expect((await ui.find({ type: 'Text', text: /WAITING/ }))?.text).toContain('nothing open')
+    expect(await ui.find({ type: 'Text', text: /No questions wait/ })).toBeUndefined()
+    expect(await ui.find({ type: 'Text', text: /known issues +/ })).toBeDefined()
+    await ui.unmount()
+  })
+
   test('a short block lists none', async ($, on) => {
     on('session.model', () => ({ value: 'claude-opus-5-5' }))
     on('state.get', (_, e) => ({ value: stored(e.key) }))

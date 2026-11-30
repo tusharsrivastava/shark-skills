@@ -29,6 +29,7 @@ export type PanelFrame = {
   focused: boolean // the block that holds the keys draws a bold frame
   width: number // the columns inside the frame
   height?: number // a fixed height when docked (the split), else the content's
+  compact?: boolean // a short pane: the header line only
   grows?: boolean // takes the rows left over in the dock, so no empty row stays under the footer
 }
 
@@ -74,6 +75,13 @@ export const hasRoomForFooter = (height: number | undefined) => height === undef
 /** Draws one block: header, rule, area, footer; framed when docked. A block that is too short drops its footer. */
 export function panel(el: El, spec: PanelSpec, frame: PanelFrame): RenderChildren {
   const { Box } = el
+  if (frame.compact === true) {
+    return (
+      <Box key={spec.key} paddingX={2} height={1} flexShrink={0} flexDirection="column" overflow="hidden">
+        {header(el, spec)}
+      </Box>
+    )
+  }
   const footer = spec.footer === undefined || !hasRoomForFooter(frame.height) ? null : spec.footer
   if (!frame.framed) {
     return (

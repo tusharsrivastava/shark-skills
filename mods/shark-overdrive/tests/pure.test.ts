@@ -130,6 +130,29 @@ describe('layoutOf', () => {
     expect(parseSections('health,waiting,session')).toEqual(['health', 'waiting', 'session'])
   })
 
+  // Seen 2026-11-30: at 24 rows every growing block had 6 rows (2 of content, no footer).
+  test('a short pane: the first blocks in the setting that fit are full, the others are one line each', async () => {
+    const at = (bodyRows: number, order = 'session,health,waiting') => {
+      const l = layoutOf({ ...base, sections: parseSections(order), bodyRows })
+      return [l.order.map(n => (l.isCompact(n) ? `${n}:1` : `${n}:${l.heightOf(n) ?? 'own'}`)).join(' '), l.rowsUsed <= bodyRows]
+    }
+    expect(at(60)).toEqual(['session:own health:25 waiting:25', true])
+    expect(at(30)).toEqual(['session:own health:10 waiting:10', true])
+    expect(at(24)).toEqual(['session:own health:13 waiting:1', true])
+    expect(at(20)).toEqual(['session:own health:9 waiting:1', true])
+    expect(at(14)).toEqual(['session:own health:1 waiting:1', true])
+    expect(at(8)).toEqual(['session:1 health:1 waiting:1', true])
+    expect(at(24, 'health,waiting,session')).toEqual(['health:10 waiting:10 session:1', true])
+  })
+  test('a short pane with a block that keeps its content height (not graded): it counts too', async () => {
+    const l = layoutOf({ ...base, sections: parseSections('session,health,waiting'), hasGrades: false, bodyRows: 24 })
+    expect(l.order.map(n => l.isCompact(n))).toEqual([false, false, true])
+    expect(l.rowsUsed <= 24).toBe(true)
+  })
+  test('mini and inline have no short layout', async () => {
+    expect(layoutOf({ ...base, layout: 'mini', bodyRows: 10 }).isCompact('waiting')).toBe(false)
+  })
+
   test('mini and inline: no frames, no fixed heights', async () => {
     expect(layoutOf({ ...base, layout: 'mini' }).isDock).toBe(false)
     expect(layoutOf({ ...base, placement: 'inline' }).heightOf('waiting')).toBe(undefined)

@@ -317,22 +317,39 @@ export type LayoutInput = {
 }
 const HEADER_ROWS = 3 // sentence, legend, line
 const UNGRADED_HEALTH_ROWS = 8 // frame, header, rule, one line, live line, rule, footer
+const GROWING_MIN_ROWS = 8 // frame, header, rule, two rows, rule, footer
+
+// The blocks of a short pane, in the order of the setting: a block that fits is drawn whole, when one line stays for each
+// block after it; the others are one line with their name and state.
+function wholeBlocks(order: Section[], room: number, rowsOf: (name: Section) => number): Section[] {
+  let left = room
+  return order.filter((name, i) => {
+    const isWhole = rowsOf(name) + (order.length - i - 1) <= left
+    left -= isWhole ? rowsOf(name) : 1
+    return isWhole
+  })
+}
 
 export function layoutOf(d: LayoutInput) {
   const isDock = d.placement === 'dock' && d.layout !== 'mini'
   const order = d.sections
-  const top: Section[] = order.filter(name => name !== 'session')
-  const sessionRows = order.includes('session') ? 2 + 2 + 3 + (d.hasHandoff ? 1 : 0) : 0 // frame, header + rule, rows[, next]
-  const fixedHealth = top.includes('health') && !d.hasGrades
-  const growing = top.filter(name => !(fixedHealth && name === 'health'))
-  const room = d.bodyRows - HEADER_ROWS - sessionRows - (fixedHealth ? UNGRADED_HEALTH_ROWS : 0)
-  const share = growing.length > 0 ? Math.max(4, Math.floor(room / growing.length)) : 0
+  // The rows of a block that keeps its content height; null for one that grows. Session: frame, header + rule, rows[, next].
+  const ownRows = (name: Section) =>
+    name === 'session' ? 2 + 2 + 3 + (d.hasHandoff ? 1 : 0) : name === 'health' && !d.hasGrades ? UNGRADED_HEALTH_ROWS : null
+  const body = d.bodyRows - HEADER_ROWS
+  const whole = isDock ? wholeBlocks(order, body, name => ownRows(name) ?? GROWING_MIN_ROWS) : order
+  const isCompact = (name: Section) => !whole.includes(name)
+  const growing = whole.filter(name => ownRows(name) === null)
+  const fixedRows = order.reduce((rows, name) => rows + (isCompact(name) ? 1 : (ownRows(name) ?? 0)), 0)
+  const room = body - fixedRows
+  const share = growing.length > 0 ? Math.floor(room / growing.length) : 0
   // Math.floor leaves room % n rows; the first growing block takes them, so no empty row stays at the bottom.
   const extra = growing.length > 0 && share * growing.length < room ? room - share * growing.length : 0
   const heightOf = (name: Section) => (isDock && growing.includes(name) ? share + (name === growing[0] ? extra : 0) : undefined)
   // The host's row count and a block's real height can differ by a row; the last block takes the slack.
   const growsOf = (name: Section) => isDock && name === growing.at(-1)
-  return { isDock, order, heightOf, growsOf }
+  const rowsUsed = HEADER_ROWS + fixedRows + growing.reduce((rows, name) => rows + (heightOf(name) ?? 0), 0)
+  return { isDock, order, heightOf, growsOf, isCompact, rowsUsed }
 }
 
 const modeColour = () => (!facts.operatorOn ? MUTED : facts.sharkAgents > 0 ? AMBER : STEEL)
@@ -454,7 +471,7 @@ export const registerBoard = (on: On, chosen: Layout, openAtStart: boolean, orde
           health,
           width,
           issues: board.queued ?? [],
-          height: lay.heightOf('health'),
+          height: lay.isCompact('health') ? 1 : lay.heightOf('health'),
           onFixIssue: text => () => void addLine(fixIssueLine(text, board.handoffPath ?? 'HANDOFF.md')),
           onFix: f => () => void $.prompt.fill({ text: `Fix the code-health finding ${f.file}:${f.line} (${f.ruleId}): ${f.message}`, mode: 'append' }),
           onDetails: () =>
@@ -470,7 +487,7 @@ export const registerBoard = (on: On, chosen: Layout, openAtStart: boolean, orde
         }),
     }
 
-    const frameOf = (name: Section) => ({ framed: lay.isDock, focused: name === 'waiting' && e.props.isFocused, width, height: lay.heightOf(name), grows: lay.growsOf(name) })
+    const frameOf = (name: Section) => ({ framed: lay.isDock, focused: name === 'waiting' && e.props.isFocused, width, height: lay.heightOf(name), grows: lay.growsOf(name), compact: lay.isCompact(name) })
 
     const legendColour: Record<Section, string> = { waiting: AMBER, health: hm.colour, lanes: VIOLET, session: ACCENT }
     const legendName: Record<Section, string> = { waiting: 'waiting', health: 'code health', lanes: 'lanes', session: 'session' }
