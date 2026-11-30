@@ -43,10 +43,16 @@ export const LANGS = {
   erlang: /\.erl$/i,
 };
 
+/** The starter rule file of each language that has one. */
+export const STARTER_RULES = { python: "sec-python.yaml", javascript: "sec-javascript.yaml", typescript: "sec-javascript.yaml" };
+
 const languageOf = (file) => Object.keys(LANGS).find((l) => LANGS[l].test(file));
 
 /** Whether a file is source code, in any language of LANGS. */
 export const isSource = (file) => languageOf(file) !== undefined;
+
+/** The starter rule file for a source file, or null. */
+export const starterRule = (file) => STARTER_RULES[languageOf(file)] ?? null;
 
 // One security language for each LANGS entry: a JS rule set checks TypeScript too.
 const SECURITY_LANG = { typescript: "javascript" };

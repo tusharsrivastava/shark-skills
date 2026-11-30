@@ -18,6 +18,8 @@
  * Each weight is a `## Quality budgets` key; DEFAULT_GRADE_BUDGETS holds the defaults.
  */
 
+import { isBlocking, overLimits } from "./limits.mjs";
+
 export const DEFAULT_GRADE_BUDGETS = {
   "grade.block_fn": 5,
   "grade.sec_error": 25,
@@ -68,10 +70,8 @@ const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 /** Code quality from the functions of a full scan (Lizard): { ccn, nloc, params } each. */
 export function scoreQuality(functions, budgets) {
   if (!functions.length) return null;
-  const over = (fn) =>
-    fn.ccn > num(budgets, "ccn.warn") || fn.nloc > num(budgets, "nloc.warn") || fn.params > num(budgets, "params.warn");
-  const outside = functions.filter(over).length;
-  const blocking = functions.filter((fn) => fn.ccn > num(budgets, "ccn.block")).length;
+  const outside = functions.filter((fn) => overLimits(fn, budgets).length > 0).length;
+  const blocking = functions.filter((fn) => isBlocking(fn, budgets)).length;
   const score = clamp((100 * (functions.length - outside)) / functions.length - num(budgets, "grade.block_fn") * blocking);
   const reason = outside === 0 ? `${plural(functions.length, "function")} in budget` : `${outside} of ${functions.length} over budget${blocking ? `, ${blocking} blocking` : ""}`;
   return { score, grade: gradeOf(score), reason };
@@ -165,7 +165,7 @@ export function grade(inputs, budgets = {}) {
 /** What blocks a merge in the inputs, one phrase each (grade.mjs header); none, an empty list. */
 export function blockersOf(inputs, budgets = {}) {
   const errors = (inputs.securityFindings ?? []).filter((f) => f.level === "error").length;
-  const overBlock = (inputs.functions ?? []).filter((fn) => fn.ccn > num(budgets, "ccn.block")).length;
+  const overBlock = (inputs.functions ?? []).filter((fn) => isBlocking(fn, budgets)).length;
   const breaks = inputs.archBreaks ?? 0;
   const notPerformed = notPerformedIn(inputs);
   return [

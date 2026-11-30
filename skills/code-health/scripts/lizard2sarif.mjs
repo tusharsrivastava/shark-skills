@@ -12,8 +12,8 @@
  * Exit codes: 0 converted; 2 usage error or input that is not Lizard output.
  */
 import { readFileSync } from "node:fs";
+import { COMPLEXITY_DEFAULTS, isBlocking, overLimits } from "./limits.mjs";
 
-export const DEFAULT_BUDGETS = { ccnWarn: 10, ccnBlock: 20, nlocWarn: 60, paramsWarn: 5 };
 
 function csvRows(text) {
   const rows = [];
@@ -137,22 +137,16 @@ export function isLizard(text) {
 }
 
 /** The over-budget results for one function, as absolute checks (no baseline). */
-export function overBudget(fn, budgets = DEFAULT_BUDGETS) {
-  const out = [];
-  if (fn.ccn > budgets.ccnWarn) {
-    out.push({
-      ruleId: "cx-ccn",
-      level: fn.ccn > budgets.ccnBlock ? "error" : "warning",
-      text: `\`${fn.name}\` ccn ${fn.ccn} (budget ${budgets.ccnWarn}).`,
-    });
-  }
-  if (fn.nloc > budgets.nlocWarn) out.push({ ruleId: "cx-nloc", level: "warning", text: `\`${fn.name}\` nloc ${fn.nloc} (budget ${budgets.nlocWarn}).` });
-  if (fn.params > budgets.paramsWarn) out.push({ ruleId: "cx-params", level: "warning", text: `\`${fn.name}\` has ${fn.params} parameters (budget ${budgets.paramsWarn}).` });
-  return out;
+export function overBudget(fn, budgets = COMPLEXITY_DEFAULTS) {
+  return overLimits(fn, budgets).map(({ rule, field, value, budget }) => ({
+    ruleId: rule,
+    level: rule === "cx-ccn" && isBlocking(fn, budgets) ? "error" : "warning",
+    text: field === "params" ? `\`${fn.name}\` has ${value} parameters (budget ${budget}).` : `\`${fn.name}\` ${field} ${value} (budget ${budget}).`,
+  }));
 }
 
 /** Lizard functions to one SARIF log. */
-export function lizardToSarif(functions, budgets = DEFAULT_BUDGETS) {
+export function lizardToSarif(functions, budgets = COMPLEXITY_DEFAULTS) {
   const results = [];
   for (const fn of functions) {
     for (const r of overBudget(fn, budgets)) {
@@ -186,8 +180,8 @@ export function lizardToSarif(functions, budgets = DEFAULT_BUDGETS) {
 }
 
 function main(argv) {
-  const budgets = { ...DEFAULT_BUDGETS };
-  const flags = { "--ccn": "ccnWarn", "--ccn-block": "ccnBlock", "--nloc": "nlocWarn", "--params": "paramsWarn" };
+  const budgets = { ...COMPLEXITY_DEFAULTS };
+  const flags = { "--ccn": "ccn.warn", "--ccn-block": "ccn.block", "--nloc": "nloc.warn", "--params": "params.warn" };
   let file = null;
   for (let i = 0; i < argv.length; i++) {
     if (flags[argv[i]]) {

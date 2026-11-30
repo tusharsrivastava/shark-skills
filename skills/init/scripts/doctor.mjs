@@ -17,7 +17,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, readdirSync, realpathSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { coveredLanguages, LANGS, LOCAL_FILES, cmdFile, loadProject, mainLanguages, projectOptedIn, SECURITY_TOOLS } from "../../code-health/scripts/health.mjs";
+import { coveredLanguages, LANGS, LOCAL_FILES, cmdFile, loadProject, mainLanguages, projectOptedIn, SECURITY_TOOLS, STARTER_RULES } from "../../code-health/scripts/health.mjs";
 import { readSecretsPolicy, sectionOf } from "../../code-health/scripts/project.mjs";
 import { dataDir, debugpyEnv, PLUGIN_ROOT, toolEnv } from "../../code-health/scripts/toolenv.mjs";
 
@@ -33,8 +33,7 @@ export const PINS = {
   typst: "0.15.1", // shark-overdrive reader only; released 2026-07-17
 };
 
-/** The starter rule file of each language that has one. */
-export const STARTER_RULES = { python: "sec-python.yaml", javascript: "sec-javascript.yaml", typescript: "sec-javascript.yaml" };
+export { STARTER_RULES };
 const IGNORE_DIRS = new Set([".git", "node_modules", ".venv", "venv", "vendor", "dist", "build", "target", "__pycache__", ".shark", "testdata", "fixtures", "_fixtures"]);
 
 // ---------------------------------------------------------------- helpers

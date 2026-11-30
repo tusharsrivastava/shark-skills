@@ -35,14 +35,15 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { depcruiseToSarif, isDepcruise } from "./depcruise2sarif.mjs";
 import { importLinterToSarif, isImportLinter } from "./importlinter2sarif.mjs";
-import { isSource, securityGaps } from "./languages.mjs";
+import { isSource, securityGaps, starterRule } from "./languages.mjs";
+import { COMPLEXITY_DEFAULTS, isBlocking, isWorse, metricsOf } from "./limits.mjs";
 import { scanMarkers } from "./markers.mjs";
 import { cells, findRoot, projectFile, projectText, readCommands, repositories, sectionOf, unquote } from "./project.mjs";
 import { readReviewed, recordReviewed, reviewState, signatures } from "./reviewed.mjs";
 import { covers, readTestRuns, UNKNOWN } from "./test-runs.mjs";
 // Other skills reach languages.mjs through this shared file (.dependency-cruiser.cjs, SHARED): doctor uses them.
 export { readCommands, repositories } from "./project.mjs";
-export { coveredLanguages, isSource, LANGS, mainLanguages, SECURITY_TOOLS } from "./languages.mjs";
+export { coveredLanguages, isSource, LANGS, mainLanguages, SECURITY_TOOLS, STARTER_RULES } from "./languages.mjs";
 import { isLizard, lizardToSarif, parseLizard } from "./lizard2sarif.mjs";
 import { category, displayRule, fingerprint, flatten, functionsOf, hash, LEVELS, parseSarif, toSarif } from "./sarif.mjs";
 import { toolEnv } from "./toolenv.mjs";
@@ -50,11 +51,7 @@ import { DEFAULT_GRADE_BUDGETS, grade, withTests } from "./grade.mjs";
 
 export const EXIT = { CLEAN: 0, NEW: 1, USAGE: 2, MISSING: 3, ANALYZER: 4 };
 export const DEFAULT_BUDGETS = {
-  "ccn.warn": 10,
-  "ccn.block": 20,
-  "ccn.no_increase_over": 10,
-  "nloc.warn": 60,
-  "params.warn": 5,
+  ...COMPLEXITY_DEFAULTS,
   "security.block": "error",
   "digest.max_findings": 5,
   "hook.review": "on",
@@ -150,7 +147,7 @@ function parseOutput({ text, cmd, status, stderr, budgets, cwd }) {
   if (isLizard(text) || (status === 0 && /lizard/.test(cmd) && !String(text).trim())) {
     const fns = parseLizard(text) ?? [];
     return {
-      log: lizardToSarif(fns, { ccnWarn: Number(budgets["ccn.warn"]), ccnBlock: Number(budgets["ccn.block"]), nlocWarn: Number(budgets["nloc.warn"]), paramsWarn: Number(budgets["params.warn"]) }),
+      log: lizardToSarif(fns, budgets),
     };
   }
   if (isDepcruise(text)) return { log: depcruiseToSarif(JSON.parse(text), (f) => readSource(cwd, f)) };
@@ -429,7 +426,7 @@ export function delta(current, base, baseline, budgets, relPath) {
     const old = before.get(fn.key);
     for (const c of complexityChecks(fn, old, budgets).filter((x) => isReported(x, old))) {
       const fp = hash(`${c.rule}|${fn.key}|${c.value}`, 12);
-      if (!allowed.has(fp)) out.push(complexityFinding(fn, old, c, { fp, relPath, block: Number(budgets["ccn.block"]) }));
+      if (!allowed.has(fp)) out.push(complexityFinding(fn, old, c, { fp, relPath, blocks: isBlocking(fn, budgets) }));
     }
   }
   return out;
@@ -444,13 +441,11 @@ function functionsBefore(base, committed) {
 
 /** One check for each complexity metric of a function: over its budget, and worse than before. */
 function complexityChecks(fn, old, budgets) {
-  const warn = Number(budgets["ccn.warn"]);
-  const noInc = Number(budgets["ccn.no_increase_over"]);
-  return [
-    { rule: "cx-ccn", value: fn.ccn, prev: old?.ccn, over: fn.ccn > warn, worse: old && fn.ccn > old.ccn && fn.ccn > noInc, budget: warn },
-    { rule: "cx-nloc", value: fn.nloc, prev: old?.nloc, over: fn.nloc > Number(budgets["nloc.warn"]), worse: old && fn.nloc > old.nloc, budget: budgets["nloc.warn"] },
-    { rule: "cx-params", value: fn.params, prev: old?.params, over: fn.params > Number(budgets["params.warn"]), worse: old && fn.params > old.params, budget: budgets["params.warn"] },
-  ];
+  return metricsOf(fn, budgets).map((m) => ({
+    ...m,
+    prev: old?.[m.field],
+    worse: old && (m.rule === "cx-ccn" ? isWorse(fn, old, budgets) : m.value > old[m.field]),
+  }));
 }
 
 /** A new function over budget, or an old one that got worse (complexity: worse above `ccn.no_increase_over`). */
@@ -459,12 +454,12 @@ function isReported(c, old) {
   return !old || Boolean(c.worse);
 }
 
-function complexityFinding(fn, old, c, { fp, relPath, block }) {
+function complexityFinding(fn, old, c, { fp, relPath, blocks }) {
   const change = old ? `${c.prev} -> ${c.value}` : `${c.value}`;
   return {
     tool: "lizard",
     ruleId: c.rule,
-    level: c.rule === "cx-ccn" && fn.ccn > block ? "error" : "warning",
+    level: c.rule === "cx-ccn" && blocks ? "error" : "warning",
     file: relPath,
     line: fn.start,
     message: `\`${fn.name}\` ${c.rule.slice(3)} ${change} (budget ${c.budget}).`,
@@ -794,18 +789,13 @@ export function cmdBaselineFold(project) {
   return { code: EXIT.CLEAN, text: folded.length ? `code-health: folded ${folded.length} allow entries:\n${folded.join("\n")}` : "code-health: no lane allow entries." };
 }
 
-/** The starter rule file of each source extension that has one. */
-const STARTER_RULES = [
-  [/\.(py|pyi)$/i, "sec-python.yaml"],
-  [/\.(js|mjs|cjs|jsx|ts|tsx|mts|cts)$/i, "sec-javascript.yaml"],
-];
 const RULES_DIR = fileURLToPath(new URL("../rules/", import.meta.url));
 
 /** Copies the starter rules for the languages of the project to .shark/rules/. A file that exists stays as it is. */
 export function cmdRulesAdd(project) {
   const want = new Set();
   for (const f of trackedSources(project)) {
-    for (const [re, file] of STARTER_RULES) if (re.test(f)) want.add(file);
+    if (starterRule(f)) want.add(starterRule(f));
   }
   if (!want.size) return { code: EXIT.CLEAN, text: "code-health: no starter rules for the languages of this project. Write rules with references/rule-authoring.md." };
   const dir = join(project.root, ".shark", "rules");

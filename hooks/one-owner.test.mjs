@@ -3,7 +3,13 @@ import { describe, test } from "node:test";
 import { globWords } from "./deny-secrets.mjs";
 import { outcomes } from "../skills/code-authoring/scripts/test-baseline.mjs";
 import { junitOutcomes } from "../skills/review/scripts/test-bite.mjs";
+import { STARTER_RULES as doctorRules } from "../skills/init/scripts/doctor.mjs";
+import { grade } from "../skills/code-health/scripts/grade.mjs";
+import { DEFAULT_BUDGETS } from "../skills/code-health/scripts/health.mjs";
 import { junitCases, mergeOutcome } from "../skills/code-health/scripts/junit.mjs";
+import { STARTER_RULES, starterRule } from "../skills/code-health/scripts/languages.mjs";
+import { isBlocking, overLimits } from "../skills/code-health/scripts/limits.mjs";
+import { lizardToSarif } from "../skills/code-health/scripts/lizard2sarif.mjs";
 import { withoutHeredocs } from "../skills/code-health/scripts/shell.mjs";
 
 // The audit of 2026-11-30: rules that were written more than once. Each has one owner now; these tests hold them there.
@@ -21,6 +27,25 @@ describe("JUnit", () => {
     }
   });
   test("names are unescaped", () => assert.deepEqual(junitCases(xml(""))[0], { cls: "c", name: "a & b", outcome: "passed" }));
+});
+
+describe("starter rules", () => {
+  test("doctor uses the list of code-health; each file has one rule file by its language", () => {
+    assert.equal(doctorRules, STARTER_RULES);
+    assert.deepEqual(["a.py", "a.ts", "a.mjs", "a.go"].map(starterRule), ["sec-python.yaml", "sec-javascript.yaml", "sec-javascript.yaml", null]);
+  });
+});
+
+describe("limits", () => {
+  const fn = (ccn, nloc = 1, params = 1) => ({ name: "f", file: "a.js", start: 1, ccn, nloc, params });
+  test("the SARIF results and the grade count the same functions", () => {
+    for (const f of [fn(10), fn(11), fn(21), fn(1, 60), fn(1, 61), fn(1, 1, 5), fn(1, 1, 6)]) {
+      const over = overLimits(f, DEFAULT_BUDGETS).map((x) => x.rule);
+      assert.deepEqual(lizardToSarif([f]).runs[0].results.map((r) => r.ruleId), over);
+      assert.equal(grade({ functions: [f], securityFindings: [], archBreaks: 0, markers: { marked: 0, todo: 0, files: 1 } }, DEFAULT_BUDGETS).dimensions[0].score < 100, over.length > 0);
+    }
+    assert.deepEqual([isBlocking(fn(20), DEFAULT_BUDGETS), isBlocking(fn(21), DEFAULT_BUDGETS)], [false, true]);
+  });
 });
 
 describe("heredocs", () => {
