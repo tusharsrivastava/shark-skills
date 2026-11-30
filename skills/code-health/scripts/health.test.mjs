@@ -878,3 +878,87 @@ describe("the test state of the code as it is now", () => {
     assert.equal(state(dir), "none");
   });
 });
+
+// Seen 2026-11-30: the pane showed "1 failing test" while both suites passed. One command ran a suite red and then
+// green (test first), the counts were added up, and no later green run with another text cleared it.
+describe("test runs: one result for each step of a command", () => {
+  const state = (dir) => testState(loadProject(dir));
+  const bun = (pass, fail) => ` ${pass} pass\n ${fail} fail\n`;
+  const node = (pass, fail) => `ℹ pass ${pass}\nℹ fail ${fail}\n`;
+  const setup = () => {
+    const dir = repo({ "a.py": SAFE, "mods/m/x.ts": "export const x = 1;\n", "hooks/h.test.mjs": "//\n" });
+    return dir;
+  };
+
+  test("the same step two times: the last run counts", () => {
+    const dir = setup();
+    recordTestRun(dir, "(cd mods/m && claude plugin test . 2>&1 | grep pass)\npython3 - <<'E'\nx\nE\ncd mods/m && claude plugin test . 2>&1 | grep pass; npx tsc", bun(80, 1) + bun(101, 0));
+    assert.equal(state(dir), "green");
+    assert.deepEqual([lastTestRun(loadProject(dir)).passed, lastTestRun(loadProject(dir)).failed], [101, 0]);
+  });
+
+  test("green and then red in one command is red", () => {
+    const dir = setup();
+    recordTestRun(dir, "claude plugin test . ; claude plugin test .", bun(5, 0) + bun(4, 1));
+    assert.equal(state(dir), "red");
+  });
+
+  test("two suites in one command: each has its own counts, and one red is red", () => {
+    const dir = setup();
+    recordTestRun(dir, "node --test hooks/*.test.mjs 2>&1 | grep -E pass; (cd mods/m && claude plugin test . | tail -2)", node(9, 0) + bun(4, 1));
+    assert.equal(state(dir), "red");
+    recordTestRun(dir, "cd mods/m && claude plugin test .", bun(5, 0));
+    assert.equal(state(dir), "green", "other text, the same step in the same folder");
+  });
+
+  test("the same step in another folder does not clear it", () => {
+    const dir = setup();
+    recordTestRun(dir, "cd mods/m && claude plugin test .", bun(4, 1));
+    recordTestRun(dir, "claude plugin test .", bun(5, 0));
+    assert.equal(state(dir), "red");
+  });
+
+  test("a green run of a whole folder or of everything clears a red run of one file", () => {
+    for (const wide of ["node --test hooks/*.test.mjs skills/x/*.test.mjs", "node --test"]) {
+      const dir = setup();
+      recordTestRun(dir, "node --test --test-name-pattern 'one' hooks/h.test.mjs", node(0, 1));
+      recordTestRun(dir, wide, node(9, 0));
+      assert.equal(state(dir), "green", wide);
+    }
+  });
+
+  test("a green run of one file, or with a name filter, does not clear a wider red run", () => {
+    for (const small of ["node --test hooks/h.test.mjs", "node --test --test-name-pattern one hooks/*.test.mjs", "node --test other/*.test.mjs"]) {
+      const dir = setup();
+      recordTestRun(dir, "node --test hooks/*.test.mjs", node(8, 1));
+      recordTestRun(dir, small, node(1, 0));
+      assert.equal(state(dir), "red", small);
+    }
+  });
+
+  test("a loop can run several suites in one step: the counts are added up, so a red one is never lost", () => {
+    const dir = setup();
+    recordTestRun(dir, "for i in 1 2; do node --test hooks/*.test.mjs | grep -E pass; done", node(8, 1) + node(9, 0));
+    assert.equal(state(dir), "red");
+  });
+
+  test("more summaries than different steps: they are added up, so a red one is never lost", () => {
+    const dir = setup();
+    recordTestRun(dir, "node --test a.test.mjs; node --test b.test.mjs", node(1, 1) + node(2, 0) + node(3, 0));
+    assert.equal(state(dir), "red");
+  });
+
+  test("one of two steps lost its summary: that step is not counted, the other is", () => {
+    const dir = setup();
+    recordTestRun(dir, "node --test hooks/*.test.mjs > out.txt; claude plugin test . | tail -2", bun(5, 0));
+    assert.equal(state(dir), "green");
+    assert.equal(lastTestRun(loadProject(dir)).passed, 5);
+  });
+
+  test("the folder of the shell after the command gives the same step", () => {
+    const dir = setup();
+    recordTestRun(dir, "cd mods/m && claude plugin test .", bun(4, 1));
+    recordTestRun(join(dir, "mods/m"), "cd mods/m && claude plugin test .", bun(5, 0));
+    assert.equal(state(dir), "green");
+  });
+});

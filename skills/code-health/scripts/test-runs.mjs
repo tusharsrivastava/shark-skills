@@ -5,61 +5,66 @@
  * the counts itself, so the pane and the CLI grade could disagree.
  */
 
-const sum = (text, re) => [...text.matchAll(re)].reduce((n, m) => n + Number(m[1]), 0);
+import { existsSync } from "node:fs";
+import { resolve } from "node:path";
+
+const numbers = (text, re) => [...text.matchAll(re)].map((m) => Number(m[1]));
+const sum = (list) => list.reduce((a, b) => a + b, 0);
 const count = (text, re) => (text.match(re) ?? []).length;
 
-// One reader for each runner's summary; the first that matches gives the counts.
+/** The summaries of a runner that prints the pass and the fail count on two lines: one for each run, in order. */
+const pairs = (pass, fail) => (t) => {
+  const passed = numbers(t, pass);
+  const failed = numbers(t, fail);
+  return Array.from({ length: Math.max(passed.length, failed.length) }, (_, i) => ({ passed: passed[i] ?? 0, failed: failed[i] ?? 0 }));
+};
+
+/** The summaries of a runner that prints both counts on one line. */
+const oneLine = (line, pass, fail) => (t) =>
+  t.split("\n").filter((l) => line.test(l)).map((l) => ({ passed: Number(pass.exec(l)?.[1] ?? 0), failed: Number(fail.exec(l)?.[1] ?? 0) }));
+
+// One reader for each kind of summary: every summary in the output, in order.
 const READERS = [
-  // node --test: "ℹ pass 5" and "ℹ fail 0", one pair for each file of the command.
-  { test: /^ℹ (pass|fail) \d+$/m, read: (t) => ({ passed: sum(t, /^ℹ pass (\d+)$/gm), failed: sum(t, /^ℹ fail (\d+)$/gm) }) },
+  // node --test: "ℹ pass 5" and "ℹ fail 0".
+  { kind: "node", read: pairs(/^ℹ pass (\d+)$/gm, /^ℹ fail (\d+)$/gm) },
   // TAP (node --test-reporter=tap, tap, many runners): "# pass 4" and "# fail 2", last in the output.
-  { test: /^# (pass|fail) \d+$/m, read: (t) => ({ passed: sum(t, /^# pass (\d+)$/gm), failed: sum(t, /^# fail (\d+)$/gm) }) },
+  { kind: "node", read: pairs(/^# pass (\d+)$/gm, /^# fail (\d+)$/gm) },
   // vitest: "Tests  2 failed | 118 passed (120)".
-  {
-    test: /^\s*Tests\s+(\d+ failed \| )?\d+ passed/m,
-    read: (t) => ({ passed: sum(t, /^\s*Tests\s+(?:\d+ failed \| )?(\d+) passed/gm), failed: sum(t, /^\s*Tests\s+(\d+) failed/gm) }),
-  },
+  { kind: "vitest", read: oneLine(/^\s*Tests\s+(\d+ failed( \| )?)?(\d+ passed)?/, /(\d+) passed/, /(\d+) failed/) },
   // jest: "Tests:       2 failed, 118 passed, 120 total".
-  { test: /^Tests:\s+/m, read: (t) => ({ passed: sum(t, /^Tests:.*?(\d+) passed/gm), failed: sum(t, /^Tests:.*?(\d+) failed/gm) }) },
+  { kind: "jest", read: oneLine(/^Tests:\s+/, /(\d+) passed/, /(\d+) failed/) },
   // pytest: "==== 3 failed, 120 passed in 1.20s ====".
-  { test: /^=+ .*\d+ (passed|failed).* in [\d.]+s/m, read: (t) => ({ passed: sum(t, /^=+ .*?(\d+) passed/gm), failed: sum(t, /^=+ .*?(\d+) failed/gm) }) },
+  { kind: "pytest", read: oneLine(/^=+ .*\d+ (passed|failed).* in [\d.]+s/, /(\d+) passed/, /(\d+) failed/) },
   // bun and `claude plugin test`: " 76 pass" and " 0 fail" on lines of their own.
-  { test: /^ \d+ pass$/m, read: (t) => ({ passed: sum(t, /^ (\d+) pass$/gm), failed: sum(t, /^ (\d+) fail$/gm) }) },
+  { kind: "bun", read: pairs(/^ (\d+) pass$/gm, /^ (\d+) fail$/gm) },
   // go test -v: one "--- PASS:" or "--- FAIL:" line for each test.
-  { test: /^\s*--- (PASS|FAIL): /m, read: (t) => ({ passed: count(t, /^\s*--- PASS: /gm), failed: count(t, /^\s*--- FAIL: /gm) }) },
+  {
+    kind: "go",
+    read: (t) => (/^\s*--- (PASS|FAIL): /m.test(t) ? [{ passed: count(t, /^\s*--- PASS: /gm), failed: count(t, /^\s*--- FAIL: /gm) }] : []),
+  },
 ];
 
-/** The pass and fail counts in a test command's output, or null when no known summary is in it. */
-export function testCounts(output) {
-  const reader = READERS.find((r) => r.test.test(output));
-  return reader === undefined ? null : reader.read(output);
-}
+/** Every summary in an output: { kind, passed, failed }, in order for each kind. */
+const summariesIn = (output) => READERS.flatMap((r) => r.read(output).filter((c) => c.passed + c.failed > 0 || r.kind !== "vitest").map((c) => ({ kind: r.kind, ...c })));
+
+const total = (list) => ({ passed: sum(list.map((x) => x.passed)), failed: sum(list.map((x) => x.failed)) });
 
 // The lines that mark one failed test in the common runners: Node's spec (✖, but not the header of its failing
 // list), TAP (not ok), pytest's short summary (FAILED), go test -v (--- FAIL:), vitest and jest (FAIL).
 const FAILURE = /^\s*(✖ (?!failing tests:)|not ok \d+|FAILED |--- FAIL: |FAIL\s)/m;
 
-/**
- * What the output of one test run says (decision D-20261129-29e5): the exact counts when a summary is in it; else a
- * run that is not counted (`cut`, the summary was cut by `| tail` or `| grep`), which is `failing` when a failure
- * marker is still there. A cut run is recorded too, so that an older green run never stands for it.
- */
-export function readTestRun(output) {
-  const counts = testCounts(output);
-  return counts ?? { passed: null, failed: null, cut: true, failing: FAILURE.test(output) };
-}
-
-// Test runners, matched at the start of one command step.
+// Test runners, matched at the start of one command step, with the kind of their summary ("any": it depends).
 const RUNNERS = [
-  [/^node\b.*\s--test\b/, "node --test"],
-  [/^(npx\s+)?(pytest|vitest|jest|mocha)\b/, "$2"],
-  [/^go\s+test\b/, "go test"],
-  [/^cargo\s+test\b/, "cargo test"],
-  [/^(npm|pnpm|yarn)(\s+run)?\s+test\b/, "$1 test"],
-  [/^bun\s+test\b/, "bun test"],
-  [/^claude\s+plugin\s+test\b/, "claude plugin test"],
-  [/^make\s+(fast|test|check)\b/, "make $1"],
+  [/^node\b.*\s--test\b/, "node --test", "node"],
+  [/^(npx\s+)?(pytest|vitest|jest|mocha)\b/, "$2", "$2"],
+  [/^go\s+test\b/, "go test", "go"],
+  [/^cargo\s+test\b/, "cargo test", "any"],
+  [/^(npm|pnpm|yarn)(\s+run)?\s+test\b/, "$1 test", "any"],
+  [/^bun\s+test\b/, "bun test", "bun"],
+  [/^claude\s+plugin\s+test\b/, "claude plugin test", "bun"],
+  [/^make\s+(fast|test|check)\b/, "make $1", "any"],
 ];
+const KINDS = new Set(READERS.map((r) => r.kind));
 
 /** The command without the bodies of its heredocs: a runner name inside a heredoc is text, not a run. */
 function withoutHeredocs(command) {
@@ -76,30 +81,99 @@ function withoutHeredocs(command) {
   return out.join("\n");
 }
 
-const stepsOf = (command) =>
-  withoutHeredocs(command)
-    .split(/&&|\|\||;|\n|\|/)
-    .map((step) =>
-      step
-        .trim()
-        .replace(/^(time\s+)?((\w+=\S*)\s+)*/, "")
-        .replace(/^((uv|poetry|pipenv|pdm|hatch)\s+run|bundle\s+exec)\s+/, "")
-        .trim(),
-    )
-    .filter((step) => step !== "" && !/^cd\b/.test(step));
+/** A step without shell words, env assignments, runner prefixes and redirections. */
+const cleanStep = (step) =>
+  step
+    .trim()
+    .replace(/^((do|then|else|if|while|!|\{)\s+)+/, "")
+    .replace(/^(time\s+)?((\w+=\S*)\s+)*/, "")
+    .replace(/^((uv|poetry|pipenv|pdm|hatch)\s+run|bundle\s+exec)\s+/, "")
+    .replace(/\s*\d?(>{1,2}|<)\s*&?\S+/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+
+/** The folder after `cd target`. A folder that is already the target stays: the shell can keep an earlier `cd`. */
+function folderAfter(dir, target) {
+  const name = target.replace(/^["']|["']$/g, "").replace(/\/$/, "");
+  const next = resolve(dir, name);
+  return !existsSync(next) && (dir === name || dir.endsWith(`/${name}`)) ? dir : next;
+}
+
+/** The steps of a command with the folder of each: { text, dir }. A `cd` inside parentheses ends with them. */
+function stepsOf(command, cwd) {
+  const quiet = withoutHeredocs(command).replace(/'[^']*'|"[^"]*"/g, (q) => (/[;&|()\n]/.test(q) ? "Q" : q));
+  const out = [];
+  const outer = [];
+  let dir = cwd;
+  for (const part of quiet.split(/(&&|\|\||;|\n|\||\(|\))/)) {
+    if (part === "(") outer.push(dir);
+    else if (part === ")") dir = outer.pop() ?? dir;
+    const text = cleanStep(part);
+    const cd = /^cd\s+(\S+)/.exec(text);
+    if (cd) dir = folderAfter(dir, cd[1]);
+    else if (text !== "") out.push({ text, dir });
+  }
+  return out;
+}
+
+// Flags that run only some of the tests; most take a value, which is not a path.
+const NARROW = /\s(--test-name-pattern|--test-only|--testNamePattern|--grep|--filter|-k|-t|-g|-m|-run)(?=[\s=]|$)/;
+const NARROW_VALUE = /\s(--test-name-pattern|--testNamePattern|--grep|--filter|-k|-t|-g|-m|-run)\s+('[^']*'|"[^"]*"|\S+)/g;
+const EVERYTHING = new Set([".", "./", "./..."]);
+
+/** The known runner of a step and the kind of its summary; "" and "any" without one. */
+function runnerOf(text) {
+  for (const [pattern, name, kind] of RUNNERS) {
+    const m = pattern.exec(text);
+    const fill = (t) => t.replace(/\$(\d)/g, (_, n) => m[Number(n)] ?? "");
+    if (m) return { runner: fill(name), kind: KINDS.has(fill(kind)) ? fill(kind) : "any" };
+  }
+  return { runner: "", kind: "any" };
+}
+
+/** The test run of one step, or null: its name, the kind of its summary, and what it covers. */
+function testOf({ text, dir }, rows) {
+  const keyed = rows.find((r) => text.startsWith(r.command));
+  const { runner, kind } = runnerOf(text);
+  if (!keyed && !runner) return null;
+  const own = runner === "node --test" ? 1 : runner.split(" ").length + (text.startsWith("npx ") ? 1 : 0);
+  const args = text.replace(NARROW_VALUE, "").split(" ").slice(own).filter((w) => !w.startsWith("-") && !EVERYTHING.has(w));
+  return { name: keyed?.key ?? runner, kind, key: `${dir}|${text}`, dir, args, narrow: NARROW.test(` ${text}`) };
+}
+
+const testsOf = (command, rows, cwd) => stepsOf(command, cwd).map((step) => testOf(step, rows)).filter(Boolean);
+
+/** The counts of each step of one kind: one summary for each step, else all of them added up, so no red is lost. */
+function countsFor(steps, summaries) {
+  if (!summaries.length) return steps.map(() => null);
+  return summaries.length === steps.length ? summaries.map((x) => total([x])) : steps.map(() => total(summaries));
+}
 
 /**
- * The name of the test run that a shell command starts: the key of a `## Commands` row whose command starts a step
- * (`rows`: { key, command } each), else a known runner; null when the command runs no tests.
+ * The test runs of a command, one for each different step (the last run of a step wins): what the step is (testOf)
+ * and its counts. A run whose summary was cut (`| tail`, `| grep`) is recorded too, as `cut`, so that an older green run
+ * never stands for it; it is `failing` when a failure marker is still in the output (D-20261129-29e5).
  */
-export function testCommand(command, rows = []) {
-  for (const step of stepsOf(command)) {
-    const keyed = rows.find((r) => step.startsWith(r.command));
-    if (keyed) return keyed.key;
-    for (const [pattern, name] of RUNNERS) {
-      const m = pattern.exec(step);
-      if (m) return name.replace(/\$(\d)/g, (_, n) => m[Number(n)] ?? "");
-    }
+export function readTestRuns(command, output, rows = [], cwd = "/") {
+  const steps = testsOf(command, rows, cwd);
+  const summaries = summariesIn(output);
+  const direct = new Set(steps.map((s) => s.kind).filter((k) => k !== "any"));
+  const isFailing = FAILURE.test(output) && !summaries.some((x) => x.failed > 0);
+  const runs = new Map();
+  for (const kind of new Set(steps.map((s) => s.kind))) {
+    const mine = steps.filter((s) => s.kind === kind);
+    const counts = countsFor(mine, summaries.filter((x) => (kind === "any" ? !direct.has(x.kind) : x.kind === kind)));
+    mine.forEach((s, i) => runs.set(s.key, { ...s, ...(counts[i] ?? { passed: null, failed: null, cut: true, failing: isFailing }) }));
   }
-  return null;
+  return [...runs.values()];
+}
+
+const globOf = (arg) => new RegExp(`^${arg.replace(/[.+^$(){}|[\]\\]/g, "\\$&").replace(/\*\*/g, "\u0000").replace(/\*/g, "[^/]*").replace(/\u0000/g, ".*")}(/.*)?$`);
+
+/** Whether a run tested at least what another run tested: the same runner and folder, and all of its paths. */
+export function covers(wide, small) {
+  if (wide.key === small.key) return true;
+  if (wide.narrow || wide.dir !== small.dir || wide.name !== small.name) return false;
+  if (!wide.args.length) return true;
+  return small.args.length > 0 && small.args.every((a) => wide.args.some((w) => w === a || globOf(w).test(a)));
 }

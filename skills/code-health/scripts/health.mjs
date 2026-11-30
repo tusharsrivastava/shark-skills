@@ -37,7 +37,7 @@ import { importLinterToSarif, isImportLinter } from "./importlinter2sarif.mjs";
 import { isSource, securityGaps } from "./languages.mjs";
 import { scanMarkers } from "./markers.mjs";
 import { readReviewed, recordReviewed, reviewState, signatures } from "./reviewed.mjs";
-import { readTestRun, testCommand } from "./test-runs.mjs";
+import { covers, readTestRuns } from "./test-runs.mjs";
 // Other skills reach languages.mjs through this shared file (.dependency-cruiser.cjs, SHARED): doctor uses them.
 export { coveredLanguages, isSource, LANGS, mainLanguages, SECURITY_TOOLS } from "./languages.mjs";
 import { isLizard, lizardToSarif, parseLizard } from "./lizard2sarif.mjs";
@@ -962,15 +962,27 @@ function sourceFingerprint(project) {
   return hash([...blobs].sort().join("\n"), 24);
 }
 
+/** The part of a run that the grade shows. */
+const publicRun = ({ name, command = name, passed, failed, cut, failing, at, code }) => ({ command, passed, failed, ...(cut ? { cut, failing } : {}), at, code });
+
 const isRed = (run) => run.failed > 0 || run.failing === true;
 
-function readTestRuns(project) {
+function readRecord(project) {
   try {
     return JSON.parse(readFileSync(testRunFile(project), "utf8"));
   } catch {
     return null; // none yet, or a broken file: no test run
   }
 }
+
+/** The red runs that a green run clears: the ones it covers, whatever the text of their command was. */
+function clearedBy(run, runs) {
+  if (run.cut || isRed(run)) return [];
+  return [...runs].filter(([, old]) => isRed(old) && covers(run, old)).map(([key]) => key);
+}
+
+/** The run of one command that the grade shows: a red one, else the last counted one. */
+const shownRun = (runs) => runs.find(isRed) ?? runs.filter((run) => !run.cut).at(-1) ?? runs.at(-1);
 
 /** The recorded runs that tested the source code as it is now. */
 function currentRuns(project, last) {
@@ -983,7 +995,7 @@ function currentRuns(project, last) {
  * failed, "stale" when none ran since the last edit, "none" when the project has no test row and no recorded run.
  */
 export function testState(project) {
-  const last = readTestRuns(project);
+  const last = readRecord(project);
   const hasRow = Object.keys(project.commands).some((key) => /^(gate:\w+|test)$/.test(key));
   if (!last && !hasRow) return "none";
   const runs = currentRuns(project, last);
@@ -1003,21 +1015,26 @@ export function recordTestRun(cwd, command, output) {
   const rows = Object.entries(project.commands)
     .filter(([key]) => /^(gate|test)\b/.test(key))
     .flatMap(([key, cmds]) => cmds.map((c) => ({ key, command: c })));
-  const name = testCommand(command, rows);
-  if (!name) return null;
-  // A cut summary is recorded as not counted, so the last counted run never stands for this one (D-20261129-29e5).
-  const run = { command: name, ...readTestRun(output), at: Date.now(), code: sourceFingerprint(project) };
-  const runs = Object.entries(readTestRuns(project)?.runs ?? {}).filter(([, old]) => old.code === run.code);
-  writeJson(testRunFile(project), { ...run, runs: { ...Object.fromEntries(runs), [hash(command.trim(), 16)]: run } });
-  return run;
+  const code = sourceFingerprint(project);
+  const fresh = readTestRuns(command, output, rows, cwd).map((run) => ({ ...run, at: Date.now(), code }));
+  if (!fresh.length) return null;
+  const runs = new Map(Object.entries(readRecord(project)?.runs ?? {}).filter(([, old]) => old.code === code && old.key));
+  for (const run of fresh) {
+    for (const key of clearedBy(run, runs)) runs.delete(key);
+    runs.set(run.key, run);
+  }
+  const last = publicRun(shownRun(fresh));
+  writeJson(testRunFile(project), { ...last, runs: Object.fromEntries(runs) });
+  return last;
 }
 
 /** The test run that stands for this repository: a red run on the code as it is now, else the last run; or null. */
 export function lastTestRun(project) {
-  const last = readTestRuns(project);
+  const last = readRecord(project);
   if (!last) return null;
   const { runs: _runs, ...run } = last;
-  return currentRuns(project, last).find(isRed) ?? run;
+  const red = currentRuns(project, last).find(isRed);
+  return red ? publicRun(red) : run;
 }
 
 const operatorFile = (project) => join(cacheDir(project), "operator.json");

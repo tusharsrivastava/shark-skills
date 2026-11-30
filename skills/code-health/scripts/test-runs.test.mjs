@@ -1,6 +1,17 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import { readTestRun, testCommand, testCounts } from "./test-runs.mjs";
+import { readTestRuns } from "./test-runs.mjs";
+
+// `npm test` can print any summary, so it reads each format.
+const readTestRun = (output) => {
+  const { passed, failed, cut, failing } = readTestRuns("npm test", output)[0];
+  return cut ? { passed, failed, cut, failing } : { passed, failed };
+};
+const testCounts = (output) => {
+  const run = readTestRun(output);
+  return run.cut ? null : run;
+};
+const testCommand = (command, rows) => readTestRuns(command, "", rows)[0]?.name ?? null;
 
 // Owner decision 2026-11-29: the kit owns the test results and their cap on the grade, so the side pane and
 // `health.mjs grade` read one source. These readers moved here from the pane (test-counts.ts).
