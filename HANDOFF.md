@@ -1,11 +1,10 @@
-Last edited: 2026-11-30 17:35 IST
+Last edited: 2026-11-30 18:18 IST
 
 # Handoff
 
 ## Next
 
-1. Round 6: agreement tests, the duplication measure (D-20261130-f0c4), CI.
-2. Full eval run and a new attestation (about $4), after round 6 and before the push. Wait for the owner's OK.
+1. Full eval run and a new attestation (about $4), before the push. Wait for the owner's OK.
 
 ## Waiting on the user
 
@@ -13,13 +12,13 @@ Last edited: 2026-11-30 17:35 IST
 
 ## Queue
 
-- `last-health.sarif` holds only the last file after per-file checks (`cmdFile`), not the full list.
-- CI runs neither the pane tests nor `arch:check` (`.github/workflows/checks.yml`).
-- The commit gate takes any one passing test command as tested; it must ask for the project's gate row when there is one.
-- `arch:check` covers `skills` and `hooks` only; nothing checks `mods`.
-- README "the main session never writes code" is not true for the direct path of the operator.
-- TypeScript-only security rules count as JavaScript rules (`SECURITY_LANG` in `languages.mjs`). Not reproduced.
+- No security check reads the shell scripts (the installers); ShellCheck would be a new tool, so the owner decides.
+- The pane at 24 rows or fewer cuts the legend, the rules and most rows of a block (`board-pane.tsx` layout).
+- The time in the pane's gate row is the time of the whole command, not of its test step (`test-results.mjs`).
+- The commit gate checks the working folder, not the exact staged part of a split commit (`stale-checks.mjs`).
+- A full grade takes about 20 s: the scan has no cache for each file (`health.mjs` `fullFindings`).
+- 13 functions are over the complexity budget of 10 (none over 20); the highest are `zone-tree.mjs` `main` and `workspace.mjs` `scan`.
 
 ## Direction
 
-- One-owner plan: `.shark/local/plans/2026-11-30-one-owner.md` (local). Rounds 1 to 5 are done.
+- One-owner plan: `.shark/local/plans/2026-11-30-one-owner.md` (local). All six rounds are built.
