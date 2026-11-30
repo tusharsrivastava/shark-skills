@@ -3,7 +3,8 @@ import { describe, expect, test } from 'claude-code/testing'
 import type { Grades, RepoGrade } from '../types'
 import { AMBER } from '../hooks/palette'
 import { EMPTY_HEALTH } from '../hooks/health'
-import { barCellsFor, fixIssueLine, healthModel, issueRows, LABEL_W, notPerformedLine, spareRows } from '../hooks/health-view'
+import { iconSet } from '../hooks/icons'
+import { barCellsFor, fixIssueLine, healthModel, healthPanel, issueRows, LABEL_W, notPerformedLine, spareRows } from '../hooks/health-view'
 
 const dim = (name: string, grade: string | null, score: number | null, missing = false) => ({ name, grade, score, reason: '', ...(missing ? { missing } : {}) })
 const graded = (overall: string | null, dims = [dim('quality', 'C', 75), dim('architecture', null, null, true), dim('security', 'C', 75), dim('known issues', 'A-', 90)]): RepoGrade => ({
@@ -95,6 +96,44 @@ describe('the reason of a limited grade', () => {
   test('text that names no dimension shows as the kit gives it; no limit shows nothing', async () => {
     expect(at({ score: 76, grade: 'C', limitedBy: ['something else'] })).toBe('something else')
     expect(at({ score: 100, grade: 'A+' })).toBe(null)
+  })
+})
+
+// Owner, 2026-11-30: the keys go to the footer, so the header has room; the age goes to the header, the range's words go.
+describe('the header and the footer of the Health block', () => {
+  const el = { Box: 'Box', Text: 'Text', Button: 'Button' }
+  const noop = () => {}
+  const at = (g: Grades, height: number | undefined) =>
+    healthPanel(el as never, iconSet('plain'), {
+      model: healthModel(g), grades: g, health: EMPTY_HEALTH, width: 54, issues: [], height,
+      onFix: () => noop, onFixIssue: () => noop, onDetails: noop, onSetUp: noop, onRescan: noop, onScope: noop, onTab: noop, onOverview: noop,
+    })
+  const text = (x: unknown) => JSON.stringify(x ?? null)
+  const one = grades({ '/w/app': graded('C') })
+
+  test('the keys are in the footer, the age is in the header, the range has no words', async () => {
+    const p = at(one, 20)
+    for (const key of ['"details"', '"rescan"', '"session"']) expect(text(p.footer)).toContain(key)
+    for (const key of ['"details"', '"rescan"']) expect(text(p.keys)).not.toContain(key)
+    expect(text(p.keys)).toContain('ago')
+    expect(text(p.footer)).not.toContain('ago')
+    expect(text(p.footer)).not.toContain('since the session start')
+  })
+
+  test('a block too short for a footer keeps the keys in the header', async () => {
+    expect(text(at(one, 6).keys)).toContain('"rescan"')
+  })
+
+  test('not set up: set up and rescan are in the footer, with no range and no age', async () => {
+    const p = at(grades({ '/w/app': graded(null, [dim('quality', null, null, true), dim('architecture', null, null, true), dim('security', null, null, true), dim('known issues', 'A', 95)]) }), 20)
+    for (const key of ['"set up"', '"rescan"']) expect(text(p.footer)).toContain(key)
+    expect(text(p.footer)).not.toContain('"scope"')
+    expect(text(p.keys)).not.toContain('ago')
+  })
+
+  test('a workspace keeps its tab keys in the header', async () => {
+    const g = grades({ '/w/app': graded('C'), '/w/api': graded('A') }, [{ name: 'app', path: '/w/app' }, { name: 'api', path: '/w/api' }])
+    for (const key of ['"tab"', '"all"']) expect(text(at(g, 20).keys)).toContain(key)
   })
 })
 

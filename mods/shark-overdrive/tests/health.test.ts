@@ -55,9 +55,9 @@ describe('review scope', () => {
     expect(reviewHookOf('/k/skills/code-health/scripts/health.mjs')).toBe('/k/hooks/health-review.mjs')
   })
 
-  test('each scope names its range in the footer, with its own icon', async () => {
-    expect(scopeLook('session')).toEqual({ icon: 'since', name: 'session', words: 'since the session start' })
-    expect(scopeLook('live')).toEqual({ icon: 'live', name: 'live', words: 'uncommitted only' })
+  test('each scope has its name in the footer, with its own icon (no words: owner, 2026-11-30)', async () => {
+    expect(scopeLook('session')).toEqual({ icon: 'since', name: 'session' })
+    expect(scopeLook('live')).toEqual({ icon: 'live', name: 'live' })
     expect(nextScope('session')).toBe('live')
     expect(nextScope('live')).toBe('session')
   })
