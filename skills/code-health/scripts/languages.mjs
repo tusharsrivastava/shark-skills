@@ -57,7 +57,7 @@ export const starterRule = (file) => STARTER_RULES[languageOf(file)] ?? null;
 // One security language for each LANGS entry: a JS rule set checks TypeScript too.
 const SECURITY_LANG = { typescript: "javascript" };
 // The names that opengrep rule files use in `languages:`, as LANGS names.
-const RULE_LANG = { js: "javascript", ts: "javascript", typescript: "javascript", golang: "go", py: "python", "c#": "csharp", kt: "kotlin", "c++": "cpp", sol: "solidity", ex: "elixir" };
+const RULE_LANG = { js: "javascript", ts: "typescript", golang: "go", py: "python", "c#": "csharp", kt: "kotlin", "c++": "cpp", sol: "solidity", ex: "elixir" };
 
 /**
  * The maintained, openly licensed security analyzer that shark suggests for a language, tested with its real SARIF
@@ -137,5 +137,8 @@ export function mainLanguages(files) {
 export function securityGaps(files, cmds, root) {
   if (!cmds.length) return [];
   const covered = coveredLanguages(cmds, root);
-  return covered.has("*") ? [] : mainLanguages(files).filter((l) => !covered.has(l));
+  if (covered.has("*")) return [];
+  // A TypeScript rule reads only TypeScript; with no JavaScript file, it covers all of the JS/TS code.
+  if (covered.has("typescript") && !files.some((f) => LANGS.javascript.test(f))) covered.add("javascript");
+  return mainLanguages(files).filter((l) => !covered.has(l));
 }

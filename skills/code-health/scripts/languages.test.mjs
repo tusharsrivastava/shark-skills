@@ -103,6 +103,14 @@ describe("one language list", () => {
     assert.deepEqual([gaps("kt", "own.yaml"), gaps("cpp", "own.yaml")], [[], []]);
   });
 
+  // Measured 2026-11-30: a javascript rule reads .ts files; a typescript rule reads only .ts files.
+  test("TypeScript-only rules cover a TypeScript project, and not one with JavaScript", () => {
+    const root = rules({ "ts.yaml": "rules:\n  - languages: [typescript]\n", "js.yaml": "rules:\n  - languages: [javascript]\n" });
+    const gaps = (files, rule) => securityGaps(files, [`opengrep scan -f ${rule} .`], root);
+    assert.deepEqual([gaps(["a.ts", "b.ts", "c.tsx"], "ts.yaml"), gaps(["a.ts", "b.js", "c.js"], "ts.yaml")], [[], ["javascript"]]);
+    assert.deepEqual([gaps(["a.ts", "b.ts"], "js.yaml"), gaps(["a.js"], "js.yaml")], [[], []]);
+  });
+
   test("a C++ project's .h files are C++ headers, not a second language", () => {
     assert.deepEqual(mainLanguages(["a.cpp", "b.cpp", "c.cpp", "a.h", "b.h", "c.h"]), ["cpp"]);
     assert.deepEqual(mainLanguages(["a.c", "b.c", "a.h"]), ["c"]);
