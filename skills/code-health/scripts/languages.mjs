@@ -79,6 +79,12 @@ function programOf(cmd) {
   return (first ?? "").split("/").pop();
 }
 
+/** The word that starts a security analyzer of one language (bandit, gosec), or null: another tool, or a runner that gets it. */
+export function securityProgram(cmd) {
+  const word = cmd.trim().split(/\s+/).find((w) => !/^\w+=/.test(w)) ?? "";
+  return TOOL_LANGS[word.split("/").pop()]?.length ? word : null;
+}
+
 /** The rule files and folders that a rule command names (`-f`, `--config`, `-c`). */
 function rulePaths(cmd) {
   const words = cmd.split(/\s+/);

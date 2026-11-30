@@ -349,6 +349,7 @@ describe("security analyzer for each main language", () => {
   // analyzer of each main language, or says that none is tested. Always a warn, never missing: an update never turns
   // a working project's doctor run red.
   const sec = (r, lang) => byItem(r, `security: ${lang}`);
+  const pyFiles = { "a.py": "x = 1\n", "b.py": "x = 1\n", "c.py": "x = 1\n" };
   const goFiles = { "go.mod": "module x\n", "a.go": "package a\n", "b.go": "package a\n", "c.go": "package a\n" };
   test("Go with no covering row: warn, with the pinned gosec install and the analyze:full row", () => {
     const r = doctor(repo(goFiles), { env: bin({}), smoke: false });
@@ -358,8 +359,38 @@ describe("security analyzer for each main language", () => {
   });
   test("Go with gosec in analyze:full: ok", () => {
     const row = "| `analyze:full` | `gosec -fmt sarif -no-fail ./...` and `lizard --csv .` | |";
-    const r = doctor(repo({ ...goFiles, "AGENTS.md": AGENTS(row) }), { env: bin({}), smoke: false });
+    const r = doctor(repo({ ...goFiles, "AGENTS.md": AGENTS(row) }), { env: bin({ gosec: "echo 2.30.0" }), smoke: false });
     assert.equal(sec(r, "go").status, "ok");
+  });
+  test("a row names the analyzer, but it is not installed: warn with the install, not ok", () => {
+    const row = "| `analyze:full` | `gosec -fmt sarif -no-fail ./...` and `lizard --csv .` | |";
+    const r = doctor(repo({ ...goFiles, "AGENTS.md": AGENTS(row) }), { env: bin({}), smoke: false });
+    assert.equal(sec(r, "go").status, "warn");
+    assert.match(sec(r, "go").detail, /gosec is in analyze:full, but it is not installed/);
+    assert.match(sec(r, "go").fix.command, /go install github\.com\/securego\/gosec/);
+  });
+  test("a runner (npx, uvx) starts the analyzer: ok, doctor does not check what the runner downloads", () => {
+    const row = "| `analyze:full` | `uvx bandit -f sarif -q -r .` | |";
+    const r = doctor(repo({ ...pyFiles, "AGENTS.md": AGENTS(row) }), { env: bin({}), smoke: false });
+    assert.equal(sec(r, "python").status, "ok");
+  });
+  test("the starter rules cover Python also when the bandit of a row is not installed", () => {
+    const row = "| `analyze:full` | `opengrep scan -f .shark/rules .` and `bandit -f sarif -q -r .` | |";
+    const r = doctor(repo({ ...pyFiles, "AGENTS.md": AGENTS(row), ".shark/rules/sec-python.yaml": "rules:\n  - id: x\n    languages: [python]\n" }), { env: bin({}), smoke: false });
+    assert.equal(sec(r, "python").status, "ok");
+  });
+  // Seen 2026-12-01 (eval init-tools): before init adds the rows and the rules, doctor suggested bandit. Init added its
+  // row, the install failed, and the smoke check and the baseline failed with it.
+  test("no analyze row yet and shark has starter rules for the language: no other analyzer is suggested", () => {
+    assert.equal(sec(doctor(repo(pyFiles), { env: bin({}), smoke: false }), "python"), undefined);
+  });
+  test("the bandit install makes the shark environment when it does not exist", () => {
+    const row = "| `analyze:full` | `lizard --csv .` | |";
+    const data = tmp();
+    const of = () => sec(doctor(repo({ ...pyFiles, "AGENTS.md": AGENTS(row) }), { env: bin({}, { data }), smoke: false }), "python").fix.command;
+    assert.ok(of().includes(`python3 -m venv "${join(data, "venv")}" && "${join(data, "venv", "bin", "pip")}" install 'bandit[sarif]==1.9.4'`), of());
+    write(data, { "venv/bin/pip": "" });
+    assert.ok(!of().includes("-m venv"), of());
   });
   test("a language with no tested analyzer: warn that security is not checked, and how to add rules", () => {
     const r = doctor(repo({ "a.rs": "fn a() {}\n", "b.rs": "fn b() {}\n", "c.rs": "fn c() {}\n" }), { env: bin({}), smoke: false });

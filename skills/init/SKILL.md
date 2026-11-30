@@ -246,7 +246,11 @@ names `/shark:operator`, the kit hook `hooks/operator-start.mjs` loads the opera
       languages of the project to `.shark/rules/` and keeps a rule file that exists). Add the `.gitignore` lines that
       step 6 named (`.claude/mcp-debugger.log`, `.shark/local/`) with the Edit tool (or the Write tool when there is no
       `.gitignore`).
-   6. Run the install commands that the user approved, one at a time, exactly as `doctor.mjs` printed them.
+   6. Run the install commands that the user approved, one at a time, exactly as `doctor.mjs` printed them. An
+      analyzer of a `security: <language>` item is optional: step 1 writes the rows without it. Add its command to the
+      rows with the Edit tool only after its install succeeded. When the install fails, leave the rows as they are and
+      name the language as not checked by that analyzer: a row with a tool that is not installed fails the smoke check,
+      and then there is no baseline.
    7. When the `fullscreen TUI` row is a warn, ask the user one time: "The shark-overdrive side pane and reader work
       best in Claude Code's fullscreen TUI (a research preview). Turn it on for this project on this machine?" Name
       the limit: it does not work under iTerm2's `tmux -CC` mode. On yes, add `"tui": "fullscreen"` to

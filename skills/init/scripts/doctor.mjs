@@ -17,7 +17,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, readdirSync, realpathSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { coveredLanguages, LANGS, LOCAL_FILES, cmdFile, loadProject, mainLanguages, projectOptedIn, SECURITY_TOOLS, STARTER_RULES } from "../../code-health/scripts/health.mjs";
+import { coveredLanguages, LANGS, LOCAL_FILES, cmdFile, loadProject, mainLanguages, projectOptedIn, SECURITY_TOOLS, securityProgram, STARTER_RULES } from "../../code-health/scripts/health.mjs";
 import { readSecretsPolicy, sectionOf } from "../../code-health/scripts/project.mjs";
 import { dataDir, debugpyEnv, PLUGIN_ROOT, toolEnv } from "../../code-health/scripts/toolenv.mjs";
 
@@ -328,28 +328,48 @@ function hookReviewItem(project) {
 // The install of each tested security analyzer (languages.mjs › SECURITY_TOOLS), pinned.
 const SECURITY_INSTALL = {
   go: `go install github.com/securego/gosec/v2/cmd/gosec@v${SECURITY_TOOLS.go.version}`,
-  python: (data) => `"${join(data, "venv", "bin", "pip")}" install 'bandit[sarif]==${SECURITY_TOOLS.python.version}'`,
+  python: (data) => {
+    const venv = join(data, "venv");
+    const pip = join(venv, "bin", "pip");
+    return `${existsSync(pip) ? "" : `python3 -m venv "${venv}" && `}"${pip}" install 'bandit[sarif]==${SECURITY_TOOLS.python.version}'`;
+  },
 };
 
+const securityInstall = (lang, data) => (typeof SECURITY_INSTALL[lang] === "function" ? SECURITY_INSTALL[lang](data) : SECURITY_INSTALL[lang]);
+
+/** Whether a command starts a security analyzer that is not installed. */
+function isNotInstalled(cmd, root, tenv) {
+  const program = securityProgram(cmd);
+  return program !== null && run(program, ["--version"], { cwd: root, env: tenv }).missing;
+}
+
 /**
- * The security check of each main language (languages.mjs): ok when a tool in the analyze:full row covers it; else a
- * warn with the tested analyzer to add, or with "not checked" when shark has tested none. Never missing: an update
- * never turns a working project's doctor run red. JS/TS rows come from the starter rules (checkRules).
+ * The security check of each main language (languages.mjs): ok when an installed tool in the analyze:full row covers it;
+ * else a warn with the tested analyzer to add, or with "not checked" when shark has tested none. Never missing: an update
+ * never turns a working project's doctor run red. JS/TS rows come from the starter rules (checkRules). Before the project
+ * has a row, a language with starter rules has no item: the rows and the rules that this run proposes cover it.
  */
-function checkSecurityTools(root, files, project, data) {
+function checkSecurityTools(root, files, project, { tenv, data }) {
   const cmds = project.commands["analyze:full"] ?? project.commands["analyze:file"] ?? [];
-  const covered = coveredLanguages(cmds, root);
-  return mainLanguages(files).filter((l) => l !== "javascript" || !STARTER_RULES.javascript).map((lang) => {
+  const absent = cmds.filter((cmd) => isNotInstalled(cmd, root, tenv));
+  const named = coveredLanguages(cmds, root);
+  const covered = coveredLanguages(cmds.filter((cmd) => !absent.includes(cmd)), root);
+  const hasOwnRules = (l) => l === "javascript" || cmds.length === 0;
+  return mainLanguages(files).filter((l) => !(hasOwnRules(l) && STARTER_RULES[l])).map((lang) => {
     const name = `security: ${lang}`;
     if (covered.has("*") || covered.has(lang)) return item("code-health", name, "ok", `analyze:full covers ${lang}`);
     const tool = SECURITY_TOOLS[lang];
+    if (named.has(lang)) {
+      return item("code-health", name, "warn", `security not checked for ${lang}: ${tool.tool} is in analyze:full, but it is not installed`, {
+        kind: "install", command: securityInstall(lang, data), scope: "shark tool folder",
+      });
+    }
     if (!tool) {
       return item("code-health", name, "warn", `security not checked for ${lang}: shark has tested no analyzer for it (Lizard still checks complexity). Write opengrep rules with references/rule-authoring.md, or add a tool that writes SARIF to analyze:full`);
     }
-    const install = typeof SECURITY_INSTALL[lang] === "function" ? SECURITY_INSTALL[lang](data) : SECURITY_INSTALL[lang];
     const rows = [`| \`analyze:full\` | \`${tool.full}\` |`, tool.file ? `| \`analyze:file\` | \`${tool.file}\` |` : null].filter(Boolean).join(" and ");
     return item("code-health", name, "warn", `security not checked for ${lang}: add ${tool.tool} (${tool.licence})${tool.file ? "" : "; it checks whole packages only, so the stop review does not cover " + lang}`, {
-      kind: "edit", command: `Install: ${install}; then add the command to the rows: ${rows}`, scope: "project",
+      kind: "edit", command: `Install: ${securityInstall(lang, data)}; only when that succeeds, add the command to the rows: ${rows}`, scope: "project",
     });
   });
 }
@@ -385,14 +405,15 @@ export function checkTestSummary(root, commands) {
 
 export function checkCodeHealth(root, langs, { env = process.env, data = dataDir(env), smoke = true, files = [] } = {}) {
   const project = loadProject(root);
+  const tools = { tenv: toolEnv(env, data), data };
   const smokeItems = smoke && project.commands["analyze:file"]
     ? Object.entries(langs).map(([lang, files]) => smokeItem(project, lang, files))
     : [];
   return [
-    ...checkAnalyzers(root, project, { tenv: toolEnv(env, data), data }),
+    ...checkAnalyzers(root, project, tools),
     ...checkRules(root, langs),
     ...checkAnalyzeRows(project),
-    ...checkSecurityTools(root, files, project, data),
+    ...checkSecurityTools(root, files, project, tools),
     ...checkTestSummary(root, project.commands),
     ...smokeItems,
     checkBaseline(root),

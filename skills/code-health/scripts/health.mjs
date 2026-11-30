@@ -43,7 +43,7 @@ import { readReviewed, recordReviewed, reviewState, signatures } from "./reviewe
 import { covers, isOnlyStep, readTestRuns, UNKNOWN } from "./test-runs.mjs";
 // Other skills reach languages.mjs through this shared file (.dependency-cruiser.cjs, SHARED): doctor uses them.
 export { readCommands, repositories } from "./project.mjs";
-export { coveredLanguages, isSource, LANGS, mainLanguages, SECURITY_TOOLS, STARTER_RULES } from "./languages.mjs";
+export { coveredLanguages, isSource, LANGS, mainLanguages, SECURITY_TOOLS, securityProgram, STARTER_RULES } from "./languages.mjs";
 import { isLizard, lizardToSarif, parseLizard } from "./lizard2sarif.mjs";
 import { category, displayRule, fingerprint, flatten, functionsOf, hash, LEVELS, parseSarif, toSarif } from "./sarif.mjs";
 import { toolEnv } from "./toolenv.mjs";
