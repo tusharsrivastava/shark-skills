@@ -51,13 +51,28 @@ test("architecture and known issues", () => {
 
 test("overall: the mean, at most one band above the worst dimension", () => {
   // Mean 95 (A) but the worst is C: capped at C+ (top score 79).
-  const capped = scoreOverall([{ score: 100, grade: "A+" }, { score: 100, grade: "A+" }, { score: 100, grade: "A+" }, { score: 75, grade: "C" }]);
-  assert.deepEqual(capped, { score: 79, grade: "C+" });
+  const high = ["quality", "architecture", "security"].map((name) => ({ name, score: 100, grade: "A+" }));
+  const capped = scoreOverall([...high, { name: "known issues", score: 75, grade: "C" }]);
+  assert.deepEqual(capped, { score: 79, grade: "C+", limitedBy: ["known issues C"] });
   // No cap needed: the mean is already within one band of the worst.
   assert.deepEqual(scoreOverall([{ score: 95, grade: "A" }, { score: 91, grade: "A-" }]), { score: 93, grade: "A" });
   // Dimensions without data do not count.
   assert.deepEqual(scoreOverall([{ score: 100, grade: "A+" }, { score: null, grade: null }]), { score: 100, grade: "A+" });
   assert.equal(scoreOverall([{ score: null }]), null);
+});
+
+// Owner request 2026-11-30: the pane showed C with three dimensions at 100 and no reason.
+test("overall: every dimension at the limit is named; a blocker cap that is lower takes the place of the limit", () => {
+  const two = scoreOverall([{ name: "quality", score: 100, grade: "A+" }, { name: "security", score: 100, grade: "A+" }, { name: "architecture", score: 70, grade: "C-" }, { name: "known issues", score: 71, grade: "C-" }]);
+  assert.deepEqual(two, { score: 76, grade: "C", limitedBy: ["architecture C-", "known issues C-"] });
+  const inputs = { functions: [fn(1)], securityFindings: [], archBreaks: 0, accepted: 0, markers: SCAN };
+  assert.deepEqual(grade({ ...inputs, queued: 6 }, budgets).overall, { score: 76, grade: "C", limitedBy: ["known issues C-"] });
+  // Both hold the grade at C: both are named.
+  const both = withTests(grade({ ...inputs, queued: 6 }, budgets), { failed: 1 }).overall;
+  assert.deepEqual([both.grade, both.cappedBy, both.limitedBy], ["C", ["1 failing test"], ["known issues C-"]]);
+  // The limit alone gives B-, the failing test gives C: the limit does not decide.
+  const blocked = withTests(grade({ ...inputs, queued: 4 }, budgets), { failed: 1 }).overall;
+  assert.deepEqual([blocked.grade, blocked.limitedBy], ["C", undefined]);
 });
 
 // Owner request 2026-11-30: quality showed 100% with 13 of 2,664 functions over budget.

@@ -9,8 +9,9 @@
  *                 (default error) caps the grade at C
  *   known issues  100 - grade.queued x queued items - grade.accepted x accepted findings - grade.marker x issue
  *                 comments in the code (markers.mjs: FIXME, HACK, XXX, BUG; TODO is listed, not scored)
- *   overall       the mean of the dimensions with data, capped at one band above the worst dimension; none
- *                 without quality or security data. Any blocker caps it at C (owner decision 2026-11-29): a security
+ *   overall       the mean of the dimensions with data, capped at one band above the worst dimension
+ *                 (`overall.limitedBy` names each worst one when the cap lowers the grade); none without quality or
+ *                 security data. Any blocker caps it at C (owner decision 2026-11-29): a security
  *                 error, an arch:check break, a function over ccn.block, or a main language that no security
  *                 analyzer checks. A check that was not performed caps it too (D-20261130-e1c0), for any dimension:
  *                 an incomplete scan never shows a good grade. `overall.cappedBy` names each one, so the side pane
@@ -129,15 +130,19 @@ export function scoreKnownIssues(queued, accepted, budgets, markers) {
   return { score, grade: gradeOf(score), reason: knownIssuesReason({ q, a, markers, hasHandoff: (queued ?? null) !== null }) };
 }
 
-/** The overall grade: the mean of the dimensions with data, at most one band above the worst of them. */
+/**
+ * The overall grade: the mean of the dimensions with data, at most one band above the worst of them. `limitedBy` names
+ * each worst dimension when that limit lowers the grade.
+ */
 export function scoreOverall(dimensions) {
   const scored = dimensions.filter((d) => d.score !== null && d.score !== undefined);
   if (!scored.length) return null;
   const mean = clamp(scored.reduce((sum, d) => sum + d.score, 0) / scored.length);
   const worst = Math.max(...scored.map((d) => bandIndex(d.grade)));
   const best = BANDS[Math.max(0, worst - 1)][1];
-  const score = Math.min(mean, topOf(best));
-  return { score, grade: gradeOf(score) };
+  if (mean <= topOf(best)) return { score: mean, grade: gradeOf(mean) };
+  const limitedBy = scored.filter((d) => bandIndex(d.grade) === worst).map((d) => `${d.name} ${d.grade}`);
+  return { score: topOf(best), grade: best, limitedBy };
 }
 
 /**
@@ -207,7 +212,8 @@ export function withTests(result, run) {
   const cause = failureOf(run);
   if (cause && result.overall) {
     const cap = capOverall(result.overall, [cause]);
-    out.overall = { ...result.overall, ...cap, cappedBy: [...(result.overall.cappedBy ?? []), ...cap.cappedBy] };
+    const { limitedBy: _, ...overall } = result.overall; // the cap says if the limit still decides
+    out.overall = { ...overall, ...cap, cappedBy: [...(overall.cappedBy ?? []), ...cap.cappedBy] };
   }
   return out;
 }
@@ -221,6 +227,9 @@ function failureOf(run) {
 
 function capOverall(overall, blockers) {
   if (!overall || !blockers.length) return overall;
-  const score = Math.min(overall.score, topOf(BLOCKER_CAP));
-  return { score, grade: gradeOf(score), cappedBy: blockers };
+  const top = topOf(BLOCKER_CAP);
+  const score = Math.min(overall.score, top);
+  // A limit above the cap does not decide the grade.
+  const limit = overall.limitedBy && overall.score <= top ? { limitedBy: overall.limitedBy } : {};
+  return { score, grade: gradeOf(score), cappedBy: blockers, ...limit };
 }

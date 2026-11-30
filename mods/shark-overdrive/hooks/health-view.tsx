@@ -54,7 +54,8 @@ const overviewFacts = (grades: Grades) => {
 }
 
 const repoFacts = (current: RepoGrade | null) => ({
-  kitCaps: current?.overall?.cappedBy ?? [],
+  // The blockers, then the worst dimension when it holds the grade down: the kit names both.
+  kitCaps: [...(current?.overall?.cappedBy ?? []), ...(current?.overall?.limitedBy ?? [])],
   headline: `${current?.overall?.grade ?? 'not graded'}${current?.stale === true ? ' · stale' : ''}`,
   colour: current?.stale === true ? AMBER : toneOf(current?.overall?.grade),
   gradedAt: current?.at ?? Infinity,

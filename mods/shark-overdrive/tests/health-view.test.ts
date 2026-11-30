@@ -78,3 +78,13 @@ describe('a stale grade (D-20261130-6de7)', () => {
     expect(healthModel(grades({ '/w/app': { ...graded('A+'), stale: false } })).headline).toBe('A+')
   })
 })
+
+// Owner request 2026-11-30: C with three dimensions at 100 showed no reason, and half of the block was empty.
+describe('the reason of a limited grade', () => {
+  const at = (overall: RepoGrade['overall']) => healthModel(grades({ '/w/app': { ...graded('C'), overall } })).cappedBy
+  test('the limiting dimension shows after the blockers, as the kit names it', async () => {
+    expect(at({ score: 76, grade: 'C', limitedBy: ['known issues C-'] })).toBe('known issues C-')
+    expect(at({ score: 76, grade: 'C', cappedBy: ['1 failing test'], limitedBy: ['known issues C-'] })).toBe('1 failing test · known issues C-')
+    expect(at({ score: 100, grade: 'A+' })).toBe(null)
+  })
+})

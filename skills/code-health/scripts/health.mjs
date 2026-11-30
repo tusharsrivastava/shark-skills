@@ -1051,6 +1051,7 @@ export function recordOperatorStart(cwd, sessionId, record) {
 const gradeText = (g) =>
   `code-health: grade ${g.overall?.grade ?? "none"} (${g.dimensions.map((d) => `${d.name} ${d.grade ?? "-"}`).join(", ")})` +
   (g.overall?.cappedBy?.length ? `; capped at C by ${g.overall.cappedBy.join(", ")}` : "") +
+  (g.overall?.limitedBy?.length ? `; limited by ${g.overall.limitedBy.join(", ")}` : "") +
   (g.stale ? "; stale: something changed since this grade" : "") +
   (g.notVerified?.length ? `; not verified: ${g.notVerified.join("; ")}` : "") +
   ".";
@@ -1066,7 +1067,7 @@ const gradeText = (g) =>
 // 3: the cache key holds the working tree too (`tree`), so an uncommitted edit grades again (D-20261129-5a76).
 // 5: the key holds the rows, the budgets and the other inputs that git can ignore (`inputs`).
 // 4: a check that was not performed caps the grade, and known issues scans the code (D-20261130-e1c0, -fe1a).
-// 6: a score rounds down.
+// 6: a score rounds down, and `limitedBy` names the dimension that limits the overall grade.
 const GRADE_FORMAT = 6;
 
 /**
