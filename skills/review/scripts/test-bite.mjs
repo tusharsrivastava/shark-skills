@@ -29,11 +29,12 @@
  * if it needs one); 4 the change has new test cases, and all are skipped: no new test can run.
  */
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync, symlinkSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { DEFAULT_TESTS } from "../../commit-blocks/scripts/split-check.mjs";
+import { junitOutcomesBy, runJunit } from "../../code-health/scripts/junit.mjs";
 
 export const EXIT = { BITES: 0, HOLLOW: 1, USAGE: 2, NO_NEW: 3, NO_RUNNABLE: 4 };
 /** Files that help the tests (fixtures, helpers). They stay at the head in the run without the change. */
@@ -81,20 +82,7 @@ export function splitChanges(root, base, head, testsPattern = new RegExp(DEFAULT
  * @returns {Map<string, "passed" | "failed" | "skipped">} Each case with its outcome. A case that runs more than one
  *   time (a parametrized case) is failed when one run failed.
  */
-export function junitOutcomes(xml) {
-  const unescape = (v) =>
-    v.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, "&");
-  const out = new Map();
-  for (const m of xml.matchAll(/<testcase\b([^>]*?)(\/>|>([\s\S]*?)<\/testcase>)/g)) {
-    const attr = (n) => unescape(new RegExp(`\\b${n}="([^"]*)"`).exec(m[1])?.[1] ?? "");
-    const key = `${attr("classname")}::${attr("name")}`;
-    const inner = m[3] ?? "";
-    const outcome = /<(failure|error)\b/.test(inner) ? "failed" : /<skipped\b/.test(inner) ? "skipped" : "passed";
-    const prev = out.get(key);
-    out.set(key, prev === "failed" || outcome === "failed" ? "failed" : prev === "passed" ? "passed" : outcome);
-  }
-  return out;
-}
+export const junitOutcomes = (xml) => junitOutcomesBy(xml, (c) => `${c.cls}::${c.name}`);
 
 /**
  * Compares the three runs.
@@ -115,25 +103,11 @@ export function compare({ head, without, base }) {
   return rows;
 }
 
-function quote(v) {
-  return `'${v.replace(/'/g, `'\\''`)}'`;
-}
-
 function runCmd(cmd, files, cwd) {
   if (files.length === 0) return new Map();
-  const dir = mkdtempSync(join(tmpdir(), "test-bite-junit-"));
-  const junit = join(dir, "junit.xml");
-  const command = cmd.replaceAll("{files}", files.map(quote).join(" ")).replaceAll("{junit}", quote(junit));
-  const r = spawnSync("/bin/sh", ["-c", command], { cwd, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
-  try {
-    if (!existsSync(junit)) {
-      const tail = `${r.stdout ?? ""}${r.stderr ?? ""}`.trim().split("\n").slice(-15).join("\n");
-      throw new Error(`the command wrote no JUnit report (exit ${r.status}) in ${cwd}.\n${tail}`);
-    }
-    return junitOutcomes(readFileSync(junit, "utf8"));
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
+  const run = runJunit(cmd, files, cwd);
+  if (run.error) throw new Error(`${run.error} (in ${cwd})`);
+  return junitOutcomes(run.xml);
 }
 
 function prepare(root, ref, { link = [], setup } = {}) {

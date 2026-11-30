@@ -19,12 +19,11 @@
  *
  * Exit codes: 0 the gate passed; 1 the gate found problems; 2 a usage error or a failed run.
  */
-import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { existsSync, readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { checkClosure, codeSpans, SEARCH, sections, table, testNames } from "../../solution-spec/scripts/spec-check.mjs";
+import { junitCases, runJunit } from "../../code-health/scripts/junit.mjs";
 
 export { codeSpans, sections, table, testNames };
 
@@ -302,25 +301,6 @@ export function check(text, { root = process.cwd() } = {}) {
 }
 
 /**
- * Reads the test cases of a JUnit XML report.
- *
- * @param {string} xml The report.
- * @returns {{ name: string, outcome: "passed" | "failed" | "skipped" }[]} Each test case with its outcome.
- */
-export function junitCases(xml) {
-  const cases = [];
-  const unescape = (v) =>
-    v.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, "&");
-  for (const m of xml.matchAll(/<testcase\b([^>]*?)(\/>|>([\s\S]*?)<\/testcase>)/g)) {
-    const name = /\bname="([^"]*)"/.exec(m[1]);
-    const inner = m[3] ?? "";
-    const outcome = /<(failure|error)\b/.test(inner) ? "failed" : /<skipped\b/.test(inner) ? "skipped" : "passed";
-    cases.push({ name: unescape(name ? name[1] : ""), outcome });
-  }
-  return cases;
-}
-
-/**
  * Finds the outcome of one test in a list of JUnit test cases.
  *
  * @param {{ name: string, outcome: string }[]} cases The test cases.
@@ -345,19 +325,10 @@ export function outcomeOf(cases, name) {
  * @returns {{ problems: string[], lines: string[], error?: string }} The problems and one line for each test.
  */
 export function runTests(tests, { cmd, phase, root }) {
-  const dir = mkdtempSync(join(tmpdir(), "rca-gate-"));
-  const junit = join(dir, "junit.xml");
   const files = [...new Set([...tests.regression, ...tests.guard].map((t) => t.file))];
-  const quote = (v) => `'${v.replace(/'/g, `'\\''`)}'`;
-  const command = cmd.replaceAll("{files}", files.map(quote).join(" ")).replaceAll("{junit}", quote(junit));
-  const result = spawnSync("/bin/sh", ["-c", command], { cwd: root, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
-  if (!existsSync(junit)) {
-    rmSync(dir, { recursive: true, force: true });
-    const tail = `${result.stdout ?? ""}${result.stderr ?? ""}`.trim().split("\n").slice(-15).join("\n");
-    return { problems: [], lines: [], error: `The command wrote no JUnit report (exit ${result.status}).\n${tail}` };
-  }
-  const cases = junitCases(readFileSync(junit, "utf8"));
-  rmSync(dir, { recursive: true, force: true });
+  const run = runJunit(cmd, files, root);
+  if (run.error) return { problems: [], lines: [], error: run.error };
+  const cases = junitCases(run.xml);
   const problems = [];
   const lines = [];
   const expect = (kind, t, want) => {

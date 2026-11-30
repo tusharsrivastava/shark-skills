@@ -5,7 +5,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { check, fixSpecTests, junitCases, outcomeOf, runTests } from "./rca-gate.mjs";
+import { junitCases } from "../../code-health/scripts/junit.mjs";
+import { check, fixSpecTests, outcomeOf, runTests } from "./rca-gate.mjs";
 
 const SCRIPT = fileURLToPath(new URL("./rca-gate.mjs", import.meta.url));
 const dirs = [];
