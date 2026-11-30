@@ -48,6 +48,23 @@ describe("limits", () => {
   });
 });
 
+describe("security.block", () => {
+  const score = (level, block) => {
+    const g = grade({ functions: [], securityFindings: [{ level }], archBreaks: 0, markers: { marked: 0, todo: 0, files: 1 } }, { ...DEFAULT_BUDGETS, "security.block": block });
+    return [g.overall.cappedBy ?? [], g.dimensions[2].grade];
+  };
+  test("the default is error: a warning caps nothing", () => {
+    assert.deepEqual(score("warning", "error"), [[], "A"]);
+    assert.deepEqual(score("error", "error"), [["1 security error"], "C"]);
+  });
+  test("warning: a warning blocks and caps too; note: every finding", () => {
+    assert.deepEqual(score("warning", "warning"), [["1 blocking security finding"], "C"]);
+    assert.deepEqual(score("error", "warning")[0], ["1 blocking security finding"]);
+    assert.deepEqual(score("note", "note")[0], ["1 blocking security finding"]);
+  });
+  test("a value that is no level counts as error", () => assert.deepEqual(score("warning", "nonsense")[0], []));
+});
+
 describe("heredocs", () => {
   test("two on one line, quoted and dashed delimiters, and the text after the end stays", () => {
     assert.equal(withoutHeredocs("cat <<A <<'B-1'\none\nA\ntwo\nB-1\nafter"), "cat <<A <<'B-1'\nafter");

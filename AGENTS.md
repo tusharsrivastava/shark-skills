@@ -96,7 +96,7 @@ Examples (keep the ones that apply):
 | `ccn.no_increase_over` | 10 | An edit that raises the complexity of a function that is already above this is always reported. |
 | `nloc.warn` | 60 | Function length in lines that are not comments. |
 | `params.warn` | 5 | Parameter count. |
-| `security.block` | `error` | The SARIF level of a security finding that blocks the merge. |
+| `security.block` | `error` | The SARIF level (`error`, `warning` or `note`) from which a security finding blocks: it caps the grade at C. |
 | `digest.max_findings` | 5 | The most findings in one digest. |
 | `hook.review` | `on` | The stale notice at the end of a turn (what code-health did not review), and the check before a commit, a push or a pull request (reviewed, and for a commit also tested). `on` or `off`. |
 | `grade.block_fn` | 5 | `health.mjs grade`: points that code quality loses for each function over `ccn.block`. |

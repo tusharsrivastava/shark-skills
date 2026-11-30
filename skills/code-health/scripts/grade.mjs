@@ -5,7 +5,8 @@
  *   quality       100 x (functions within every budget) / (all functions), minus grade.block_fn for each function
  *                 over ccn.block
  *   architecture  100 - grade.arch_break x breaks
- *   security      100 - grade.sec_error x errors - grade.sec_warning x warnings; any error caps the grade at C
+ *   security      100 - grade.sec_error x errors - grade.sec_warning x warnings; a finding at or above security.block
+ *                 (default error) caps the grade at C
  *   known issues  100 - grade.queued x queued items - grade.accepted x accepted findings - grade.marker x issue
  *                 comments in the code (markers.mjs: FIXME, HACK, XXX, BUG; TODO is listed, not scored)
  *   overall       the mean of the dimensions with data, capped at one band above the worst dimension; none
@@ -84,13 +85,21 @@ export function scoreArchitecture(breaks, budgets) {
   return { score, grade: gradeOf(score), reason: breaks === 0 ? "no rule breaks" : plural(breaks, "rule break") };
 }
 
+const LEVELS = ["note", "warning", "error"];
+
+/** The level of `security.block`; a value that is no level counts as the default, error. */
+const blockLevel = (budgets) => (LEVELS.includes(budgets["security.block"]) ? budgets["security.block"] : "error");
+
+/** The security findings that block a merge: at or above `security.block`. */
+const blockingFindings = (findings, budgets) => findings.filter((f) => LEVELS.indexOf(f.level) >= LEVELS.indexOf(blockLevel(budgets)));
+
 /** Security from the security findings of a full scan: { level } each ("error", "warning", "note"). */
 export function scoreSecurity(findings, budgets) {
   if (findings === null || findings === undefined) return null;
   const errors = findings.filter((f) => f.level === "error").length;
   const warnings = findings.filter((f) => f.level === "warning").length;
   let score = clamp(100 - num(budgets, "grade.sec_error") * errors - num(budgets, "grade.sec_warning") * warnings);
-  if (errors > 0) score = Math.min(score, topOf(SECURITY_CAP));
+  if (blockingFindings(findings, budgets).length > 0) score = Math.min(score, topOf(SECURITY_CAP));
   const reason = errors + warnings === 0 ? "no findings" : [errors && plural(errors, "error"), warnings && plural(warnings, "warning")].filter(Boolean).join(", ");
   return { score, grade: gradeOf(score), reason };
 }
@@ -162,14 +171,18 @@ export function grade(inputs, budgets = {}) {
   return { overall: notPerformed.length ? { ...overall, notPerformed } : overall, dimensions: dims };
 }
 
+function securityBlocker(findings, budgets) {
+  const n = blockingFindings(findings, budgets).length;
+  return n > 0 && plural(n, blockLevel(budgets) === "error" ? "security error" : "blocking security finding");
+}
+
 /** What blocks a merge in the inputs, one phrase each (grade.mjs header); none, an empty list. */
 export function blockersOf(inputs, budgets = {}) {
-  const errors = (inputs.securityFindings ?? []).filter((f) => f.level === "error").length;
   const overBlock = (inputs.functions ?? []).filter((fn) => isBlocking(fn, budgets)).length;
   const breaks = inputs.archBreaks ?? 0;
   const notPerformed = notPerformedIn(inputs);
   return [
-    errors && plural(errors, "security error"),
+    securityBlocker(inputs.securityFindings ?? [], budgets),
     breaks && plural(breaks, "rule break"),
     overBlock && `${plural(overBlock, "function")} over ccn.block`,
     inputs.securityGaps?.length && `security not checked for ${inputs.securityGaps.join(", ")}`,
