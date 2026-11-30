@@ -51,6 +51,9 @@ export type RepoGrade = {
   tests?: TestRun // the last recorded test run; failing tests are in overall.cappedBy
 }
 
+// The project file's facts, as `health.mjs project --json` gives them.
+export type ProjectInfo = { root: string; repositories: Repo[]; commands: Record<string, string[]> }
+
 // The repositories the Health block grades: one, or the workspace's `## Repositories`.
 export type Repo = { name: string; path: string }
 export type Grades = {

@@ -7,7 +7,7 @@ import { facts, modeWord, prettyModel } from './facts'
 import { iconSet, type Icons } from './icons'
 import { bucketOf, KEEP_BUCKETS } from './sonar'
 import { laneName } from './format'
-import { EMPTY_HEALTH, runHealth, sharkDataDir, switchScope } from './health'
+import { askProject, EMPTY_HEALTH, runHealth, sharkDataDir, switchScope } from './health'
 import { EMPTY_GRADES, nextTab, overviewTab, refreshGrades } from './grades'
 import { healthModel, healthPanel } from './health-view'
 import { panel, type El, type PanelSpec } from './panel'
@@ -165,37 +165,13 @@ async function rescanHealth($: Engine) {
 
 // ---- Gate names -----------------------------------------------------------------
 
-// The `## Commands` keys of AGENTS.md / CLAUDE.md and their commands, read once
-// per module load: `gate:fast` -> `make fast`. Placeholders and `none` are left out.
+// The `## Commands` keys and their commands (the kit reads the project file), asked once
+// per module load: `gate:fast` -> `make fast`.
 let commandKeys: { key: string; command: string }[] | undefined
 
-// One `| `key` | `command` | note |` row, or null for a header, a placeholder or `none`.
-const commandRow = (row: string) => {
-  const cells = row.split('|').map(c => c.trim().replace(/^`|`$/g, ''))
-  const key = (cells[1] ?? '').split(' ')[0] ?? ''
-  const command = cells[2] ?? ''
-  const isKey = /^[a-z][\w:-]*$/.test(key) && key !== 'Key'
-  const isCommand = command !== '' && command !== 'none' && !command.startsWith('<')
-  return isKey && isCommand ? { key, command } : null
-}
-
-// The `## Commands` section of AGENTS.md, else CLAUDE.md, or '' without one.
-async function commandsSection($: Engine) {
-  for (const file of ['AGENTS.md', 'CLAUDE.md']) {
-    try {
-      if (!(await $.fs.exists(file))) continue
-      const section = /^##\s+Commands\s*\n([\s\S]*?)(?=^##\s|(?![\s\S]))/m.exec(await $.fs.read(file))?.[1]
-      if (section !== undefined) return section
-    } catch {
-      // Try the next file.
-    }
-  }
-  return ''
-}
-
 async function loadCommandKeys($: Engine) {
-  const rows = (await commandsSection($)).split('\n').map(commandRow)
-  commandKeys = rows.filter((r): r is { key: string; command: string } => r !== null)
+  const info = await askProject($)
+  commandKeys = Object.entries(info?.commands ?? {}).flatMap(([key, commands]) => commands.map(command => ({ key, command })))
 }
 
 // Test runners, matched at the start of one command step.

@@ -18,6 +18,7 @@ import { existsSync, readFileSync, readdirSync, realpathSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { coveredLanguages, LANGS, LOCAL_FILES, cmdFile, loadProject, mainLanguages, projectOptedIn, SECURITY_TOOLS } from "../../code-health/scripts/health.mjs";
+import { sectionOf } from "../../code-health/scripts/project.mjs";
 import { dataDir, debugpyEnv, PLUGIN_ROOT, toolEnv } from "../../code-health/scripts/toolenv.mjs";
 
 export { PLUGIN_ROOT };
@@ -56,14 +57,6 @@ export function cmpVersion(a, b) {
     if (d) return Math.sign(d);
   }
   return 0;
-}
-
-function section(text, name) {
-  const m = new RegExp(`^##\\s+${name}\\s*$`, "m").exec(text);
-  if (!m) return null;
-  const rest = text.slice(m.index + m[0].length);
-  const next = rest.search(/^##\s/m);
-  return next === -1 ? rest : rest.slice(0, next);
 }
 
 /** The tracked and untracked (not ignored) files; a walk when the folder is not a git repository. */
@@ -460,14 +453,14 @@ function checkFullscreen(root, env) {
 
 function checkSecretsSection(text) {
   const name = "deny-secrets lists";
-  const secrets = section(text, "Secrets");
+  const secrets = sectionOf(text, "Secrets");
   if (!secrets) return item("guards", name, "missing", "no ## Secrets section: the deny-secrets hook has no list", { kind: "edit", command: "Add ## Secrets (init step 3)", scope: "project file" });
   if (/<\.env, \.env\.\*/.test(secrets)) return item("guards", name, "missing", "## Secrets still has the template placeholders", { kind: "edit", command: "Fill the two lists in ## Secrets", scope: "project file" });
   return item("guards", name, "ok", "## Secrets is filled");
 }
 
 function checkInvariantsSection(text) {
-  const inv = section(text, "Invariants");
+  const inv = sectionOf(text, "Invariants");
   const real = inv?.split("\n").some((l) => /^\|\s*\d+\s*\|/.test(l) && !/`<rule>`/.test(l));
   return real
     ? item("guards", "invariants", "ok", "## Invariants has rules: shark:invariant-guard checks them")

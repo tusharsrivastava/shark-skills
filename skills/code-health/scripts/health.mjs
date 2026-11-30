@@ -15,6 +15,7 @@
  *   health.mjs review [--base <ref>] [--status] [--json]
  *   health.mjs grade [--force | --cached] [--json]
  *   health.mjs handoff [--json]
+ *   health.mjs project [--json]
  *
  * Commands come from the `## Commands` table of AGENTS.md (or CLAUDE.md; the rows of .shark/local/AGENTS.md win): `analyze:file`, `analyze:diff`,
  * `arch:check`, `analyze:full`. A cell can hold several commands (several code spans, or `&&`). Each command writes
@@ -36,9 +37,11 @@ import { depcruiseToSarif, isDepcruise } from "./depcruise2sarif.mjs";
 import { importLinterToSarif, isImportLinter } from "./importlinter2sarif.mjs";
 import { isSource, securityGaps } from "./languages.mjs";
 import { scanMarkers } from "./markers.mjs";
+import { cells, projectFile, projectText, readCommands, repositories, sectionOf, unquote } from "./project.mjs";
 import { readReviewed, recordReviewed, reviewState, signatures } from "./reviewed.mjs";
 import { covers, readTestRuns } from "./test-runs.mjs";
 // Other skills reach languages.mjs through this shared file (.dependency-cruiser.cjs, SHARED): doctor uses them.
+export { readCommands, repositories } from "./project.mjs";
 export { coveredLanguages, isSource, LANGS, mainLanguages, SECURITY_TOOLS } from "./languages.mjs";
 import { isLizard, lizardToSarif, parseLizard } from "./lizard2sarif.mjs";
 import { category, displayRule, fingerprint, flatten, functionsOf, hash, LEVELS, parseSarif, toSarif } from "./sarif.mjs";
@@ -57,7 +60,6 @@ export const DEFAULT_BUDGETS = {
   "hook.review": "on",
   ...DEFAULT_GRADE_BUDGETS,
 };
-const PROJECT_FILES = ["CLAUDE.md", "AGENTS.md", ".claude/CLAUDE.md"];
 // A file of this machine, not committed: its `## Commands` rows and `## Quality budgets` win, key by key, over the
 // project file's. For a repository whose project file is shared text (a template), or a person who tries rows first.
 // This machine's rows and budgets: .shark/local/ (shark:init adds it to .gitignore), then the older names.
@@ -67,51 +69,6 @@ const MESSAGE_CHARS = 120;
 
 // ---------------------------------------------------------------- project config
 
-function cells(line) {
-  const t = line.trim();
-  if (!t.startsWith("|")) return null;
-  return t.replace(/^\||\|$/g, "").split(/(?<!\\)\|/).map((c) => c.trim());
-}
-
-function section(text, name) {
-  const re = new RegExp(`^##\\s+${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*$`, "m");
-  const m = re.exec(text);
-  if (!m) return null;
-  const rest = text.slice(m.index + m[0].length);
-  const next = rest.search(/^##\s/m);
-  return next === -1 ? rest : rest.slice(0, next);
-}
-
-const unquote = (s) => s.replace(/^`|`$/g, "").trim();
-
-/** The `## Commands` rows as { key: [command, ...] }. A row whose value is a placeholder or "none" is left out. */
-export function readCommands(text) {
-  const body = section(text, "Commands");
-  const out = {};
-  if (!body) return out;
-  let rows = false;
-  for (const line of body.split("\n")) {
-    const c = cells(line);
-    if (!c) {
-      if (rows) break; // only the first table: the examples table below it is guidance, not project values
-      continue;
-    }
-    if (c.length < 2) continue;
-    if (/^-+$/.test(c[0].replace(/[: ]/g, ""))) {
-      rows = true; // the separator line: the header is above it
-      continue;
-    }
-    if (!rows) continue;
-    const key = unquote(c[0]).replace(/\s.*$/, "");
-    const spans = [...c[1].matchAll(/`([^`]+)`/g)].map((m) => m[1].trim());
-    const raw = spans.length ? spans : [c[1]];
-    const cmds = raw.flatMap((s) => s.split(/\s&&\s/)).map((s) => s.trim()).filter(Boolean);
-    if (!cmds.length || cmds.some((s) => /^<.*>$/.test(s)) || cmds.every((s) => /^none$/i.test(s))) continue;
-    out[key] = cmds;
-  }
-  return out;
-}
-
 /** The `## Quality budgets` values merged over the defaults. */
 export function readBudgets(text) {
   return { ...DEFAULT_BUDGETS, ...ownBudgets(text) };
@@ -120,7 +77,7 @@ export function readBudgets(text) {
 /** Only the budgets that `text` sets. */
 function ownBudgets(text) {
   const out = {};
-  const body = section(text, "Quality budgets");
+  const body = sectionOf(text, "Quality budgets");
   if (!body) return out;
   for (const line of body.split("\n")) {
     const c = cells(line);
@@ -172,23 +129,8 @@ export function withoutGenerated(root, paths) {
 export function loadProject(cwd) {
   const top = git(cwd, ["rev-parse", "--show-toplevel"]);
   const root = top ? top.trim() : resolve(cwd);
-  let text = "";
-  let file = null;
-  for (const name of PROJECT_FILES) {
-    const p = join(root, name);
-    if (existsSync(p)) {
-      const t = readFileSync(p, "utf8");
-      if (section(t, "Commands") || section(t, "Quality budgets")) {
-        text = t;
-        file = name;
-        break;
-      }
-      if (!file) {
-        text = t;
-        file = name;
-      }
-    }
-  }
+  const text = projectText(root);
+  const file = projectFile(root, ["Commands", "Quality budgets"]);
   const gitDir = top ? git(root, ["rev-parse", "--absolute-git-dir"])?.trim() : null;
   const localFile = LOCAL_FILES.find((name) => existsSync(join(root, name))) ?? null;
   const localText = localFile ? readFileSync(join(root, localFile), "utf8") : "";
@@ -911,7 +853,7 @@ export function cmdArch(project) {
 
 /** The handoff file's path (`## Docs layout`, else HANDOFF.md), relative to the root. */
 function handoffPath(project) {
-  const row = (section(project.text, "Docs layout") ?? "").split("\n").find((l) => /^\|\s*Handoff/i.test(l));
+  const row = (sectionOf(project.text, "Docs layout") ?? "").split("\n").find((l) => /^\|\s*Handoff/i.test(l));
   return row ? /`<?([^`>]+)>?`/.exec(row)?.[1]?.trim() || "HANDOFF.md" : "HANDOFF.md";
 }
 
@@ -927,13 +869,19 @@ export function handoffFacts(project) {
   const p = join(project.root, path);
   if (!existsSync(p)) return null;
   const text = readFileSync(p, "utf8");
-  return { path, next: listItems(section(text, "Next")), queue: listItems(section(text, "Queue")).length };
+  return { path, next: listItems(sectionOf(text, "Next")), queue: listItems(sectionOf(text, "Queue")).length };
 }
 
 /** `handoff`: the facts above as JSON, so no other reader parses the handoff file again. */
 export function cmdHandoff(project) {
   const handoff = handoffFacts(project);
   return { code: EXIT.CLEAN, handoff, text: handoff ? `${handoff.path}: ${handoff.next.length} next, ${handoff.queue} queued` : "no handoff file" };
+}
+
+/** `project`: the project file's facts as JSON, so the pane has no reader of its own. */
+export function cmdProject(project) {
+  const info = { root: project.root, repositories: repositories(project.text, project.root), commands: project.commands };
+  return { code: EXIT.CLEAN, info, text: `${project.file ?? "no project file"}: ${Object.keys(info.commands).length} commands, ${info.repositories.length} repositories` };
 }
 
 const queuedItems = (project) => handoffFacts(project)?.queue ?? null;
@@ -1220,6 +1168,7 @@ const USAGE = `usage:
   health.mjs review [--base <ref>] [--status] [--json]
   health.mjs grade [--force | --cached] [--json]
   health.mjs handoff [--json]
+  health.mjs project [--json]
   health.mjs rules add`;
 
 /** `file <path>`: the path made relative to the project root. */
@@ -1245,6 +1194,7 @@ const COMMANDS = {
   sarif: (p, opt) => cmdSarif(p, { out: opt.out, only: opt.only }),
   grade: (p, opt) => cmdGrade(p, { force: opt.force === true, cachedOnly: opt.cached === true }),
   handoff: (p) => cmdHandoff(p),
+  project: (p) => cmdProject(p),
   hotspots: () => ({ code: EXIT.USAGE, text: "code-health: hotspots comes in a later release (milestone M4)." }),
 };
 
@@ -1267,8 +1217,8 @@ export function main(argv, cwd = process.cwd()) {
 if (import.meta.url === `file://${process.argv[1]}`) {
   const argv = process.argv.slice(2);
   const r = main(argv);
-  const { code, notVerified = [], findings = [], text = "", files, review, grade: graded, handoff } = r;
-  if (argv.includes("--json")) process.stdout.write(JSON.stringify({ code, notVerified, findings, text, files, review, grade: graded ?? undefined, handoff }) + "\n");
+  const { code, notVerified = [], findings = [], text = "", files, review, grade: graded, handoff, info } = r;
+  if (argv.includes("--json")) process.stdout.write(JSON.stringify({ code, notVerified, findings, text, files, review, grade: graded ?? undefined, handoff, info }) + "\n");
   else if (r.text) (r.code === EXIT.USAGE ? process.stderr : process.stdout).write(r.text + "\n");
   else if (r.code === EXIT.ANALYZER || r.code === EXIT.MISSING) process.stderr.write(`code-health: not verified: ${(r.notVerified ?? []).join("; ")}\n`);
   process.exit(r.code);

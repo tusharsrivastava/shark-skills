@@ -1,11 +1,9 @@
 #!/usr/bin/env node
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
+import { readSecretsPolicy } from "../skills/code-health/scripts/project.mjs";
 
-const DEFAULT_SECRETS = [".env", ".env.*", "secrets/**", "*.pem", "*.key"];
-const DEFAULT_EXCEPTIONS = [];
 const EXAMPLE_FILES = ["*.example", "*.sample", "*.template"];
-const PROJECT_FILES = ["CLAUDE.md", "AGENTS.md"];
 const DEBUGGER_TOOL = /^mcp__.*mcp-debugger.*__/;
 const FILE_TOOLS = { Read: "file_path", Edit: "file_path", MultiEdit: "file_path", Write: "file_path", NotebookEdit: "notebook_path" };
 
@@ -23,33 +21,7 @@ export function globToRegExp(glob) {
   return new RegExp(`^${source}$`);
 }
 
-function listAfter(label, text) {
-  const line = text.split("\n").find((l) => l.toLowerCase().includes(label));
-  if (!line) return null;
-  const tail = line.slice(line.toLowerCase().indexOf(label) + label.length).split(/(?:the only )?exception/i)[0];
-  const quoted = [...tail.matchAll(/`([^`]*)`/g)].map((m) => m[1]);
-  const items = (quoted.length ? quoted : [tail])
-    .flatMap((q) => q.split(","))
-    .map((s) => s.replace(/[<>]/g, "").replace(/\.$/, "").trim())
-    .filter(Boolean);
-  if (items.some((s) => /^(none|nothing)$/i.test(s))) return [];
-  return items;
-}
-
-export function readPolicy(projectDir) {
-  for (const name of PROJECT_FILES) {
-    const file = join(projectDir, name);
-    if (!existsSync(file)) continue;
-    const text = readFileSync(file, "utf8");
-    const section = text.match(/^## Secrets\s*\n([\s\S]*?)(?=^## |(?![\s\S]))/m);
-    if (!section) continue;
-    const secrets = listAfter("never read or write:", section[1]);
-    if (secrets === null) continue;
-    const exceptions = listAfter("exception:", section[1]) ?? [];
-    return { secrets, exceptions, source: `${name} › ## Secrets` };
-  }
-  return { secrets: DEFAULT_SECRETS, exceptions: DEFAULT_EXCEPTIONS, source: "the shark default list" };
-}
+export const readPolicy = readSecretsPolicy;
 
 function matches(pattern, relPath) {
   const regex = globToRegExp(pattern);
@@ -186,8 +158,8 @@ function checker(projectDir, cwd) {
   const repos = new Map();
   const repoPolicy = (root) => {
     if (!repos.has(root)) {
-      const own = PROJECT_FILES.some((name) => existsSync(join(root, name))) ? readPolicy(root) : null;
-      repos.set(root, own && own.source !== "the shark default list" ? own : null);
+      const own = readPolicy(root);
+      repos.set(root, own.source !== "the shark default list" ? own : null);
     }
     return repos.get(root);
   };

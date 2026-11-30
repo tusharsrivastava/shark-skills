@@ -24,6 +24,7 @@ import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { repositories } from "../skills/code-health/scripts/project.mjs";
 import { recordDataDir } from "../skills/code-health/scripts/toolenv.mjs";
 
 const HEALTH = fileURLToPath(new URL("../skills/code-health/scripts/health.mjs", import.meta.url));
@@ -62,18 +63,8 @@ function git(root, args) {
   return r.status === 0 ? r.stdout : "";
 }
 
-/** The repository roots in the `## Repositories` table of a workspace project file (the Path column). */
-export function workspaceRepos(project) {
-  const m = /^## Repositories\s*$([\s\S]*?)(?=^## |(?![\s\S]))/m.exec(project.text || "");
-  if (!m) return [];
-  const roots = [];
-  for (const line of m[1].split("\n")) {
-    const cells = line.split("|").map((c) => c.trim());
-    const path = /^`([^`]+)`$/.exec(cells[2] ?? "")?.[1];
-    if (path && !path.startsWith("<")) roots.push(resolve(project.root, path));
-  }
-  return roots;
-}
+/** The repository roots in the `## Repositories` table of a workspace project file. */
+export const workspaceRepos = (project) => repositories(project.text, project.root).map((repo) => repo.path);
 
 /** The session folder and the workspace repositories, each loaded once. */
 async function projects(cwd) {

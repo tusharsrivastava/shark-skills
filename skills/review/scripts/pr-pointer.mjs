@@ -19,8 +19,9 @@
  */
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
-import { dirname, isAbsolute, join, resolve } from "node:path";
+import { isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { findWorkspace } from "../../code-health/scripts/project.mjs";
 import { table } from "../../solution-spec/scripts/spec-check.mjs";
 
 export const POINTER = join(".shark", "local", "pr.md");
@@ -128,25 +129,6 @@ export function hostOf(repo) {
   if (/bitbucket\./i.test(url)) return "bitbucket";
   if (/dev\.azure\.com|visualstudio\.com/i.test(url)) return "azure";
   return url ? "other" : "unknown";
-}
-
-/**
- * Finds the nearest workspace folder above a repository.
- *
- * @param {string} repo The repository.
- * @returns {string | null} The workspace folder, or null.
- */
-export function findWorkspace(repo) {
-  let dir = dirname(resolve(repo));
-  for (;;) {
-    for (const f of ["AGENTS.md", "CLAUDE.md"]) {
-      const file = join(dir, f);
-      if (existsSync(file) && /^## Repositories\s*$/m.test(readFileSync(file, "utf8"))) return dir;
-    }
-    const up = dirname(dir);
-    if (up === dir) return null;
-    dir = up;
-  }
 }
 
 /**

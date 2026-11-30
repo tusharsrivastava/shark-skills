@@ -8,28 +8,24 @@
  * pane reads that marker to show "operator on". It only observes: it exits 0 on every error and prints nothing when
  * the harness does not name the operator.
  */
-import { existsSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { findRoot, projectSection } from "../skills/code-health/scripts/project.mjs";
 
 const PLUGIN_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const HEALTH = join(PLUGIN_ROOT, "skills/code-health/scripts/health.mjs");
 const SKILL = process.env.SHARK_OPERATOR_SKILL || join(PLUGIN_ROOT, "skills/operator/SKILL.md");
 const OPERATOR = "/shark:operator";
 
-/** True when the `## Session harness` section of the first project file that has one names `/shark:operator`. */
+/** True when the `## Session harness` section of the project (this folder, else its repository) names `/shark:operator`. */
 export function harnessNamesOperator(cwd) {
-  for (const name of ["AGENTS.md", "CLAUDE.md"]) {
-    const file = join(cwd, name);
-    try {
-      if (!existsSync(file)) continue;
-      const section = /^## Session harness\s*\n([\s\S]*?)(?=^## |(?![\s\S]))/m.exec(readFileSync(file, "utf8"));
-      if (section !== null) return section[1].includes(OPERATOR);
-    } catch {
-      // An unreadable file counts as no harness.
-    }
+  try {
+    const own = projectSection(cwd, "Session harness") ?? projectSection(findRoot(cwd), "Session harness");
+    return own !== null && own.text.includes(OPERATOR);
+  } catch {
+    return false; // an unreadable file counts as no harness
   }
-  return false;
 }
 
 /** The skill text without its frontmatter, with `${CLAUDE_PLUGIN_ROOT}` replaced by the plugin folder. */

@@ -1,32 +1,15 @@
 import { describe, expect, test } from 'claude-code/testing'
 
-import { gradeTone, reposFrom, scoreBar } from '../hooks/grades'
+import { gradeTone, reposOf, scoreBar } from '../hooks/grades'
 
-describe('reposFrom', () => {
-  test('reads the workspace table: names, relative and absolute paths; skips the header and placeholders', async () => {
-    const text = [
-      '# AGENTS.md: acme workspace',
-      '',
-      '## Repositories',
-      '',
-      '| Name | Path | Remote | Role |',
-      '| --- | --- | --- | --- |',
-      '| api | `./api` | git@x:api | backend |',
-      '| web | `web` | none | frontend |',
-      '| infra | `/srv/infra` | none | ops |',
-      '| <name> | `<path from the check>` | <remote> | <role> |',
-      '',
-      '## Invariants',
-    ].join('\n')
-    expect(reposFrom(text, '/w')).toEqual([
-      { name: 'api', path: '/w/api' },
-      { name: 'web', path: '/w/web' },
-      { name: 'infra', path: '/srv/infra' },
-    ])
-  })
+// The kit reads the project file (D-20261130-05b1); the pane only takes its answer.
+describe('reposOf', () => {
+  const info = (repositories: { name: string; path: string }[]) => ({ root: '/w', repositories, commands: {} })
 
-  test('no Repositories section: no repositories', async () => {
-    expect(reposFrom('# AGENTS.md\n\n## Commands\n', '/w')).toEqual([])
+  test('the repositories of a workspace, else the session root, also without the kit', async () => {
+    expect(reposOf(info([{ name: 'api', path: '/w/api' }]), '/w')).toEqual([{ name: 'api', path: '/w/api' }])
+    expect(reposOf(info([]), '/w/app')).toEqual([{ name: 'app', path: '/w/app' }])
+    expect(reposOf(null, '/w/app')).toEqual([{ name: 'app', path: '/w/app' }])
   })
 })
 

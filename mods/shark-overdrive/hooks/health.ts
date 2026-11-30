@@ -1,7 +1,7 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface } from 'claude-code'
 
-import type { Health, HealthFinding } from '../types'
+import type { Health, HealthFinding, ProjectInfo } from '../types'
 
 // The Health block's data: shark:code-health's own review (`health.mjs diff
 // --json`), run against the working tree. One rule, one place: the mod never
@@ -62,6 +62,18 @@ export async function sharkDataDir($: Engine): Promise<{ data: string; root: str
 async function findScript($: Engine): Promise<string | null> {
   const found = await sharkDataDir($)
   return found === null ? null : `${found.root}/${SCRIPT}`
+}
+
+/** The project file's facts as the kit reads them (`health.mjs project --json`), or null without the kit. */
+export async function askProject($: Engine): Promise<ProjectInfo | null> {
+  const script = await findHealthScript($)
+  if (script === null) return null
+  try {
+    const ran = await $.process.run(['node', script, 'project', '--json'], { cwd: await $.session.root(), timeoutMs: 10_000 })
+    return (JSON.parse(ran.stdout) as { info?: ProjectInfo }).info ?? null
+  } catch {
+    return null
+  }
 }
 
 // ---- Scope: what range the block reviews ------------------------------------

@@ -4,7 +4,8 @@ import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, test } from "node:test";
-import { checkPointer, findWorkspace, parsePointer, resolvePointer } from "./pr-pointer.mjs";
+import { findWorkspace } from "../../code-health/scripts/project.mjs";
+import { checkPointer, parsePointer, resolvePointer } from "./pr-pointer.mjs";
 
 const pointer = (rows) => `# PR pointer\n\n| Key | Value |\n| --- | --- |\n${rows.join("\n")}\n`;
 const GH = [
