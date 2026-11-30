@@ -1,6 +1,9 @@
 import { describe, expect, test } from 'claude-code/testing'
 
 import { answerLine, appended, explainAllLine, explainLine, gateName, handoffOf, layoutOf, parseSections, storeQuestions, touchesStore } from '../hooks/board-pane'
+import { iconSet } from '../hooks/icons'
+import { hasRoomForFooter } from '../hooks/panel'
+import { waitingPanel } from '../hooks/panel-views'
 import { base64, brailleCell, sparkText } from '../hooks/sonar'
 
 // The parts that broke while the panel was built: each case is a failure seen.
@@ -146,5 +149,25 @@ describe('explain all', () => {
 
   test('one question: singular', async () => {
     expect(explainAllLine([q('D-1')])).toContain('Explain the open question (D-1)')
+  })
+})
+
+describe('the Waiting block', () => {
+  const el = { Box: 'Box', Text: 'Text', Button: 'Button' }
+  const data = (n: number) => ({ questions: Array.from({ length: n }, (_, i) => ({ id: `D-${i}`, text: 't', isDefault: false })), width: 50, selected: 0, onExplain: () => () => {}, onExplainAll: () => {}, onAnswer: () => {} })
+
+  test('the keys are in the footer, as in the other blocks; none without a question', async () => {
+    const spec = waitingPanel(el as never, iconSet('plain'), data(2))
+    expect(JSON.stringify(spec.footer)).toContain('explain all')
+    expect(JSON.stringify(spec.keys ?? null)).not.toContain('explain-all')
+    expect(waitingPanel(el as never, iconSet('plain'), data(0)).footer).toBe(undefined)
+  })
+})
+
+describe('a footer in a short block', () => {
+  // Seen 2026-11-30 in a 24-row terminal: the footers pushed the titles and the rows out of their blocks.
+  test('needs room for the frame, the header, one row and itself; else the header and the rows stay', async () => {
+    expect([undefined, 12, 7].map(hasRoomForFooter)).toEqual([true, true, true])
+    expect([6, 4].map(hasRoomForFooter)).toEqual([false, false])
   })
 })

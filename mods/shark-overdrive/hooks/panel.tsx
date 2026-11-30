@@ -48,7 +48,7 @@ function header(el: El, spec: PanelSpec): RenderChildren {
   return (
     // The title and status shrink and are cut at the end; the keys keep their width and one space before them.
     // Seen 2026-11-29: "C · 2 failing tests" ran into "d: details" with no space.
-    <Box key="header" flexDirection="row" justifyContent="space-between">
+    <Box key="header" flexDirection="row" justifyContent="space-between" flexShrink={0}>
       <Box flexGrow={1} flexShrink={1} overflow="hidden">
         <Text wrap="truncate-end">
           <Text weight="bold" color={spec.colour} dimColor={!spec.hasContent}>{`${spec.icon} ${spec.title}`}</Text>
@@ -66,10 +66,15 @@ function header(el: El, spec: PanelSpec): RenderChildren {
   )
 }
 
-/** Draws one block: header, rule, area, footer; framed when docked. */
+const FOOTER_MIN_ROWS = 7 // frame 2, header and rule 2, one row, rule and footer 2
+
+/** Whether a block of this height has room for its footer; a block without a fixed height has. */
+export const hasRoomForFooter = (height: number | undefined) => height === undefined || height >= FOOTER_MIN_ROWS
+
+/** Draws one block: header, rule, area, footer; framed when docked. A block that is too short drops its footer. */
 export function panel(el: El, spec: PanelSpec, frame: PanelFrame): RenderChildren {
   const { Box } = el
-  const footer = spec.footer === undefined ? null : spec.footer
+  const footer = spec.footer === undefined || !hasRoomForFooter(frame.height) ? null : spec.footer
   if (!frame.framed) {
     return (
       <Box key={spec.key} flexDirection="column">
@@ -95,12 +100,17 @@ export function panel(el: El, spec: PanelSpec, frame: PanelFrame): RenderChildre
       {header(el, spec)}
       {rule(el, 'rule', frame.width)}
       {footer === null ? spec.area : (
-        <Box key="area" flexDirection="column" flexGrow={1}>
+        // The area gives way, never the footer: its keys stay on screen in a short block.
+        <Box key="area" flexDirection="column" flexGrow={1} flexShrink={1} overflow="hidden">
           {spec.area}
         </Box>
       )}
-      {footer === null ? null : rule(el, 'rule-footer', frame.width)}
-      {footer}
+      {footer === null ? null : (
+        <Box key="footer-rows" flexDirection="column" flexShrink={0}>
+          {rule(el, 'rule-footer', frame.width)}
+          {footer}
+        </Box>
+      )}
     </Box>
   )
 }

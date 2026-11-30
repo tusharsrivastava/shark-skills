@@ -65,11 +65,13 @@ export function waitingPanel(el: El, I: Icons, d: WaitingData): PanelSpec {
     status: { text: open > 0 ? `${open} open` : 'nothing open' },
     colour: AMBER,
     hasContent: open > 0,
-    keys: open > 0 ? (
-      <Box flexDirection="row" gap={1}>
-        <Text dimColor>1-9 explain</Text>
-        <Button key="explain-all" hotkey="e" plain dimColor label="all" onPress={d.onExplainAll} />
-        <Button key="answer" hotkey="a" plain dimColor label="answer" onPress={d.onAnswer} />
+    footer: open > 0 ? (
+      <Box key="footer" flexDirection="row" justifyContent="space-between">
+        <Button key="explain-all" hotkey="e" plain dimColor label="explain all" onPress={d.onExplainAll} />
+        <Box flexDirection="row" gap={1}>
+          <Text dimColor>1-9 explain one</Text>
+          <Button key="answer" hotkey="a" plain dimColor label="answer" onPress={d.onAnswer} />
+        </Box>
       </Box>
     ) : undefined,
     area: open > 0 ? questionTable(el, I, d) : <Text dimColor>{`${I.ok} No questions wait for you.`}</Text>,
