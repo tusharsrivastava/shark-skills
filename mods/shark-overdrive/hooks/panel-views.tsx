@@ -18,6 +18,7 @@ export type WaitingData = {
   width: number
   selected: number // the row that `a` answers
   onExplain: (i: number, q: Question) => () => void // a click or its number
+  onExplainAll: () => void // `e`
   onAnswer: () => void // `a`
 }
 
@@ -67,6 +68,7 @@ export function waitingPanel(el: El, I: Icons, d: WaitingData): PanelSpec {
     keys: open > 0 ? (
       <Box flexDirection="row" gap={1}>
         <Text dimColor>1-9 explain</Text>
+        <Button key="explain-all" hotkey="e" plain dimColor label="all" onPress={d.onExplainAll} />
         <Button key="answer" hotkey="a" plain dimColor label="answer" onPress={d.onAnswer} />
       </Box>
     ) : undefined,

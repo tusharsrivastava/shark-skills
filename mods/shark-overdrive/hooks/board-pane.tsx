@@ -244,6 +244,12 @@ let selectedQuestion = 0 // the Waiting row that `a` answers: the last one click
 // The Waiting prompts (owner, 2026-11-29): a click asks Claude to explain the
 // question; `a` adds the answer line. Each goes after what the box holds.
 export const explainLine = (q: Question) => `Explain decision ${q.id} (${q.text}): the options, the trade-offs and your recommendation.`
+/** The `e` key: every open question explained at once, numbered so that the person can answer by number. */
+export const explainAllLine = (qs: readonly Question[]) => {
+  const ids = qs.map(q => q.id).join(', ')
+  const which = qs.length === 1 ? `the open question (${ids})` : `the ${qs.length} open questions (${ids})`
+  return `Explain ${which} of the decisions store. For each, with a number: what it decides and why it is open, the options, the trade-offs, your recommendation, and what happens if I do not answer. End with one line that shows how I can answer all by number.`
+}
 export const answerLine = (q: Question) => `Answer to decision ${q.id} (${q.text}): `
 /** `line` as it is added to a box that holds `box`: on a new line when the box has text. */
 export const appended = (box: string, line: string) => (box.trim() === '' || box.endsWith('\n') ? line : `\n${line}`)
@@ -290,7 +296,7 @@ const answerPane = async ($: Engine, e: CommandRunInput) => {
     return { text: `Usage: /${PANE_COMMAND} [board|close]. Lanes, health, merge and debug come later.` }
   }
   await openBoard($)
-  return { text: 'shark-overdrive: board open. ctrl+x tab gives it the keys: 1-9 explain a question, a answer it, r refresh.' }
+  return { text: 'shark-overdrive: board open. ctrl+x tab gives it the keys: 1-9 explain a question, e explain all, a answer one, r refresh.' }
 }
 
 // ---- Lanes ----------------------------------------------------------------------
@@ -473,7 +479,7 @@ export const registerBoard = (on: On, chosen: Layout, openAtStart: boolean, orde
 
     const hm = healthModel(grades, lastGate)
     const specs: Record<Section, () => PanelSpec> = {
-      waiting: () => waitingPanel(el, I, { questions: qs, width, selected: selectedQuestion, onExplain, onAnswer }),
+      waiting: () => waitingPanel(el, I, { questions: qs, width, selected: selectedQuestion, onExplain, onExplainAll: () => void $.prompt.submit({ text: explainAllLine(qs) }), onAnswer }),
       lanes: () => lanesPanel(el, I, { lanes, now: Date.now(), width }),
       session: () =>
         sessionPanel(el, I, {

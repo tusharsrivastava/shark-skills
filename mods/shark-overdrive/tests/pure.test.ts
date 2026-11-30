@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'claude-code/testing'
 
-import { answerLine, appended, explainLine, gateName, handoffOf, layoutOf, parseSections, storeQuestions, touchesStore } from '../hooks/board-pane'
+import { answerLine, appended, explainAllLine, explainLine, gateName, handoffOf, layoutOf, parseSections, storeQuestions, touchesStore } from '../hooks/board-pane'
 import { base64, brailleCell, sparkText } from '../hooks/sonar'
 
 // The parts that broke while the panel was built: each case is a failure seen.
@@ -131,5 +131,20 @@ describe('waiting prompts', () => {
     expect(appended('', 'X')).toBe('X')
     expect(appended('my notes', 'X')).toBe('\nX')
     expect(appended('my notes\n', 'X')).toBe('X')
+  })
+})
+
+// Owner, 2026-11-30: one key explains every open question, so the person need not press a number for each.
+describe('explain all', () => {
+  const q = (id: string) => ({ id, text: `Question ${id}?`, isDefault: false }) as Parameters<typeof explainLine>[0]
+
+  test('names every question, asks for the full explanation, and numbers them for the answers', async () => {
+    const line = explainAllLine([q('D-1'), q('D-2')])
+    expect(line).toContain('Explain the 2 open questions (D-1, D-2)')
+    for (const part of ['options', 'trade-offs', 'recommendation', 'number']) expect(line).toContain(part)
+  })
+
+  test('one question: singular', async () => {
+    expect(explainAllLine([q('D-1')])).toContain('Explain the open question (D-1)')
   })
 })
