@@ -249,6 +249,7 @@ export const answerLine = (q: Question) => `Answer to decision ${q.id} (${q.text
 /** `line` as it is added to a box that holds `box`: on a new line when the box has text. */
 export const appended = (box: string, line: string) => (box.trim() === '' || box.endsWith('\n') ? line : `\n${line}`)
 let startupPending = false
+let startupTries = 3 // a failed open is tried again at a later drawing
 let I: Icons = iconSet('nerd')
 
 export async function openBoard($: Engine) {
@@ -257,6 +258,15 @@ export async function openBoard($: Engine) {
   // Transparent: the terminal's own background shows through, light or dark.
   const columns = LAYOUT_COLUMNS[layout]
   await $.ui.open({ id: PANE, title: 'shark', ...(columns !== undefined ? { columns } : {}), backgroundColor: 'transparent' })
+}
+
+async function openAtStartup($: Engine) {
+  try {
+    await openBoard($)
+  } catch (error) {
+    startupPending = true
+    $.ui.log(`shark-overdrive: board not opened at start: ${String(error)}`)
+  }
 }
 
 export async function startBoard($: Engine) {
@@ -375,9 +385,11 @@ export const registerBoard = (on: On, chosen: Layout, openAtStart: boolean, orde
   // transcript. The first footer drawing says which layout the session has.
   if (openAtStart) {
     on('ui.render', { component: 'SessionMode' }, async ($, e, next) => {
-      if (startupPending && e.viewport?.isFullscreen === true) {
+      if (startupPending && startupTries > 0 && e.viewport?.isFullscreen === true) {
         startupPending = false
-        await openBoard($)
+        startupTries -= 1
+        // After the drawing: the open writes state, which the engine refuses while it draws.
+        $.clock.after(0, () => void openAtStartup($))
       }
       return next(e)
     })
