@@ -1066,6 +1066,17 @@ describe("round 6", () => {
     assert.match(d.reason, /1 function in budget, 12% duplicate/);
     assert.equal(d.score, 91);
   });
+
+  test("a check of one file keeps the other files in last-health.sarif", () => {
+    const dir = repo({ "src/q.py": SAFE, "src/r.py": SAFE });
+    write(dir, { "src/q.py": UNSAFE, "src/r.py": UNSAFE });
+    main(["diff"], dir);
+    const files = () => JSON.parse(readFileSync(join(dir, ".git/shark-health/last-health.sarif"), "utf8")).runs.flatMap((r) => r.results).map((x) => x.locations[0].physicalLocation.artifactLocation.uri).sort();
+    assert.deepEqual(files(), ["src/q.py", "src/r.py"]);
+    write(dir, { "src/q.py": SAFE });
+    main(["file", "src/q.py"], dir);
+    assert.deepEqual(files(), ["src/r.py"], "the fixed file is gone, the other one stays");
+  });
 });
 
 // Found 2026-11-30: a Lizard output that could not be read became an empty list, so quality said "no functions found".

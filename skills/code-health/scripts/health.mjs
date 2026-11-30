@@ -527,9 +527,12 @@ function changedFiles(project, base) {
   return withoutGenerated(root, files);
 }
 
-function saveLast(project, findings) {
+/** Saves the findings of the last review; with `file`, only the findings of that file are replaced. */
+function saveLast(project, findings, file = null) {
   try {
-    writeJson(join(cacheDir(project), "last-health.sarif"), toSarif(findings));
+    const path = join(cacheDir(project), "last-health.sarif");
+    const kept = file && existsSync(path) ? flatten(JSON.parse(readFileSync(path, "utf8")), { root: project.root }).filter((f) => f.file !== file) : [];
+    writeJson(path, toSarif([...kept, ...findings]));
   } catch {
     /* best effort */
   }
@@ -543,7 +546,7 @@ export function cmdFile(project, relPath, { base = "HEAD", near = [], timeoutMs 
   const baseline = loadBaseline(project.root);
   const notVerified = [...cur.errors, ...(old.failed || old.errors.length ? ["base version not analyzed"] : [])];
   const findings = old.failed ? delta(cur, { findings: [], functions: [] }, baseline, project.budgets, relPath) : delta(cur, old, baseline, project.budgets, relPath);
-  saveLast(project, findings);
+  saveLast(project, findings, relPath);
   const text = findings.length ? digest(findings, { scope: relPath, budgets: project.budgets, notVerified, near }) : "";
   return { code: findings.length ? EXIT.NEW : EXIT.CLEAN, findings, notVerified, text };
 }
