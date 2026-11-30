@@ -31,7 +31,13 @@ when the source files of the commit are not reviewed, or when no test ran since 
 row or a recorded run), and names what to run. The same state again, failing tests, or open findings ask the user. A
 `git push` and a `gh pr create` ask for stale files and open findings. Stale is computed from the content of the files, the rows, the budgets, the rules and the accepted
 findings, so a commit of reviewed work stays reviewed. In a multi-repo workspace each repository in `## Repositories`
-counts, with its own project file. `hook.review: off` turns both hooks off. The review prints its result and the next step:
+counts, with its own project file. `hook.review: off` turns both hooks off.
+
+When the main session ends its turn with no notice and no pending task, the same hook starts `health.mjs grade` in the
+background if the last grade is stale. It costs no tokens and the turn does not wait; `hook.grade: off` turns it off, and it
+never starts before the first grade of a repository. A grade does not replace the review or the tests.
+
+The review prints its result and the next step:
 
 ```text
 code-health: 2 new in src/billing/invoice.py (budget: ccn 10)

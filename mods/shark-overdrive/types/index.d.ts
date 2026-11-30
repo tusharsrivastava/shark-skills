@@ -47,6 +47,7 @@ export type RepoGrade = {
   dimensions: GradeDimension[]
   at: number
   stale?: boolean // something changed since this grade (`grade --cached`)
+  running?: boolean // the kit grades this repository now (`grade --cached`)
   notVerified: string[]
   tests?: TestRun // the last recorded test run; failing tests are in overall.cappedBy
 }

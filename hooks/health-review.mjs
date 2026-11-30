@@ -9,6 +9,9 @@
  * turn ends in the middle of the work), and after MAX_CHAIN notices in one turn. "Later" ends at `git commit`:
  * hooks/stale-checks.mjs refuses it or asks the user there.
  *
+ * When the main session ends its turn and gets no notice, it starts a grade in the background for each repository whose
+ * last grade is stale (`health.mjs` startGrade, D-20261130-ec07; `hook.grade: off` turns it off). It does not wait for it.
+ *
  * `node health-review.mjs start` (SessionStart) records the plugin root in the plugin data folder (toolenv.mjs), and
  * the commit of each repository at the session start: the base of the review, so changes that the agent commits are
  * reviewed too. Without that record, the base is the commit at the first stop. `node health-review.mjs base` prints
@@ -181,6 +184,13 @@ export async function notice(input) {
   return work.length ? noticeText(work) : null;
 }
 
+/** Starts a background grade in each repository with a stale one, when the main session hands over. */
+export async function gradeAtHandOver(input, start) {
+  if (input.hook_event_name === "SubagentStop" || isWaiting(input)) return;
+  const h = await health();
+  for (const { project } of (await projects(input.cwd || process.cwd())).all) h.startGrade(project, start);
+}
+
 function noticeText(work) {
   const lines = work.map((w) => `- not reviewed since the last edit: ${fileList(w.stale)}. Run: ${reviewCommand(w.project.root, w.base)}`);
   return (
@@ -212,6 +222,7 @@ function main() {
       } else {
         const text = await notice(input);
         if (text) process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: input.hook_event_name || "Stop", additionalContext: text } }));
+        else await gradeAtHandOver(input);
       }
     } catch (e) {
       if (process.env.SHARK_HEALTH_DEBUG) process.stderr.write(`shark code-health review: ${e.stack}\n`);

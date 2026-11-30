@@ -111,6 +111,11 @@ describe('the header and the footer of the Health block', () => {
   const text = (x: unknown) => JSON.stringify(x ?? null)
   const one = grades({ '/w/app': graded('C') })
 
+  test('a background grade of the kit shows in the header as a run', async () => {
+    expect(text(at(grades({ '/w/app': { ...graded('C'), stale: true, running: true } }), 20).keys)).toContain('grading…')
+    expect(text(at(grades({ '/w/app': { ...graded('C'), stale: true } }), 20).keys)).not.toContain('grading…')
+  })
+
   test('the keys are in the footer, the age is in the header, the range has no words', async () => {
     const p = at(one, 20)
     for (const key of ['"details"', '"rescan"', '"session"']) expect(text(p.footer)).toContain(key)

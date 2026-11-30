@@ -1,4 +1,4 @@
-import { atom, update } from 'claude-code'
+import { atom, read, update } from 'claude-code'
 import type { EngineInterface } from 'claude-code'
 
 import type { Grades, ProjectInfo, Repo, RepoGrade } from '../types'
@@ -50,6 +50,26 @@ export async function refreshGrades($: Engine, force: boolean, only?: string) {
     for (const repo of targets) await gradeOne($, script, repo, force)
   })
   await queue
+}
+
+const FOLLOW_MS = 5000
+const FOLLOW_START = 2 // reads in which the kit's hook can still start its run
+const FOLLOW_MAX = 60 // 5 minutes
+let follow: { cancel(): void } | undefined
+
+/** Whether the pane reads the last grade again: one is stale, and the kit grades it (or can still start to). */
+export const followsGrade = (grades: Grades, reads: number): boolean =>
+  reads < FOLLOW_MAX &&
+  grades.repos.some(r => {
+    const g = grades.byPath[r.path]
+    return g !== undefined && 'stale' in g && g.stale === true && (g.running === true || reads < FOLLOW_START)
+  })
+
+// After a turn the kit's Stop hook can grade in the background (D-20261130-ec07): read the last grade until it is new.
+export async function refreshAndFollow($: Engine, reads = 0) {
+  follow?.cancel()
+  await refreshGrades($, false)
+  if (followsGrade(await read($, gradesState), reads)) follow = $.clock.after(FOLLOW_MS, () => void refreshAndFollow($, reads + 1))
 }
 
 // The `t` key: the next tab (overview, then each repository); `o`: overview.

@@ -345,7 +345,8 @@ function actionKeys(el: El, d: HealthData): RenderChildren {
 function healthKeys(el: El, I: Icons, d: HealthData): RenderChildren {
   const { Box, Text, Button } = el
   const m = d.model
-  const age = d.grades.running !== null ? 'grading…' : Number.isFinite(m.gradedAt) ? ago(m.gradedAt) : 'not graded'
+  const isGrading = d.grades.running !== null || d.grades.repos.some(r => resultIn(d.grades, r.path)?.running === true)
+  const age = isGrading ? 'grading…' : Number.isFinite(m.gradedAt) ? ago(m.gradedAt) : 'not graded'
   return (
     <Box flexDirection="row" gap={1}>
       {m.isMulti ? <Button key="tab" hotkey="t" plain dimColor label="tab" onPress={d.onTab} /> : null}

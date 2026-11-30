@@ -8,7 +8,7 @@ import { iconSet, type Icons } from './icons'
 import { bucketOf, KEEP_BUCKETS } from './sonar'
 import { laneName } from './format'
 import { EMPTY_HEALTH, runHealth, sharkDataDir, switchScope } from './health'
-import { EMPTY_GRADES, nextTab, overviewTab, refreshGrades } from './grades'
+import { EMPTY_GRADES, nextTab, overviewTab, refreshAndFollow, refreshGrades } from './grades'
 import { fixIssueLine, healthModel, healthPanel } from './health-view'
 import { panel, type El, type PanelSpec } from './panel'
 import { lanesPanel, sessionPanel, sonarRow, topHeader, waitingPanel, widgetLine } from './panel-views'
@@ -500,8 +500,8 @@ export async function refreshBoardIfOpen($: Engine) {
     const panes = await $.ui.panes()
     if (panes.some(p => p.id === PANE)) {
       await refreshBoard($)
-      // The kit answers from its cache for an unchanged HEAD, so this is cheap.
-      if (sections.includes('health')) void refreshGrades($, false)
+      // The kit answers with its last grade, without a scan, so this is cheap.
+      if (sections.includes('health')) void refreshAndFollow($)
     }
   } catch {
     // The next open refreshes it.

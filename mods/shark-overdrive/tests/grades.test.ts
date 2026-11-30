@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'claude-code/testing'
 
-import { gradeTone, reposOf, scoreBar } from '../hooks/grades'
+import { followsGrade, gradeTone, reposOf, scoreBar } from '../hooks/grades'
 
 // The kit reads the project file (D-20261130-05b1); the pane only takes its answer.
 describe('reposOf', () => {
@@ -29,5 +29,21 @@ describe('scoreBar', () => {
 describe('gradeTone', () => {
   test('A teal, B green, C amber, D and F coral, none muted', async () => {
     expect(['A+', 'A-', 'B', 'C+', 'D', 'F', null].map(gradeTone)).toEqual(['accent', 'accent', 'green', 'amber', 'coral', 'coral', 'muted'])
+  })
+})
+
+// D-20261130-ec07: the kit grades in the background at the end of a turn; the pane reads the last grade until it is new.
+describe('followsGrade', () => {
+  const at = (grade: object) => ({ repos: [{ name: 'app', path: '/w/app' }], byPath: { '/w/app': { overall: null, dimensions: [], at: 1, notVerified: [], ...grade } }, running: null, tab: 'overview' })
+
+  test('reads again while the kit grades, and the first times while the run can still start', async () => {
+    expect(followsGrade(at({ stale: true, running: true }), 30)).toBe(true)
+    expect([0, 1, 2].map(n => followsGrade(at({ stale: true }), n))).toEqual([true, true, false])
+  })
+  test('stops on a new grade, without a grade, and after the longest run', async () => {
+    expect(followsGrade(at({ stale: false }), 0)).toBe(false)
+    expect(followsGrade({ ...at({}), byPath: {} }, 0)).toBe(false)
+    expect(followsGrade({ ...at({}), byPath: { '/w/app': { error: 'x', at: 1 } } }, 0)).toBe(false)
+    expect(followsGrade(at({ stale: true, running: true }), 60)).toBe(false)
   })
 })

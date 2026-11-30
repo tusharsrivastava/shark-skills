@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { DEFAULT_BUDGETS, delta, digest, functionKeys, generatedPaths, handoffFacts, lastTestRun, loadProject, main, projectOptedIn, readBudgets, readCommands, recordTestRun, runRow, testState } from "./health.mjs";
+import { DEFAULT_BUDGETS, delta, digest, functionKeys, generatedPaths, handoffFacts, lastTestRun, loadProject, main, projectOptedIn, readBudgets, readCommands, recordTestRun, runRow, startGrade, testState } from "./health.mjs";
 
 const SCRIPT = fileURLToPath(new URL("./health.mjs", import.meta.url));
 const SAST = fileURLToPath(new URL("./testdata/fake-sast.mjs", import.meta.url));
@@ -823,6 +823,54 @@ describe("grade --cached", () => {
     assert.deepEqual([g.stale, g.overall.grade], [true, "A+"]);
     assert.notEqual(main(["grade"], dir).grade.overall.grade, "A+");
     assert.equal(main(["grade", "--cached"], dir).grade.stale, false);
+  });
+});
+
+// D-20261130-ec07: at a hand-over the kit grades in the background, so the pane does not show a stale grade for an hour.
+describe("startGrade", () => {
+  const graded = (files = {}) => {
+    const dir = repo({ "src/q.py": SAFE, ...ARCH_OK, ...files });
+    main(["grade", "--force"], dir);
+    write(dir, { "src/q.py": UNSAFE });
+    return dir;
+  };
+  const started = [];
+  const fake = (pid) => (project) => { started.push(project.root); return pid; };
+  const run = (dir, pid = process.pid) => startGrade(loadProject(dir), fake(pid));
+  const running = (dir) => main(["grade", "--cached"], dir).grade.running === true;
+
+  test("a stale grade: one run, and the last grade says that it is running", () => {
+    const dir = graded();
+    assert.equal(running(dir), false);
+    assert.equal(run(dir), true);
+    assert.equal(running(dir), true);
+    assert.equal(run(dir), false, "a second stop during the run starts none");
+  });
+  test("the run of a process that ended does not block the next one", () => {
+    const dir = graded();
+    assert.equal(run(dir, spawnSync("true").pid), true);
+    assert.equal(running(dir), false);
+    assert.equal(run(dir), true);
+  });
+  test("nothing to do: no grade yet, the grade is not stale, hook.grade off, no pid", () => {
+    assert.equal(run(repo({ "src/q.py": SAFE })), false, "nobody asked for a grade here");
+    const same = repo({ "src/q.py": SAFE, ...ARCH_OK });
+    main(["grade", "--force"], same);
+    assert.equal(run(same), false);
+    const off = graded({ "AGENTS.local.md": "## Quality budgets\n\n| Key | Default |\n| --- | --- |\n| `hook.grade` | `off` |\n" });
+    assert.equal(run(off), false);
+    const failed = graded();
+    assert.equal(startGrade(loadProject(failed), () => undefined), false, "the process did not start");
+    assert.equal(running(failed), false);
+  });
+  test("the real run writes a grade of the code as it is now", async () => {
+    const dir = graded();
+    assert.equal(startGrade(loadProject(dir)), true);
+    const end = Date.now() + 30000;
+    while (main(["grade", "--cached"], dir).grade?.stale !== false && Date.now() < end) await new Promise((r) => setTimeout(r, 200));
+    const g = main(["grade", "--cached"], dir).grade;
+    assert.equal(g.stale, false);
+    assert.notEqual(g.overall.grade, "A+");
   });
 });
 

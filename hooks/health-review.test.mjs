@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { MAX_CHAIN, notice, reviewBase, start } from "./health-review.mjs";
+import { gradeAtHandOver, MAX_CHAIN, notice, reviewBase, start } from "./health-review.mjs";
 
 import { main as health } from "../skills/code-health/scripts/health.mjs";
 
@@ -215,5 +215,39 @@ describe("the review base for other tools", () => {
     assert.equal(reviewBase("never-started", dir), null);
     const r = spawnSync("node", [HOOK, "base"], { input: JSON.stringify({ session_id: "never-started", cwd: dir }), encoding: "utf8" });
     assert.equal(r.stdout, "");
+  });
+});
+
+// D-20261130-ec07: the Stop hook starts the grade; the rule of one run is in health.mjs startGrade.
+describe("the background grade at a hand-over", () => {
+  const rows = agents().replace("| `analyze:file`", `| \`analyze:full\` | \`node ${TD}fake-sast.mjs src/q.py\` and \`node ${TD}fake-lizard.mjs src/q.py\` | |\n| \`analyze:file\``);
+  const stale = () => {
+    const dir = repo(rows);
+    health(["grade", "--force"], dir);
+    write(dir, { "src/q.py": UNSAFE });
+    return dir;
+  };
+  const roots = async (input) => {
+    const seen = [];
+    await gradeAtHandOver(input, (project) => (seen.push(project.root), process.pid));
+    return seen.length;
+  };
+  test("the main session ends its turn: one grade of each repository with a stale one", async () => {
+    assert.equal(await roots(stop(stale())), 1);
+  });
+  test("a pending task, a scheduled wake-up, an agent's end: none", async () => {
+    assert.equal(await roots(stop(stale(), { background_tasks: [{ id: "a" }] })), 0);
+    assert.equal(await roots(stop(stale(), { session_crons: [{ id: "a" }] })), 0);
+    assert.equal(await roots(stop(stale(), { hook_event_name: "SubagentStop", agent_type: "shark:code-writer" })), 0);
+  });
+  test("a stop that gets the review notice goes on, so the grade waits for the next stop", () => {
+    const dir = stale();
+    const input = stop(dir, { session_id: sid() });
+    const call = () => spawnSync("node", [HOOK], { input: JSON.stringify(input), encoding: "utf8", env: process.env });
+    assert.match(call().stdout, /not reviewed/);
+    assert.notEqual(health(["grade", "--cached"], dir).grade.running, true);
+    assert.equal(call().stdout, "");
+    const g = health(["grade", "--cached"], dir).grade;
+    assert.ok(g === null || g.running === true || g.stale === false);
   });
 });

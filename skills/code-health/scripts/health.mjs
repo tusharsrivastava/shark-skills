@@ -27,7 +27,7 @@
  * Exit codes: 0 clean; 1 new findings; 2 usage error; 3 a needed command row is missing in AGENTS.md;
  * 4 an analyzer crashed or timed out (no usable output).
  */
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -55,6 +55,7 @@ export const DEFAULT_BUDGETS = {
   "security.block": "error",
   "digest.max_findings": 5,
   "hook.review": "on",
+  "hook.grade": "on",
   ...DEFAULT_GRADE_BUDGETS,
 };
 // A file of this machine, not committed: its `## Commands` rows and `## Quality budgets` win, key by key, over the
@@ -1139,8 +1140,47 @@ function lastGrade(file, key) {
   }
 }
 
+/** The file that names the process of a running grade. */
+const gradeRunFile = (project) => join(cacheDir(project), "grade-run.json");
+const GRADE_RUN_MS = 10 * 60_000; // longer than any scan: after it, the pid can belong to another process
+
+/** Whether a grade of this repository runs now: its process lives. */
+function isGrading(project) {
+  try {
+    const run = JSON.parse(readFileSync(gradeRunFile(project), "utf8"));
+    process.kill(run.pid, 0);
+    return Date.now() - run.at < GRADE_RUN_MS;
+  } catch {
+    return false; // no run, a broken file, or a process that ended
+  }
+}
+
+const recordGradeRun = (project, pid) => writeJson(gradeRunFile(project), { pid, at: Date.now() });
+
+/** Starts `health.mjs grade` as a process that outlives this one; its pid, or undefined when it did not start. */
+function spawnGrade(project) {
+  const child = spawn(process.execPath, [fileURLToPath(import.meta.url), "grade"], { cwd: project.root, detached: true, stdio: "ignore" });
+  child.on("error", () => {});
+  child.unref();
+  return child.pid;
+}
+
+/**
+ * Grades in the background when the last grade is stale (D-20261130-ec07; hooks/health-review.mjs at the end of a turn).
+ * None starts without a last grade (nobody asked for one here), with `hook.grade: off`, or during another run.
+ */
+export function startGrade(project, start = spawnGrade) {
+  if (String(project.budgets["hook.grade"]).toLowerCase() === "off" || !project.gitDir) return false;
+  const last = lastGrade(join(cacheDir(project), "grade.json"), gradeKey(project));
+  if (!last?.stale || isGrading(project)) return false;
+  const pid = start(project);
+  if (pid === undefined) return false;
+  recordGradeRun(project, pid);
+  return true;
+}
+
 function lastGradeResult(project, last) {
-  const graded = last && withTests(last, shownTests(project));
+  const graded = last && withTests({ ...last, ...(isGrading(project) ? { running: true } : {}) }, shownTests(project));
   return { code: EXIT.CLEAN, grade: graded, text: graded ? gradeText(graded) : "code-health: not graded yet." };
 }
 
@@ -1200,10 +1240,25 @@ function gradeInputs(project, notVerified) {
   return inputs;
 }
 
-export function cmdGrade(project, { force = false, cachedOnly = false } = {}) {
+/** What a grade is valid for: its format, HEAD, the working tree and the inputs that git can ignore. */
+function gradeKey(project) {
   const head = git(project.root, ["rev-parse", "HEAD"])?.trim() ?? null;
+  return { format: GRADE_FORMAT, head, tree: treeFingerprint(project.root), inputs: inputsFingerprint(project) };
+}
+
+/** The inputs of a grade; while the scan runs, the run file names this process. */
+function scanForGrade(project, notVerified) {
+  recordGradeRun(project, process.pid);
+  try {
+    return gradeInputs(project, notVerified);
+  } finally {
+    rmSync(gradeRunFile(project), { force: true });
+  }
+}
+
+export function cmdGrade(project, { force = false, cachedOnly = false } = {}) {
   const file = join(cacheDir(project), "grade.json");
-  const key = { format: GRADE_FORMAT, head, tree: treeFingerprint(project.root), inputs: inputsFingerprint(project) };
+  const key = gradeKey(project);
   if (cachedOnly) return lastGradeResult(project, lastGrade(file, key));
   const cached = force ? null : cachedGrade(file, key, Number(project.budgets["grade.max_age_min"]) * 60_000);
   const tests = shownTests(project);
@@ -1212,7 +1267,7 @@ export function cmdGrade(project, { force = false, cachedOnly = false } = {}) {
     return { code: EXIT.CLEAN, grade: graded, text: gradeText(graded) };
   }
   const notVerified = [];
-  const inputs = gradeInputs(project, notVerified);
+  const inputs = scanForGrade(project, notVerified);
   const result = { ...grade(inputs, project.budgets), ...key, at: Date.now(), notVerified };
   if (Object.keys(inputs.failures).length) rmSync(file, { force: true });
   else writeJson(file, result);
