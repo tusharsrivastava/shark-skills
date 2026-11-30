@@ -886,7 +886,9 @@ describe("test runs: one result for each step of a command", () => {
   const bun = (pass, fail) => ` ${pass} pass\n ${fail} fail\n`;
   const node = (pass, fail) => `ℹ pass ${pass}\nℹ fail ${fail}\n`;
   const setup = () => {
+    // No gate row here: with one, only a run of the gate counts (round 6).
     const dir = repo({ "a.py": SAFE, "mods/m/x.ts": "export const x = 1;\n", "hooks/h.test.mjs": "//\n" });
+    write(dir, { "AGENTS.md": agents().replace(/.*gate:fast.*\n/, "") });
     return dir;
   };
 
@@ -995,6 +997,7 @@ describe("test runs: the exit code", () => {
 
   test("a failed command with more steps does not say which one failed: the counts stand", () => {
     const dir = rowed();
+    write(dir, { "AGENTS.md": agents().replace(/.*gate:fast.*\n/, ""), "AGENTS.local.md": "" });
     run(dir, "pytest && npm run lint", "failed", "==== 3 passed in 0.1s ====\n");
     assert.equal(state(dir), "green");
   });
@@ -1077,6 +1080,23 @@ describe("round 6", () => {
     main(["file", "src/q.py"], dir);
     assert.deepEqual(files(), ["src/r.py"], "the fixed file is gone, the other one stays");
   });
+
+  test("with a gate row, only a run of the gate makes the code tested; any red run still counts", () => {
+    const gate = (row) => repo({ "a.py": SAFE, "AGENTS.local.md": `## Commands\n\n| Key | Command | Note |\n| --- | --- | --- |\n| \`gate:fast\` | \`${row}\` | |\n` });
+    const state = (dir) => testState(loadProject(dir));
+    const green = "==== 1 passed in 0.1s ====";
+    const dir = gate("make fast");
+    recordTestRun(dir, "pytest tests/one.py", green);
+    assert.equal(state(dir), "stale", "one file is not the gate");
+    recordTestRun(dir, "make fast", "", { exit: "ok" });
+    assert.equal(state(dir), "green");
+    recordTestRun(dir, "pytest tests/one.py", "==== 1 failed in 0.1s ====");
+    assert.equal(state(dir), "red");
+    const scoped = gate("make scoped PATHS=<paths>");
+    recordTestRun(scoped, "make scoped PATHS=src/a", green);
+    assert.equal(state(scoped), "green", "a placeholder in the row stands for any value");
+  });
+
 });
 
 // Found 2026-11-30: a Lizard output that could not be read became an empty list, so quality said "no functions found".

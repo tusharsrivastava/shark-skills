@@ -947,7 +947,7 @@ function currentRuns(project, last) {
 
 /**
  * The test state of the source code as it is now: "red" when a run on it failed, "green" when one passed and none
- * failed, "stale" when none ran since the last edit, "none" when the project has no test row and no recorded run.
+ * failed (a run of a `gate:*` row, in a project that has one), "stale" when none ran since the last edit, "none" when the project has no test row and no recorded run.
  */
 export function testState(project) {
   const last = readRecord(project);
@@ -955,7 +955,9 @@ export function testState(project) {
   if (!last && !hasRow) return "none";
   const runs = currentRuns(project, last);
   if (runs.some(isRed)) return "red";
-  return runs.some(isCounted) ? "green" : "stale";
+  const gates = Object.keys(project.commands).filter((key) => key.startsWith("gate:"));
+  const counts = (run) => isCounted(run) && (!gates.length || gates.includes(run.name));
+  return runs.some(counts) ? "green" : "stale";
 }
 
 /**
@@ -981,7 +983,8 @@ export function recordTestRun(cwd, command, output, { exit = null, ms } = {}) {
 const testRows = (project) =>
   Object.entries(project.commands)
     .filter(([key]) => isTestKey(key))
-    .flatMap(([key, cmds]) => cmds.map((c) => ({ key, command: c })));
+    .flatMap(([key, cmds]) => cmds.map((c) => ({ key, command: c.split(/[<{]/)[0].trim() })))
+    .filter((row) => row.command !== "");
 
 const realRoot = (dir) => (existsSync(dir) ? realpathSync(dir) : dir);
 
