@@ -67,6 +67,17 @@ describe("languages", () => {
   });
 });
 
+// Doctor said "filled" for a section without a list, while the guard used its default list (audit of 2026-11-30).
+describe("the secrets lists", () => {
+  const secrets = (body) => byItem(doctor(repo({ "AGENTS.md": `# A\n\n## Secrets\n\n${body}\n` }), { env: bin({}), smoke: false }), "deny-secrets lists");
+  test("doctor asks the guard's own reader: a section without a list is missing, and names the list in use", () => {
+    const item = secrets("See the wiki.");
+    assert.equal(item.status, "missing");
+    assert.match(item.detail, /the deny-secrets hook uses the shark default list/);
+    assert.equal(secrets("- Never read or write: `a.cert`.").status, "ok");
+  });
+});
+
 describe("a project with no tools and no setup", () => {
   const dir = repo({ "app.py": "x = 1\n", "web/f.ts": "export const a = 1;\n", "svc/main.go": "package main\n" });
   const env = bin({});

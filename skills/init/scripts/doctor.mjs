@@ -18,7 +18,7 @@ import { existsSync, readFileSync, readdirSync, realpathSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { coveredLanguages, LANGS, LOCAL_FILES, cmdFile, loadProject, mainLanguages, projectOptedIn, SECURITY_TOOLS } from "../../code-health/scripts/health.mjs";
-import { sectionOf } from "../../code-health/scripts/project.mjs";
+import { readSecretsPolicy, sectionOf } from "../../code-health/scripts/project.mjs";
 import { dataDir, debugpyEnv, PLUGIN_ROOT, toolEnv } from "../../code-health/scripts/toolenv.mjs";
 
 export { PLUGIN_ROOT };
@@ -451,10 +451,11 @@ function checkFullscreen(root, env) {
   });
 }
 
-function checkSecretsSection(text) {
+function checkSecretsSection(text, root) {
   const name = "deny-secrets lists";
   const secrets = sectionOf(text, "Secrets");
-  if (!secrets) return item("guards", name, "missing", "no ## Secrets section: the deny-secrets hook has no list", { kind: "edit", command: "Add ## Secrets (init step 3)", scope: "project file" });
+  const { source } = readSecretsPolicy(root);
+  if (!secrets || !source.endsWith("## Secrets")) return item("guards", name, "missing", `no list in ## Secrets: the deny-secrets hook uses ${source}`, { kind: "edit", command: "Add ## Secrets (init step 3)", scope: "project file" });
   if (/<\.env, \.env\.\*/.test(secrets)) return item("guards", name, "missing", "## Secrets still has the template placeholders", { kind: "edit", command: "Fill the two lists in ## Secrets", scope: "project file" });
   return item("guards", name, "ok", "## Secrets is filled");
 }
@@ -496,7 +497,7 @@ function checkArchRow(root, files, rows) {
 export function checkGuards(root, files) {
   const project = loadProject(root);
   return [
-    checkSecretsSection(project.text),
+    checkSecretsSection(project.text, project.root),
     checkInvariantsSection(project.text),
     checkArchRow(root, files, project.commands),
     checkLocalFiles(root),
