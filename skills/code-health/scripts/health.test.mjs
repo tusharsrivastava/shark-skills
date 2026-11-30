@@ -761,6 +761,19 @@ describe("review: what is stale", () => {
     assert.deepEqual([s.review.stale, s.findings.length], [[], 1]);
   });
 
+  // Eval regression of 2026-11-30: the stop review told the model what to do with its result; the review command did not.
+  test("the output says what to do: fix or accept each finding; say not verified; nothing after a clean review", () => {
+    const clean = changedRepo();
+    assert.doesNotMatch(main(["review"], clean).text, /Fix each finding|in your report/);
+    assert.match(withCrash(() => main(["review"], changedRepo())).text, /Write "code-health: not verified \(<reason>\)" in your report, in these words, then finish\./);
+    const dir = changedRepo(UNSAFE);
+    const r = main(["review"], dir);
+    assert.match(r.text, /Fix each finding, or accept it on purpose with `node "[^"]+health\.mjs" baseline allow <id> --reason "<why>"`/);
+    assert.match(r.text, /If the user gave this exact code, do not change it: name the open finding in your report and ask\./);
+    assert.match(r.text, /name each accepted finding in your report/);
+    assert.doesNotMatch(main(["diff"], dir).text, /Fix each finding/, "only the review ends the work");
+  });
+
   test("a failed analyzer leaves the files stale and says not verified", () => {
     const dir = changedRepo();
     const r = withCrash(() => main(["review"], dir));

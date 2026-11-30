@@ -682,6 +682,13 @@ function reviewKind(r, isComplete) {
   return isComplete ? "clean" : "not-verified";
 }
 
+/** What the model does with the result of a review: the review ends the work, so its output says the next step. */
+const NEXT_STEP = {
+  digest: `\n\nFix each finding, or accept it on purpose with \`node "${fileURLToPath(import.meta.url)}" baseline allow <id> --reason "<why>"\`. If the user gave this exact code, do not change it: name the open finding in your report and ask. Then finish, and name each accepted finding in your report.`,
+  "not-verified": '\n\nWrite "code-health: not verified (<reason>)" in your report, in these words, then finish.',
+  clean: "",
+};
+
 function runReview(project, commit) {
   const t0 = Date.now();
   const inputs = reviewInputs(project);
@@ -692,7 +699,7 @@ function runReview(project, commit) {
   const kind = reviewKind(r, isComplete);
   logEvent(project, { event: "review", kind, files: Object.keys(before), ms: Date.now() - t0, ...(r.text ? { text: r.text } : {}) });
   const result = isComplete ? `no new findings in ${Object.keys(before).length} changed files` : `not verified: ${r.notVerified.join("; ")}`;
-  return { ...r, text: r.text || `code-health: ${result}.`, files: Object.keys(before), review: reviewStatus(project, commit).review };
+  return { ...r, text: (r.text || `code-health: ${result}.`) + NEXT_STEP[kind], files: Object.keys(before), review: reviewStatus(project, commit).review };
 }
 
 function trackedSources(project) {

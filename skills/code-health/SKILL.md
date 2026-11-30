@@ -31,7 +31,7 @@ when the source files of the commit are not reviewed, or when no test ran since 
 row or a recorded run), and names what to run. The same state again, failing tests, or open findings ask the user. A
 `git push` and a `gh pr create` ask for stale files and open findings. Stale is computed from the content of the files, the rows, the budgets, the rules and the accepted
 findings, so a commit of reviewed work stays reviewed. In a multi-repo workspace each repository in `## Repositories`
-counts, with its own project file. `hook.review: off` turns both hooks off. The review prints:
+counts, with its own project file. `hook.review: off` turns both hooks off. The review prints its result and the next step:
 
 ```text
 code-health: 2 new in src/billing/invoice.py (budget: ccn 10)
@@ -56,7 +56,9 @@ Treat a digest like a failing test:
 
    A lane always gives `--lane`: lanes never write `.shark/health-baseline.json`. The lead folds lane entries into
    the baseline at merge, and lists each one in the merge log. "It was faster" is not a reason.
-3. **A layer violation (`arch/...`) is a shared decision.** Do not change the architecture rule and do not allow
+3. **The user gave this exact code:** do not change it on your own. Name the open finding and its fix in your report, and
+   ask. The commit gate holds the finding until then.
+4. **A layer violation (`arch/...`) is a shared decision.** Do not change the architecture rule and do not allow
    it. Return it to your caller with the import that you need and why.
 
 A file that a tool generates (its header says "do not edit") is not yours to fix: mark it in `.gitattributes` with
