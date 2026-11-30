@@ -37,9 +37,9 @@ import { depcruiseToSarif, isDepcruise } from "./depcruise2sarif.mjs";
 import { importLinterToSarif, isImportLinter } from "./importlinter2sarif.mjs";
 import { isSource, securityGaps } from "./languages.mjs";
 import { scanMarkers } from "./markers.mjs";
-import { cells, projectFile, projectText, readCommands, repositories, sectionOf, unquote } from "./project.mjs";
+import { cells, findRoot, projectFile, projectText, readCommands, repositories, sectionOf, unquote } from "./project.mjs";
 import { readReviewed, recordReviewed, reviewState, signatures } from "./reviewed.mjs";
-import { covers, readTestRuns } from "./test-runs.mjs";
+import { covers, readTestRuns, UNKNOWN } from "./test-runs.mjs";
 // Other skills reach languages.mjs through this shared file (.dependency-cruiser.cjs, SHARED): doctor uses them.
 export { readCommands, repositories } from "./project.mjs";
 export { coveredLanguages, isSource, LANGS, mainLanguages, SECURITY_TOOLS } from "./languages.mjs";
@@ -963,16 +963,37 @@ export function testState(project) {
  * Records the test run of a shell command (hooks/test-results.mjs): its name, and the pass and fail counts of
  * its output, or `cut` (and `failing`) when the summary is not in the output. A command that runs no tests records
  * nothing. Each run keeps the fingerprint of the code it tested, and each command its own record, so a green run of
- * one suite does not hide a red run of another. Returns the record or null.
+ * one suite does not hide a red run of another. A run counts in the repository of its folder; a folder that the command
+ * does not tell counts nowhere. Returns the record of this repository or null.
  */
 export function recordTestRun(cwd, command, output, { exit = null, ms } = {}) {
-  const project = loadProject(cwd);
-  const rows = Object.entries(project.commands)
+  const here = loadProject(cwd);
+  const read = (project) => readTestRuns(command, output, testRows(project), cwd, exit).map((run) => ({ ...run, root: rootOf(run.dir) }));
+  let mine = null;
+  for (const root of new Set(read(here).map((run) => run.root))) {
+    if (root === null) continue;
+    const project = root === realRoot(here.root) ? here : loadProject(root);
+    const record = recordRuns(project, read(project).filter((run) => run.root === root), ms);
+    if (project === here) mine = record;
+  }
+  return mine;
+}
+
+const testRows = (project) =>
+  Object.entries(project.commands)
     .filter(([key]) => isTestKey(key))
     .flatMap(([key, cmds]) => cmds.map((c) => ({ key, command: c })));
+
+const realRoot = (dir) => (existsSync(dir) ? realpathSync(dir) : dir);
+
+/** The repository root of a run's folder, or null when the folder is not known or gone. */
+const rootOf = (dir) => (dir === UNKNOWN || !existsSync(dir) ? null : realRoot(findRoot(dir)));
+
+/** Adds the runs of one repository to its record. */
+function recordRuns(project, found, ms) {
+  if (!found.length) return null;
   const code = sourceFingerprint(project);
-  const fresh = readTestRuns(command, output, rows, cwd, exit).map((run) => ({ ...run, at: Date.now(), ms, code }));
-  if (!fresh.length) return null;
+  const fresh = found.map(({ root: _root, ...run }) => ({ ...run, at: Date.now(), ms, code }));
   const runs = new Map(Object.entries(readRecord(project)?.runs ?? {}).filter(([, old]) => old.code === code && old.key));
   for (const run of fresh) {
     for (const key of clearedBy(run, runs)) runs.delete(key);

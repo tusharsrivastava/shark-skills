@@ -92,9 +92,13 @@ const cleanStep = (step) =>
     .replace(/\s+/g, " ")
     .trim();
 
+/** The folder of a run that the command text does not tell: a variable, a command, the home folder. */
+export const UNKNOWN = "?";
+
 /** The folder after `cd target`. A folder that is already the target stays: the shell can keep an earlier `cd`. */
 function folderAfter(dir, target) {
   const name = target.replace(/^["']|["']$/g, "").replace(/\/$/, "");
+  if (dir === UNKNOWN || /^~|[$`]/.test(name)) return UNKNOWN;
   const next = resolve(dir, name);
   return !existsSync(next) && (dir === name || dir.endsWith(`/${name}`)) ? dir : next;
 }

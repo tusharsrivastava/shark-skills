@@ -1019,3 +1019,41 @@ describe("test runs: the exit code", () => {
     assert.equal(tests().state, "stale");
   });
 });
+
+// Seen 2026-11-30: a green run in a scratch clone counted for this repository, and the commit gate reads the state.
+describe("test runs: the repository of the run", () => {
+  const green = "==== 3 passed in 0.1s ====";
+  const state = (dir) => testState(loadProject(dir));
+  const two = () => [repo({ "a.py": SAFE, "sub/b.py": SAFE }), repo({ "a.py": SAFE })];
+
+  test("a run in another repository counts there, and not here", () => {
+    const [here, there] = two();
+    recordTestRun(here, `cd ${there} && pytest`, green);
+    assert.deepEqual([state(here), state(there)], ["stale", "green"]);
+  });
+
+  test("a run in a subfolder counts here; a nested checkout is another repository", () => {
+    const [here] = two();
+    recordTestRun(here, "cd sub && pytest", green);
+    assert.equal(state(here), "green");
+    const [other] = two();
+    mkdirSync(join(other, "nested"));
+    git(join(other, "nested"), "init", "-q");
+    recordTestRun(other, "cd nested && pytest", green);
+    assert.equal(state(other), "stale");
+  });
+
+  test("a folder that is not known (a variable, a command, home, or gone) counts nowhere", () => {
+    for (const target of ['"$C/repo"', "$DIR", "$(mktemp -d)", "~/x", "no-such-folder"]) {
+      const [here] = two();
+      recordTestRun(here, `cd ${target} && pytest`, green);
+      assert.equal(state(here), "stale", target);
+    }
+  });
+
+  test("one command with a run here and a run there: each counts in its own repository", () => {
+    const [here, there] = two();
+    recordTestRun(here, `pytest; cd ${there} && pytest`, `${green}\n==== 1 failed in 0.1s ====`);
+    assert.deepEqual([state(here), state(there)], ["green", "red"]);
+  });
+});
