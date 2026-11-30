@@ -54,12 +54,14 @@
       "title": "Side panel blocks",
       "description": "The blocks of the shark side panel, top to bottom.",
       "options": [
+        "session,health,waiting",
+        "session,waiting,health",
         "health,waiting,session",
         "waiting,health,session",
         "waiting,session",
         "waiting,health,lanes,session"
       ],
-      "default": "health,waiting,session"
+      "default": "session,health,waiting"
     },
     "icons": {
       "type": "string",

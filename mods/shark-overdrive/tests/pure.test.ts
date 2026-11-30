@@ -84,14 +84,14 @@ describe('parseSections', () => {
   test('keeps known blocks in order, drops unknown ones, falls back to the default', async () => {
     expect(parseSections('lanes,waiting,session')).toEqual(['lanes', 'waiting', 'session'])
     expect(parseSections('waiting,bogus,waiting')).toEqual(['waiting'])
-    expect(parseSections('')).toEqual(['health', 'waiting', 'session'])
+    expect(parseSections('')).toEqual(['session', 'health', 'waiting'])
   })
 })
 
 describe('layoutOf', () => {
   const base = { placement: 'dock', layout: 'auto' as const, sections: ['health', 'waiting', 'session'] as ('waiting' | 'health' | 'lanes' | 'session')[], hasHandoff: false, hasGrades: true, bodyRows: 60 }
 
-  test('docked: code health on top, waiting under it, session the footer; no lines between, the rest split 1:1', async () => {
+  test('docked: code health on top, waiting under it, session last; no lines between, the rest split 1:1', async () => {
     const l = layoutOf(base)
     expect(l.isDock).toBe(true)
     expect(l.order).toEqual(['health', 'waiting', 'session'])
@@ -115,6 +115,19 @@ describe('layoutOf', () => {
     const l = layoutOf({ ...base, hasGrades: false })
     // 60 - 3 header - 7 session - 8 health (frame, header, rule, line, live line, rule, footer) = 42.
     expect([l.heightOf('waiting'), l.heightOf('health')]).toEqual([42, undefined])
+  })
+
+  // D-20261130-908e: Session first by default; each block at its place in the setting.
+  test('session first: it keeps its content height, the rest split 1:1, and the last block takes the slack', async () => {
+    const l = layoutOf({ ...base, sections: parseSections('session,health,waiting') })
+    expect(l.order).toEqual(['session', 'health', 'waiting'])
+    expect([l.heightOf('session'), l.heightOf('health'), l.heightOf('waiting')]).toEqual([undefined, 25, 25])
+    expect(l.growsOf('waiting')).toBe(true)
+  })
+
+  test('the default order has session first; a saved order keeps its own', async () => {
+    expect(parseSections('')).toEqual(['session', 'health', 'waiting'])
+    expect(parseSections('health,waiting,session')).toEqual(['health', 'waiting', 'session'])
   })
 
   test('mini and inline: no frames, no fixed heights', async () => {

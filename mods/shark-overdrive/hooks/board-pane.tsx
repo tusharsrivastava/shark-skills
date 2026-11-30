@@ -292,7 +292,8 @@ const ago = (at: number) => {
 
 
 export type Section = 'waiting' | 'health' | 'lanes' | 'session'
-let sections: Section[] = ['waiting', 'health', 'session']
+const DEFAULT_SECTIONS: Section[] = ['session', 'health', 'waiting']
+let sections: Section[] = DEFAULT_SECTIONS
 
 export const parseSections = (value: string): Section[] => {
   const known: Section[] = ['waiting', 'health', 'lanes', 'session']
@@ -300,12 +301,12 @@ export const parseSections = (value: string): Section[] => {
     .split(',')
     .map(s => s.trim().toLowerCase())
     .filter((s): s is Section => (known as string[]).includes(s))
-  return picked.length > 0 ? [...new Set(picked)] : ['health', 'waiting', 'session']
+  return picked.length > 0 ? [...new Set(picked)] : DEFAULT_SECTIONS
 }
 
 // The dock's layout, like split panes in an IDE: framed blocks when docked
-// (not mini); Session is the footer at its content height; the other blocks
-// share the rows above it 1:1 (the first takes the odd row); Health keeps its content height until graded.
+// (not mini), in the order of the setting; Session keeps its content height; the other blocks
+// share the rest 1:1 (the first takes the odd row); Health keeps its content height until graded.
 export type LayoutInput = {
   placement: string
   layout: Layout
@@ -319,15 +320,14 @@ const UNGRADED_HEALTH_ROWS = 8 // frame, header, rule, one line, live line, rule
 
 export function layoutOf(d: LayoutInput) {
   const isDock = d.placement === 'dock' && d.layout !== 'mini'
-  const hasFooter = d.sections.includes('session')
-  const top: Section[] = d.sections.filter(name => name !== 'session')
-  const order: Section[] = hasFooter ? [...top, 'session'] : top
-  const footerRows = hasFooter ? 2 + 2 + 3 + (d.hasHandoff ? 1 : 0) : 0 // frame, header + rule, rows[, next]
+  const order = d.sections
+  const top: Section[] = order.filter(name => name !== 'session')
+  const sessionRows = order.includes('session') ? 2 + 2 + 3 + (d.hasHandoff ? 1 : 0) : 0 // frame, header + rule, rows[, next]
   const fixedHealth = top.includes('health') && !d.hasGrades
   const growing = top.filter(name => !(fixedHealth && name === 'health'))
-  const room = d.bodyRows - HEADER_ROWS - footerRows - (fixedHealth ? UNGRADED_HEALTH_ROWS : 0)
+  const room = d.bodyRows - HEADER_ROWS - sessionRows - (fixedHealth ? UNGRADED_HEALTH_ROWS : 0)
   const share = growing.length > 0 ? Math.max(4, Math.floor(room / growing.length)) : 0
-  // Math.floor leaves room % n rows; the first growing block takes them, so no empty row stays under the footer.
+  // Math.floor leaves room % n rows; the first growing block takes them, so no empty row stays at the bottom.
   const extra = growing.length > 0 && share * growing.length < room ? room - share * growing.length : 0
   const heightOf = (name: Section) => (isDock && growing.includes(name) ? share + (name === growing[0] ? extra : 0) : undefined)
   // The host's row count and a block's real height can differ by a row; the last block takes the slack.

@@ -33,7 +33,7 @@ Code does not read a mod's options from the project or local settings, so the pa
 | `tips` | on | Shark tips while Claude works. |
 | `theme` | `deep-water` | The desktop theme, or `off`. |
 | `panesOnStartup` | off | Opens the board when the session starts, in the fullscreen layout from 144 columns (110 when you opened it before and did not close it). |
-| `dockSections` | `health,waiting,session` | The blocks of the board, top to bottom. |
+| `dockSections` | `session,health,waiting` | The blocks of the board, top to bottom. |
 | `icons` | `nerd` | `nerd` (a Nerd Font) or `plain`. |
 | `layout` | `auto` | `auto`, `compact`, `wide` or `mini`. |
 | `renderDiagrams` | on | Draws diagrams in replies. Off: the source shows as code. |

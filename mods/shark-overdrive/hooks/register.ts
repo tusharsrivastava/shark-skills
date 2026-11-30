@@ -167,7 +167,7 @@ const config = (options: PluginOptions) => {
     tips: bool('tips', true),
     theme: pick('theme', ['deep-water', 'off'] as const, 'deep-water'),
     panesOnStartup: bool('panesOnStartup', false),
-    dockSections: typeof options.dockSections === 'string' ? options.dockSections : 'health,waiting,session',
+    dockSections: typeof options.dockSections === 'string' ? options.dockSections : 'session,health,waiting',
     icons: pick('icons', ['nerd', 'plain'] as const, 'nerd'),
     renderDiagrams: bool('renderDiagrams', true),
     reader: pick('reader', ['auto', 'typeset', 'text'] as const, 'auto'),
