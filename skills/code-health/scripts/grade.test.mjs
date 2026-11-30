@@ -60,6 +60,16 @@ test("overall: the mean, at most one band above the worst dimension", () => {
   assert.equal(scoreOverall([{ score: null }]), null);
 });
 
+// Owner request 2026-11-30: quality showed 100% with 13 of 2,664 functions over budget.
+test("a score rounds down: 100 only when nothing costs points", () => {
+  const q = scoreQuality([...Array(2651).fill(fn(2)), ...Array(13).fill(fn(12))], budgets);
+  assert.equal(q.score, 99);
+  assert.equal(scoreSecurity([{ level: "warning" }], { ...budgets, "grade.sec_warning": 0.1 }).score, 99);
+  assert.equal(scoreOverall([{ name: "a", score: 100, grade: "A+" }, { name: "b", score: 99, grade: "A+" }]).score, 99);
+  // 100 - 1.1 x 10 is 89, also when the machine computes 88.99999999999999.
+  assert.equal(scoreArchitecture(10, { ...budgets, "grade.arch_break": 1.1 }).score, 89);
+});
+
 test("grade: a dimension without data names the row that adds it", () => {
   const g = grade({ functions: [fn(1)], securityFindings: [], archBreaks: null, queued: 1, accepted: 0, markers: SCAN }, budgets);
   assert.deepEqual(g.dimensions.map((d) => [d.name, d.grade]), [["quality", "A+"], ["architecture", null], ["security", "A+"], ["known issues", "A"]]);

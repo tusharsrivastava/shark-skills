@@ -16,7 +16,8 @@
  *                 an incomplete scan never shows a good grade. `overall.cappedBy` names each one, so the side pane
  *                 shows this grade as it is; `overall.notPerformed` lists the dimensions.
  *
- * Each weight is a `## Quality budgets` key; DEFAULT_GRADE_BUDGETS holds the defaults.
+ * A score rounds down, so 100 means that nothing cost points. Each weight is a `## Quality budgets` key;
+ * DEFAULT_GRADE_BUDGETS holds the defaults.
  */
 
 import { isBlocking, overLimits } from "./limits.mjs";
@@ -52,7 +53,8 @@ export const BANDS = [
 const SECURITY_CAP = "C"; // a repository with a security error grades at most C for security
 const BLOCKER_CAP = "C"; // a repository with any blocker grades at most C overall
 
-const clamp = (n) => Math.max(0, Math.min(100, Math.round(n)));
+/** A score from 0 to 100, rounded down. The small part keeps 88.99999999999999 (100 - 1.1 x 10) at 89. */
+const clamp = (n) => Math.max(0, Math.min(100, Math.floor(n + 1e-9)));
 const num = (budgets, key) => Number(budgets[key] ?? DEFAULT_GRADE_BUDGETS[key]);
 const bandIndex = (grade) => BANDS.findIndex(([, g]) => g === grade);
 

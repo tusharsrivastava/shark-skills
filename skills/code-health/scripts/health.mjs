@@ -1066,7 +1066,8 @@ const gradeText = (g) =>
 // 3: the cache key holds the working tree too (`tree`), so an uncommitted edit grades again (D-20261129-5a76).
 // 5: the key holds the rows, the budgets and the other inputs that git can ignore (`inputs`).
 // 4: a check that was not performed caps the grade, and known issues scans the code (D-20261130-e1c0, -fe1a).
-const GRADE_FORMAT = 5;
+// 6: a score rounds down.
+const GRADE_FORMAT = 6;
 
 /**
  * A fingerprint of the uncommitted state: each changed or untracked path with its size and change time. An edit, a
