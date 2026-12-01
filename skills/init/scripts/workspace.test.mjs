@@ -32,6 +32,12 @@ function repo(dir, { remote, files = { "README.md": "r\n" } } = {}) {
 }
 
 describe("scan", () => {
+  test("a folder where AGENTS.md is a directory is a folder, not an error", () => {
+    const ws = top();
+    mkdirSync(join(ws, "AGENTS.md"));
+    write(ws, { "notes.txt": "x\n" });
+    assert.equal(scan(ws).kind, "folder");
+  });
   test("an empty folder is a workspace, with no repositories to find", () => {
     const ws = join(top(), "ws");
     mkdirSync(ws);

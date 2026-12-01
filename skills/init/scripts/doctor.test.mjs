@@ -6,6 +6,7 @@ import { dirname, join } from "node:path";
 import { after, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { checkLocalFiles, checkOverdrive, checkTestSummary, cmpVersion, detectLanguages, doctor, format, main, PINS, versionOf } from "./doctor.mjs";
+import { SECURITY_TOOLS } from "../../code-health/scripts/languages.mjs";
 import { dataDir, debugpyEnv, recordDataDir, toolEnv } from "../../code-health/scripts/toolenv.mjs";
 
 const TD = fileURLToPath(new URL("../../code-health/scripts/testdata/", import.meta.url));
@@ -285,12 +286,13 @@ describe("install-tools.sh", () => {
     assert.deepEqual(readdirSync(data), []);
   });
   test("pins each Python package with a hash", () => {
-    for (const f of ["lizard.txt", "debugpy.txt"]) {
+    for (const f of ["lizard.txt", "debugpy.txt", "bandit.txt"]) {
       const reqs = readFileSync(new URL(`./requirements/${f}`, import.meta.url), "utf8").split("\n").filter((l) => l && !l.startsWith("#"));
       assert.ok(reqs.length > 0);
-      for (const r of reqs) assert.match(r, /^[\w.-]+==[\d.]+ --hash=sha256:[0-9a-f]{64}$/, r);
+      for (const r of reqs) assert.match(r, /^[\w.-]+==[\d.]+( --hash=sha256:[0-9a-f]{64})+$/, r);
     }
     assert.match(readFileSync(new URL("./requirements/lizard.txt", import.meta.url), "utf8"), new RegExp(`^lizard==${PINS.lizard.replace(/\./g, "\\.")} `, "m"));
+    assert.match(readFileSync(new URL("./requirements/bandit.txt", import.meta.url), "utf8"), new RegExp(`^bandit==${SECURITY_TOOLS.python.version.replace(/\./g, "\\.")} `, "m"));
     assert.match(readFileSync(new URL("./requirements/debugpy.txt", import.meta.url), "utf8"), new RegExp(`^debugpy==${PINS.debugpy.replace(/\./g, "\\.")} `, "m"));
   });
 });
@@ -384,13 +386,27 @@ describe("security analyzer for each main language", () => {
   test("no analyze row yet and shark has starter rules for the language: no other analyzer is suggested", () => {
     assert.equal(sec(doctor(repo(pyFiles), { env: bin({}), smoke: false }), "python"), undefined);
   });
-  test("the bandit install makes the shark environment when it does not exist", () => {
-    const row = "| `analyze:full` | `lizard --csv .` | |";
+  test("the bandit install is one install-tools.sh command, with no chain, in both items", () => {
     const data = tmp();
-    const of = () => sec(doctor(repo({ ...pyFiles, "AGENTS.md": AGENTS(row) }), { env: bin({}, { data }), smoke: false }), "python").fix.command;
-    assert.ok(of().includes(`python3 -m venv "${join(data, "venv")}" && "${join(data, "venv", "bin", "pip")}" install 'bandit[sarif]==1.9.4'`), of());
-    write(data, { "venv/bin/pip": "" });
-    assert.ok(!of().includes("-m venv"), of());
+    const dataRe = data.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const proposed = sec(doctor(repo({ ...pyFiles, "AGENTS.md": AGENTS("| `analyze:full` | `lizard --csv .` | |") }), { env: bin({}, { data }), smoke: false }), "python").fix;
+    assert.match(proposed.command, new RegExp(`Install into shark tool folder: sh "[^"]+install-tools\\.sh" --dir "${dataRe}" bandit; only when`), proposed.command);
+    assert.ok(!proposed.command.includes("&&") && !proposed.command.includes("pip"), proposed.command);
+    const named = sec(doctor(repo({ ...pyFiles, "AGENTS.md": AGENTS("| `analyze:full` | `bandit -f sarif -q -r .` | |") }), { env: bin({}, { data }), smoke: false }), "python").fix;
+    assert.match(named.command, new RegExp(`install-tools\\.sh" --dir "${dataRe}" bandit$`), named.command);
+    assert.equal(named.scope, "shark tool folder");
+  });
+  test("the gosec install names its scope as the GOPATH/bin of the user, in both items", () => {
+    const proposed = sec(doctor(repo(goFiles), { env: bin({}), smoke: false }), "go").fix;
+    assert.match(proposed.command, /^Install into user \(GOPATH\/bin\): go install /);
+    const row = "| `analyze:full` | `gosec -fmt sarif -no-fail ./...` and `lizard --csv .` | |";
+    const named = sec(doctor(repo({ ...goFiles, "AGENTS.md": AGENTS(row) }), { env: bin({}), smoke: false }), "go").fix;
+    assert.equal(named.scope, "user (GOPATH/bin)");
+  });
+  test("the python3 check runs when the only install is bandit", () => {
+    const row = "| `analyze:full` | `bandit -f sarif -q -r .` | |";
+    const r = doctor(repo({ ...pyFiles, "AGENTS.md": AGENTS(row) }), { env: bin({}, { data: tmp() }), smoke: false });
+    assert.ok(byItem(r, "python3 venv"));
   });
   test("a language with no tested analyzer: warn that security is not checked, and how to add rules", () => {
     const r = doctor(repo({ "a.rs": "fn a() {}\n", "b.rs": "fn b() {}\n", "c.rs": "fn c() {}\n" }), { env: bin({}), smoke: false });

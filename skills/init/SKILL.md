@@ -39,9 +39,10 @@ The template is `${CLAUDE_PLUGIN_ROOT}/AGENTS.md`. Read it first. It has three p
 4. **Show the change before you write it.** Show a short summary and the new sections. Write only after the user
    says yes.
 5. **Do not commit.** Tell the user which files changed. The commit is a decision of the user.
-6. **Install only after a yes, and only the commands that `doctor.mjs` prints.** They are pinned and hash checked,
-   and `install-tools.sh` puts Opengrep, Lizard and debugpy in the shark tool folder (the plugin data folder), the
-   same on each machine. Never install Opengrep from PyPI (a malicious package uses the name), never use `sudo`,
+6. **Install only after a yes, and only the commands that `doctor.mjs` prints.** Each command of the shark tool
+   folder is one command with no `&&`, pinned and hash checked: `install-tools.sh` puts Opengrep, Lizard, debugpy and
+   bandit in the plugin data folder, the same on each machine. A fix with another scope is pinned by version, not by
+   hash, and names its scope: `go install` of gosec writes to the user's GOPATH/bin. Never install Opengrep from PyPI (a malicious package uses the name), never use `sudo`,
    never use `--break-system-packages`, and never install a shark tool into the system Python or the project
    environment. A `machine` fix (for example the `python3-venv` package) is for the user to do. When the user says
    "do not install", list the commands and install nothing.
