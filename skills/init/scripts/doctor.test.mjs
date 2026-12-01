@@ -6,7 +6,7 @@ import { dirname, join } from "node:path";
 import { after, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { checkLocalFiles, checkOverdrive, checkTestSummary, cmpVersion, detectLanguages, doctor, format, main, PINS, versionOf } from "./doctor.mjs";
-import { SECURITY_TOOLS } from "../../code-health/scripts/languages.mjs";
+import { SECURITY_TOOLS } from "../../code-health/scripts/health.mjs";
 import { dataDir, debugpyEnv, recordDataDir, toolEnv } from "../../code-health/scripts/toolenv.mjs";
 
 const TD = fileURLToPath(new URL("../../code-health/scripts/testdata/", import.meta.url));
