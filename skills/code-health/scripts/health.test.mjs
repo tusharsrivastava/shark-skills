@@ -1331,3 +1331,44 @@ describe("a part of a gate row", () => {
     assert.equal(afterRun("`make test PATHS=<paths>`", "make test PATHS=src"), "green");
   });
 });
+
+// Review 0.4.0, lane 2, F3 (D-20261201-4745).
+describe("a run of a part, or of no test, and a red run", () => {
+  const state = (dir) => testState(loadProject(dir));
+  const redRepo = (command, dir = repo({ "a.py": SAFE, "AGENTS.md": agents().replace(/.*gate:fast.*\n/, "") })) => {
+    recordTestRun(dir, command, "x\n", { exit: "failed" });
+    assert.equal(state(dir), "red");
+    return dir;
+  };
+
+  test("it does not clear the red run", () => {
+    for (const [red, green, output] of [
+      ["npx jest", "npx jest --testPathPattern=invoice", "Test Suites: 1 passed, 1 total\nTests:       3 passed, 3 total\n"],
+      ["pytest", "pytest --collect-only -q", "12 tests collected in 0.01s\n"],
+      ["cargo test", "cargo test --package=core", "test result: ok. 2 passed; 0 failed\n"],
+      ["npm test", "npm test --workspace=packages/a", "Test Suites: 1 passed, 1 total\nTests:       3 passed, 3 total\n"],
+      ["pytest", "pytest --ignore=tests/broken", "==== 3 passed in 0.1s ====\n"],
+      ["pytest", "pytest --version", "pytest 8\n"],
+      ["node --test a.test.mjs", "node --test", "ℹ pass 0\nℹ fail 0\n"],
+    ]) {
+      const dir = redRepo(red);
+      recordTestRun(dir, green, output, { exit: "ok" });
+      assert.equal(state(dir), "red", green);
+    }
+  });
+
+  test("a run with the same text clears it only when it says something", () => {
+    const dir = redRepo("pytest --runslow");
+    recordTestRun(dir, "pytest --runslow | tail -1", "cut\n", { exit: "ok" });
+    assert.equal(state(dir), "red", "the output was cut");
+    recordTestRun(dir, "pytest --runslow", "==== 3 passed in 0.1s ====\n", { exit: "ok" });
+    assert.equal(state(dir), "green");
+  });
+
+  test("--help with text that looks like a summary is no run of the project", () => {
+    const dir = repo({ "a.py": SAFE });
+    assert.equal(recordTestRun(dir, "cargo test --help", "ℹ pass 1\nℹ fail 0\n", { exit: "ok", ms: 20 }), null);
+    assert.equal(lastTestRun(loadProject(dir)), null);
+    assert.equal(state(dir), "stale");
+  });
+});

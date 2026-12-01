@@ -961,6 +961,9 @@ const isTestKey = (key) => /^(gate:\w+|test)$/.test(key);
 /** A run that says something: it has counts, or its exit code is the test's own. */
 const isCounted = (run) => !run.cut || run.exit === "ok";
 
+/** A counted run in which a test ran, as far as its counts say: only such a run clears a red one (D-20261201-4745). */
+const hasRun = (run) => isCounted(run) && run.passed !== 0;
+
 const isRed = (run) => run.failed > 0 || run.failing === true;
 
 function readRecord(project) {
@@ -973,7 +976,7 @@ function readRecord(project) {
 
 /** The red runs that a green run clears: the ones it covers, whatever the text of their command was. */
 function clearedBy(run, runs) {
-  if (!isCounted(run) || isRed(run)) return [];
+  if (!hasRun(run) || isRed(run)) return [];
   return [...runs].filter(([, old]) => isRed(old) && covers(run, old)).map(([key]) => key);
 }
 
@@ -1082,7 +1085,8 @@ function recordRuns(project, found, ms) {
   const runs = new Map(Object.entries(readRecord(project)?.runs ?? {}).filter(([, old]) => old.code === code && old.key));
   for (const run of fresh) {
     for (const key of clearedBy(run, runs)) runs.delete(key);
-    runs.set(run.key, run);
+    const isKept = isRed(run) || hasRun(run) || !runs.has(run.key) || !isRed(runs.get(run.key));
+    if (isKept) runs.set(run.key, run);
   }
   const last = publicRun(shownRun(fresh));
   writeJson(testRunFile(project), { ...last, runs: Object.fromEntries(runs) });

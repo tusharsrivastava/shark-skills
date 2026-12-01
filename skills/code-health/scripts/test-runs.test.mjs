@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import { readTestRuns } from "./test-runs.mjs";
+import { covers, readTestRuns } from "./test-runs.mjs";
 
 // `npm test` can print any summary, so it reads each format.
 const readTestRun = (output) => {
@@ -144,5 +144,98 @@ describe("a summary without a failed test, in a run that failed", () => {
   test("pytest -q and go test without -v stay as they were", () => {
     assert.deepEqual(readTestRun("3 passed, 2 errors in 0.50s\n"), { passed: null, failed: null, cut: true, failing: false });
     assert.equal(isGreen(runOf("go test ./... | tail", "ok  \tx/a\t0.1s\nFAIL\tx/b [build failed]\nFAIL\n")), false);
+  });
+});
+
+// Review 0.4.0, lane 2, F3 (D-20261201-4745): a run of a part, or of no test, cleared a red run.
+describe("covers: what a green run clears", () => {
+  const runOf = (command) => readTestRuns(command, "", [], "/", "ok")[0];
+  const clears = (green, red) => covers(runOf(green), runOf(red));
+
+  test("a flag that is not known clears only a run with the same text", () => {
+    for (const [green, red] of [
+      ["npx jest --testPathPattern=invoice", "npx jest"],
+      ["cargo test --package=core", "cargo test"],
+      ["npm test --workspace=packages/a", "npm test"],
+      ["pytest --ignore=tests/broken", "pytest"],
+      ["pytest --ignore tests/broken", "pytest tests"],
+      ["pytest --lf", "pytest"],
+      ["go test -short ./...", "go test ./..."],
+      ["go test -count=0 ./...", "go test ./..."],
+      ["npx vitest --changed", "npx vitest"],
+    ]) {
+      assert.equal(clears(green, red), false, green);
+      assert.equal(clears(green, green), true, `${green} again`);
+    }
+  });
+
+  test("a red run with a flag that is not known can have more tests than a run of everything", () => {
+    assert.equal(clears("pytest", "pytest --runslow"), false);
+    assert.equal(clears("cargo test", "cargo test --package=core"), false);
+    assert.equal(clears("pytest --runslow", "pytest --runslow"), true);
+  });
+
+  test("a flag that changes only the output or the speed stays a run of everything", () => {
+    for (const [green, red] of [
+      ["pytest -q --tb=short -x", "pytest tests/a"],
+      ["npx jest --ci --runInBand", "npx jest src/a"],
+      ["go test -v -race -count=1 ./...", "go test ./a"],
+      ["node --test --test-reporter=tap", "node --test a.test.mjs"],
+      ["cargo test --workspace --quiet", "cargo test money"],
+      ["npm test --silent --", "npm test money"],
+      ["pytest", "pytest -k one --ignore tests/b"],
+    ])
+      assert.equal(clears(green, red), true, green);
+  });
+
+  test("another target or another folder of packages is another run", () => {
+    assert.equal(clears("make test-lint", "make test"), false);
+    assert.equal(clears("npm run test:unit", "npm test"), false);
+    assert.equal(clears("go test", "go test ./..."), false);
+    assert.equal(clears("go test ./...", "go test"), true);
+    assert.equal(clears("jest -t 'b (y)'", "jest -t 'a (x)'"), false);
+  });
+});
+
+describe("a command that runs no test", () => {
+  const runsOf = (command, output, exit = "ok") => readTestRuns(command, output, [{ key: "gate:fast", command: "make fast" }], "/", exit);
+
+  // Seen 2026-12-01: `cargo test --help` was recorded as a green run with 1 passed test.
+  const HELP = "Execute all unit and integration tests\n\nℹ pass 1\nℹ fail 0\n# pass 1\n# fail 0\n 1 pass\n 0 fail\n";
+  test("--help and --version record no run, also with text that looks like a summary, green or red", () => {
+    for (const runner of ["cargo test", "pytest", "npx jest", "npx vitest", "go test", "npm test", "node --test", "make fast", "bun test"])
+      for (const flag of ["--help", "-h", "--version", "-V"]) {
+        assert.deepEqual(runsOf(`${runner} ${flag}`, HELP), [], `${runner} ${flag}`);
+        assert.deepEqual(runsOf(`${runner} ${flag}`, HELP.replaceAll("fail 0", "fail 2"), "failed"), [], `${runner} ${flag}`);
+      }
+    assert.deepEqual(runsOf("cargo test -- --help 2>&1 | head", HELP), []);
+  });
+
+  test("the help of one step does not take the counts of the step after it", () => {
+    const runs = runsOf("cargo test --help; node --test", "Execute all tests\nℹ pass 3\nℹ fail 0\n");
+    assert.deepEqual(runs.map((r) => [r.name, r.passed]), [["node --test", 3]]);
+  });
+
+  test("a list of tests or a build without a run is no run; a failure of it is red", () => {
+    for (const command of ["pytest --collect-only -q", "pytest --co", "npx jest --listTests", "npx vitest list", "cargo test --no-run", "cargo test -- --list", "go test -list . ./...", "go test -c", "make fast -n", "npx jest -v"]) {
+      assert.deepEqual(runsOf(command, "12 tests collected in 0.01s\n"), [], command);
+      assert.equal(runsOf(command, "boom\n", "failed")[0].failing, true, command);
+    }
+  });
+
+  test("npm -v prints a version; the -v after `--` is a flag of the script", () => {
+    assert.deepEqual(runsOf("npm test -v", "11.0.0\n"), []);
+    assert.equal(runsOf("npm test -- -v", "ℹ pass 3\nℹ fail 0\n").length, 1);
+  });
+
+  test("the flags of a row belong to the row", () => {
+    const rows = [{ key: "gate:fast", command: "./gate.sh -h db" }];
+    const [wide, small] = ["./gate.sh -h db", "./gate.sh -h db src"].map((c) => readTestRuns(c, "", rows, "/", "ok")[0]);
+    assert.equal(covers(wide, small), true);
+  });
+
+  test("a word in a name filter is no flag", () => {
+    assert.equal(runsOf("npx jest -t 'prints --help'", "Tests:       3 passed, 3 total\n").length, 1);
+    assert.equal(runsOf('npx mocha --grep="the --version flag"', "").length, 1);
   });
 });

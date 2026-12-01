@@ -116,14 +116,14 @@ const TROUBLE = /^\s*(ERROR\b|npm (ERR!|error)|make(\[\d+\])?: \*\*\* |[Ee]rror(
 
 // Test runners, matched at the start of one command step, with the kind of their summary ("any": it depends).
 const RUNNERS = [
-  [/^node\b.*\s--test\b/, "node --test", "node"],
-  [/^(npx\s+)?(pytest|vitest|jest|mocha)\b/, "$2", "$2"],
+  [/^node\b(?=.*\s--test\b)/, "node --test", "node"],
+  [/^(npx\s+)?(pytest|vitest|jest|mocha)(?=\s|$)/, "$2", "$2"],
   [/^go\s+test\b/, "go test", "go"],
   [/^cargo\s+test\b/, "cargo test", "any"],
-  [/^(npm|pnpm|yarn)(\s+run)?\s+test\b/, "$1 test", "any"],
+  [/^(npm|pnpm|yarn)(\s+run)?\s+(test[\w:.-]*)/, "$1 $3", "any"],
   [/^bun\s+test\b/, "bun test", "bun"],
   [/^claude\s+plugin\s+test\b/, "claude plugin test", "bun"],
-  [/^make\s+(fast|test|check)\b/, "make $1", "any"],
+  [/^make\s+((?:fast|test|check)[\w:.-]*)/, "make $1", "any"],
 ];
 const KINDS = new Set(READERS.map((r) => r.kind));
 
@@ -151,7 +151,7 @@ function folderAfter(dir, target) {
 
 /** The steps of a command with the folder of each: { text, dir }. A `cd` inside parentheses ends with them. */
 function stepsOf(command, cwd) {
-  const quiet = withoutHeredocs(command).replace(/'[^']*'|"[^"]*"/g, (q) => (/[;&|()\n]/.test(q) ? "Q" : q));
+  const quiet = withoutHeredocs(command).replace(/'[^']*'|"[^"]*"/g, (q) => q.replace(/[;&|()\n]/g, "_"));
   const out = [];
   const outer = [];
   let dir = cwd;
@@ -167,18 +167,66 @@ function stepsOf(command, cwd) {
 }
 
 // Flags that run only some of the tests; most take a value, which is not a path.
-const NARROW = /\s(--test-name-pattern|--test-only|--testNamePattern|--grep|--filter|-k|-t|-g|-m|-run)(?=[\s=]|$)/;
-const NARROW_VALUE = /\s(--test-name-pattern|--testNamePattern|--grep|--filter|-k|-t|-g|-m|-run)\s+('[^']*'|"[^"]*"|\S+)/g;
-const EVERYTHING = new Set([".", "./", "./..."]);
+const NARROW_FLAGS = "--test-name-pattern|--testNamePattern|--testPathPatterns?|--grep|--filter|--ignore|--deselect|-k|-t|-g|-m|-run";
+const NARROW = new RegExp(`\\s(--test-only|${NARROW_FLAGS})(?=[\\s=]|$)`);
+const NARROW_VALUE = new RegExp(`\\s(${NARROW_FLAGS})\\s+('[^']*'|"[^"]*"|\\S+)`, "g");
 
-/** The known runner of a step and the kind of its summary; "" and "any" without one. */
+// Flags that print a text and run nothing.
+const PRINTS = /^(--help|-h|--version|-V)$/;
+
+// For each tool: the flags that run no test (`idle`: a list, a build, a dry run), and those that change only the output
+// or the speed (`harmless`). Each other flag is not known: it can change what runs (D-20261201-4745).
+const TOOLS = {
+  node: { idle: /^-v$/, harmless: /^(--test|--test-reporter(-destination)?|--test-(concurrency|timeout)|--experimental-test-coverage|--test-coverage-\w+|--enable-source-maps|--no-warnings|--experimental-strip-types)$/ },
+  pytest: { idle: /^(--collect-only|--co|--fixtures|--markers|--setup-plan|--cache-show)$/, harmless: /^(-q+|-v+|-s|-l|-x|-r\w+|-n\d*|--(quiet|verbose|exitfirst|maxfail|tb|color|no-header|durations|cov(-report)?|no-cov|junit-?xml|strict-markers|dist))$/ },
+  vitest: { idle: /^-v$/, harmless: /^--(run|coverage|silent|reporter|color|no-color|bail)$/ },
+  jest: { idle: /^(-v|--(listTests|showConfig|clearCache|init))$/, harmless: /^(-i|-w\d*|--(ci|verbose|silent|coverage|colors?|no-colors?|runInBand|maxWorkers|reporters|bail|detectOpenHandles|no-cache))$/ },
+  mocha: { idle: /^--(list-files|list-reporters|list-interfaces|dry-run)$/, harmless: /^(-b|-R|--(reporter|bail|exit|color|no-color))$/ },
+  go: { idle: /^-(c|list|n)$/, harmless: /^-(v|race|count=[1-9]\d*|cover|coverprofile|covermode|timeout|failfast|json|parallel|p|shuffle)$/ },
+  cargo: { idle: /^--(no-run|list)$/, harmless: /^(-q|-v+|--(workspace|all|quiet|verbose|locked|offline|no-fail-fast|color|nocapture|test-threads))$/ },
+  bun: { harmless: /^--(coverage|bail|timeout)$/ },
+  npm: { idle: /^-v$/, harmless: /^(-s|--silent)$/ },
+  pnpm: { idle: /^-v$/, harmless: /^(-s|--silent)$/ },
+  yarn: { idle: /^-v$/, harmless: /^--silent$/ },
+  make: { idle: /^(-n|-q|-t|--(dry-run|just-print|recon|question|touch))$/, harmless: /^(-s|-j\d*|--(silent|quiet|jobs))$/ },
+};
+
+const isFlag = (word) => word.startsWith("-") && word !== "--";
+const wordsOf = (text) => text.replace(NARROW_VALUE, " ").replace(/'[^']*'|"[^"]*"/g, "Q").split(" ").filter(Boolean);
+
+/**
+ * What the flags of a step say: `prints` a text only, `idle` (no test runs), `narrow` (some tests), `unknown`. `more` is
+ * the text after the command of a row: the row itself says what it runs.
+ */
+function flagsOf(runner, text, more) {
+  const tool = runner.split(" ")[0];
+  const { idle, harmless } = TOOLS[tool] ?? {};
+  const flags = wordsOf(more).filter(isFlag);
+  const own = wordsOf(/^(npm|pnpm|yarn)$/.test(tool) ? text.split(" -- ")[0] : text); // the rest are flags of the script
+  const isKind = (re, flag) => re !== undefined && (re.test(flag) || re.test(flag.replace(/=.*$/, "")));
+  return {
+    prints: flags.some((f) => PRINTS.test(f)),
+    idle: own.some((f) => isKind(idle, f)) || /^(npx )?vitest list\b/.test(text),
+    narrow: NARROW.test(` ${text}`),
+    unknown: flags.some((f) => !isKind(harmless, f) && !isKind(idle, f) && !NARROW.test(` ${f}`)),
+  };
+}
+
+/** The paths of a step: its words that are no flags. No path means everything; for go it means the package of the folder. */
+function pathsOf(runner, text) {
+  const words = wordsOf(text).filter((w) => !w.startsWith("-"));
+  if (runner !== "go test") return words.filter((w) => !/^\.(\/|\/\.\.\.)?$/.test(w));
+  return words.length ? words.filter((w) => w !== "./...") : ["."];
+}
+
+/** The known runner of a step, the kind of its summary and the text of its call; "" and "any" without one. */
 function runnerOf(text) {
   for (const [pattern, name, kind] of RUNNERS) {
     const m = pattern.exec(text);
     const fill = (t) => t.replace(/\$(\d)/g, (_, n) => m[Number(n)] ?? "");
-    if (m) return { runner: fill(name), kind: KINDS.has(fill(kind)) ? fill(kind) : "any" };
+    if (m) return { runner: fill(name), kind: KINDS.has(fill(kind)) ? fill(kind) : "any", call: m[0] };
   }
-  return { runner: "", kind: "any" };
+  return { runner: "", kind: "any", call: "" };
 }
 
 /** Whether a step is the command of a row, also with more words; a row with a placeholder stands for any value. */
@@ -191,12 +239,12 @@ const hasWholeRow = (steps, rows, key) => rows.filter((r) => r.key === key).ever
 function testOf({ text, dir }, rows, steps) {
   if (/\bverify-staged\.mjs\b/.test(text)) return null; // it runs tests on the staged part, and records them itself
   const keyed = rows.find((r) => isRowOf(text, r));
-  const { runner, kind } = runnerOf(text);
+  const { runner, kind, call } = runnerOf(text);
   if (!keyed && !runner) return null;
-  const own = runner === "node --test" ? 1 : runner.split(" ").length + (text.startsWith("npx ") ? 1 : 0);
-  const args = text.replace(NARROW_VALUE, "").split(" ").slice(own).filter((w) => !w.startsWith("-") && !EVERYTHING.has(w));
+  const { prints, ...flags } = flagsOf(runner, text, text.slice(keyed?.command.length ?? 0));
+  if (prints) return null;
   const part = keyed && !runner && !hasWholeRow(steps, rows, keyed.key) ? { part: true } : {};
-  return { name: keyed?.key ?? runner, base: keyed?.command ?? runner, ...part, kind, key: `${dir}|${text}`, dir, args, narrow: NARROW.test(` ${text}`) };
+  return { name: keyed?.key ?? runner, base: keyed?.command ?? runner, ...part, kind, key: `${dir}|${text}`, dir, args: pathsOf(runner, text.slice((call || keyed.command).length)), ...flags };
 }
 
 const testsOf = (command, rows, cwd) => stepsOf(command, cwd).map((step, _, steps) => testOf(step, rows, steps)).filter(Boolean);
@@ -258,7 +306,7 @@ export const isOnlyStep = (command) => stepsOf(command, "/").filter((s) => /\w/.
 
 /**
  * The test runs of a command, one for each different step (the last run of a step wins): what the step is (testOf)
- * and its counts. A run whose summary was cut (`| tail`, `| grep`) is recorded too, as `cut`, so that an older green run
+ * and its counts. A step that only lists or builds tests is a run only when it fails. A run whose summary was cut (`| tail`, `| grep`) is recorded too, as `cut`, so that an older green run
  * never stands for it; it is `failing` when a failure marker is still in the output (D-20261129-29e5). Green counts are
  * `cut` too when the output shows an error or a part of the summary only, and the exit code is not the test's. `exit` ("ok",
  * "failed" or null) counts as far as it belongs to the tests (exitFor).
@@ -277,7 +325,7 @@ export function readTestRuns(command, output, rows = [], cwd = "/", exit = null)
     const counts = countsFor(mine, summaries.filter((x) => (kind === "any" ? !direct.has(x.kind) : x.kind === kind)));
     mine.forEach((s, i) => runs.set(s.key, { ...s, ...withExit(readCounts(counts[i], { isFailing, isTrouble, exit: own }), own) }));
   }
-  return [...runs.values()];
+  return [...runs.values()].filter((run) => !run.idle || run.failed > 0 || run.failing);
 }
 
 const globOf = (arg) => new RegExp(`^${arg.replace(/[.+^$(){}|[\]\\]/g, "\\$&").replace(/\*\*/g, "\u0000").replace(/\*/g, "[^/]*").replace(/\u0000/g, ".*")}(/.*)?$`);
@@ -285,10 +333,13 @@ const globOf = (arg) => new RegExp(`^${arg.replace(/[.+^$(){}|[\]\\]/g, "\\$&").
 /** Whether a run is only a part of its row that no summary shows to be tests (D-20261201-53a2). */
 export const isRowPart = (run) => run.part === true && run.passed === null;
 
-/** Whether a run tested at least what another run tested: the same runner and folder, and all of its paths. */
+/**
+ * Whether a run tested at least what another run tested: the same runner and folder, and all of its paths. A run with a
+ * flag that is not known covers only a run with the same text (D-20261201-4745).
+ */
 export function covers(wide, small) {
   if (wide.key === small.key) return true;
-  if (wide.narrow || wide.dir !== small.dir || wide.name !== small.name || wide.base !== small.base) return false;
+  if (wide.narrow || wide.idle || wide.unknown || small.unknown || wide.dir !== small.dir || wide.name !== small.name || wide.base !== small.base) return false;
   if (!wide.args.length) return true;
   return small.args.length > 0 && small.args.every((a) => wide.args.some((w) => w === a || globOf(w).test(a)));
 }
