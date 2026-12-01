@@ -66,13 +66,22 @@ const UNKNOWN_FOLDER =
   "shark: the folder of this command comes from a variable, `~` or a substitution, so the check of wide commits cannot tell which repository it is for. " +
   "Run it with a literal path, or approve.";
 
+const unknownFolderQuestion = (session) => (isGitFolder(session) ? UNKNOWN_FOLDER : null);
+
+/** The limit of files of a commit, or null when the hook is off. */
+function maxFiles(env) {
+  const max = Number(env.SHARK_WIDE_COMMIT_FILES ?? DEFAULT_MAX);
+  return Number.isFinite(max) && max > 0 ? max : null;
+}
+
 export function decide(input, env = process.env) {
   const command = input?.tool_input?.command;
   if (input?.tool_name !== "Bash" || typeof command !== "string" || !PR_CREATE.test(command)) return null;
-  const max = Number(env.SHARK_WIDE_COMMIT_FILES ?? DEFAULT_MAX);
-  if (!Number.isFinite(max) || max <= 0) return null;
-  const cwd = dirOf(command, input.cwd || process.cwd());
-  if (cwd === null) return isGitFolder(input.cwd || process.cwd()) ? UNKNOWN_FOLDER : null;
+  const max = maxFiles(env);
+  if (max === null) return null;
+  const session = input.cwd || process.cwd();
+  const cwd = dirOf(command, session);
+  if (cwd === null) return unknownFolderQuestion(session);
   const base = baseOf(command, cwd);
   if (!base) return null;
   const wide = wideCommits(cwd, base, max);
