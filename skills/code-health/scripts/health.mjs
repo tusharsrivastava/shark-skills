@@ -31,7 +31,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { depcruiseToSarif, isDepcruise } from "./depcruise2sarif.mjs";
 import { importLinterToSarif, isImportLinter, unreadContracts } from "./importlinter2sarif.mjs";
@@ -41,7 +41,7 @@ import { COMPLEXITY_DEFAULTS, isBlocking, isWorse, metricsOf } from "./limits.mj
 import { scanMarkers } from "./markers.mjs";
 import { cells, findRoot, projectFile, projectText, readCommands, repositories, sectionOf, unquote } from "./project.mjs";
 import { readReviewed, recordReviewed, reviewState, signatures } from "./reviewed.mjs";
-import { isOnlyStep, readTestRuns, readTestSteps, rowsOf } from "./test-runs.mjs";
+import { isOnlyStep, readTestSteps, rowsOf } from "./test-runs.mjs";
 import { fold, isCounted, isRed, isTestRun, stateOf } from "./test-record.mjs";
 // Other skills reach languages.mjs through this shared file (.dependency-cruiser.cjs, SHARED): doctor uses them.
 export { readCommands, repositories } from "./project.mjs";
@@ -1021,20 +1021,51 @@ function readStagedRuns(project) {
   }
 }
 
+/** A run of the temporary worktree with its folder relative to the worktree, so that the same text has the same key in each worktree. */
+function inWorktree(run, worktree) {
+  if (run.dir === null || !(run.dir === worktree || run.dir.startsWith(`${worktree}/`))) return run;
+  const dir = relative(worktree, run.dir) || ".";
+  return { ...run, dir, key: `${dir}${run.key.slice(run.dir.length)}` };
+}
+
+/** A command that failed with no red run in it: each of its runs is red, and has no result of its own when it has no counts. */
+const failedRun = (run) => ({ ...run, exit: "failed", failing: true, ...(run.passed === null ? { exitOnly: true } : {}) });
+
+/** The text of the command of a run key. */
+const commandOfKey = (key) => key.split("|").slice(1).join("|");
+
 /**
- * Records the tests of a staged part that ran alone (skills/commit-blocks verify-staged.mjs): "green" (with its
- * `coverage`), "red", or "partial" when no counted run of a gate row is in it. `run`: { code (stagedFingerprint), command, output, exit, dir }. Null when the command
- * runs no tests.
+ * Records the tests of a staged part that ran alone (skills/commit-blocks verify-staged.mjs). The run folds into the runs
+ * of the same staged part, as a run of the working record does (test-record.mjs). Returns "green" (with its `coverage`),
+ * "red", or "partial" when no counted run of a gate row is in the part. `run`: { code (stagedFingerprint), command, output, exit, dir }.
+ * Null when the command runs no tests and clears no red run.
  */
 export function recordStagedRun(project, { code, command, output, exit, dir }) {
-  const runs = readTestRuns(command, output, testRows(project), dir, exit === 0 ? "ok" : "failed");
-  if (!runs.length) return null;
-  const own = stateOf(runs, gateKeysOf(project));
-  const state = exit !== 0 || own.state === "red" ? "red" : own.state === "green" ? "green" : "partial";
+  const found = readTestSteps(command, output, testRows(project), dir, exit === 0 ? "ok" : "failed");
+  if (!found.length) return null;
+  const isFailed = exit !== 0 && !found.some(isRed);
+  const at = Date.now();
+  const fresh = found.map((run) => ({ ...inWorktree(isFailed ? failedRun(run) : run, dir), at }));
+  let runs = new Map(Object.entries(readStagedRuns(project)[code]?.runs ?? {}));
+  let cleared = 0;
+  for (const run of fresh) {
+    const next = fold(runs, run);
+    runs = next.runs;
+    cleared += next.cleared.length;
+  }
+  if (!fresh.some(isTestRun) && !cleared) return null;
+  const own = stateOf([...runs.values()], gateKeysOf(project));
+  const state = own.state === "stale" ? "partial" : own.state;
   const facts = state === "green" ? { coverage: own.coverage } : own.ranNoTest ? { ranNoTest: true } : {};
   const kept = Object.entries(readStagedRuns(project)).filter(([old]) => old !== code).slice(1 - STAGED_KEPT);
-  writeJson(stagedRunFile(project), Object.fromEntries([...kept, [code, { state, ...facts, command, at: Date.now() }]]));
+  writeJson(stagedRunFile(project), Object.fromEntries([...kept, [code, { state, ...facts, command, at, runs: Object.fromEntries(runs) }]]));
   return state;
+}
+
+/** The command of a red run of a staged part, or null when none is red. */
+export function stagedRedCommand(project, code) {
+  const red = Object.entries(readStagedRuns(project)[code]?.runs ?? {}).find(([, run]) => isRed(run));
+  return red ? commandOfKey(red[0]) : null;
 }
 
 /**

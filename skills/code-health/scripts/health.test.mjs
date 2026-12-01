@@ -1950,7 +1950,7 @@ describe("what a test run covers", () => {
     assert.deepEqual(stagedTestState(here), { state: "green", isPart: true, coverage: "whole" });
     assert.equal(entry().coverage, "whole");
     verify("npm run lint && make test");
-    assert.deepEqual([stagedTestState(here).state, "coverage" in entry()], ["stale", false]);
+    assert.deepEqual([stagedTestState(here), entry().coverage], [{ state: "green", isPart: true, coverage: "whole" }, "whole"]);
   });
 
   test("T26: a staged entry of an older kit reads as partial", () => {
@@ -1962,6 +1962,51 @@ describe("what a test run covers", () => {
     for (const entry of Object.values(entries)) delete entry.coverage;
     writeFileSync(file, JSON.stringify(entries));
     assert.deepEqual(stagedTestState(here), { state: "green", isPart: false, coverage: "partial" });
+  });
+
+  describe("the staged record folds its runs as the working record does", () => {
+    const NODE_RED = "ℹ pass 1\nℹ fail 1\n";
+    const staged = () => {
+      const dir = gate("node --test");
+      write(dir, { "a.py": SAFE + "# staged\n" });
+      git(dir, "add", "-A");
+      write(dir, { "a.py": SAFE + "# working folder\n" });
+      const here = loadProject(dir);
+      const verify = (command, output, exit, folder = dir) => recordStagedRun(here, { code: stagedFingerprint(here), command, output, exit, dir: folder });
+      return { here, verify, dir };
+    };
+
+    test("a narrower green staged run does not hide a red one", () => {
+      const { here, verify } = staged();
+      assert.equal(verify("node --test", NODE_RED, 1), "red");
+      assert.equal(verify("node --test b.test.mjs", NODE, 0), "red");
+      assert.deepEqual(stagedTestState(here), { state: "red", isPart: true, coverage: null });
+    });
+
+    test("the same staged run clears itself in a new worktree", () => {
+      const { here, verify } = staged();
+      verify("node --test", NODE_RED, 1);
+      verify("node --test b.test.mjs", NODE, 0);
+      const other = mkdtempSync(join(tmpdir(), "health-test-"));
+      dirs.push(other);
+      assert.equal(verify("node --test", NODE, 0, other), "green");
+      assert.deepEqual(stagedTestState(here), { state: "green", isPart: true, coverage: "whole" });
+    });
+
+    test("a failed command on the staged part is red until its tests pass alone", () => {
+      const { here, verify } = staged();
+      assert.equal(verify("node --test && ruff check", NODE, 1), "red");
+      assert.equal(stagedTestState(here).state, "red");
+      assert.equal(verify("node --test", NODE, 0), "green");
+      assert.equal(stagedTestState(here).state, "green");
+    });
+
+    test("the record keeps 20 staged parts", () => {
+      const { here, dir } = staged();
+      for (let i = 1; i <= 22; i++) recordStagedRun(here, { code: `part-${i}`, command: "node --test", output: NODE, exit: 0, dir });
+      const kept = Object.keys(JSON.parse(readFileSync(join(dir, ".git/shark-health/staged-tests.json"), "utf8")));
+      assert.deepEqual([kept.length, kept[0], kept.at(-1)], [20, "part-3", "part-22"]);
+    });
   });
 
   describe("the grade", () => {

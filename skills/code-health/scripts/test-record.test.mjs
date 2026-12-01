@@ -4,7 +4,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "no
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, describe, test } from "node:test";
-import { recordTestRun } from "./health.mjs";
+import { loadProject, recordStagedRun, recordTestRun, stagedFingerprint } from "./health.mjs";
 
 const dirs = [];
 after(() => dirs.forEach((d) => rmSync(d, { recursive: true, force: true })));
@@ -18,7 +18,6 @@ function repo() {
   return dir;
 }
 
-const RECORD = ".git/shark-health/tests.json";
 const GREEN = "==== 3 passed in 0.10s ====\n";
 const OUTPUTS = {
   red: ["==== 2 failed, 1 passed in 0.10s ====\n", "failed"],
@@ -95,45 +94,69 @@ const classOf = (run) => {
   return run.passed === 0 ? "none" : "green";
 };
 
-const recorded = (dir) => (existsSync(join(dir, RECORD)) ? JSON.parse(readFileSync(join(dir, RECORD), "utf8")).runs : {});
+const keyText = (key) => key.split("|").slice(1).join("|");
 
-/** The record after the old run alone; each relation starts from a copy of it. */
-function afterOld(dir, oldCommand, oldClass) {
-  rmSync(join(dir, RECORD), { force: true });
-  recordTestRun(dir, oldCommand, OUTPUTS[oldClass][0], { exit: OUTPUTS[oldClass][1] });
-  return readFileSync(join(dir, RECORD), "utf8");
-}
-
-function cellOf(dir, snapshot, oldCommand, newCommand, newClass) {
-  writeFileSync(join(dir, RECORD), snapshot);
-  recordTestRun(dir, newCommand, OUTPUTS[newClass][0], { exit: OUTPUTS[newClass][1] });
-  const runs = Object.entries(recorded(dir));
-  const find = (command) => runs.find(([key]) => key.split("|").slice(1).join("|") === command)?.[1];
-  const token = (command) => (find(command) ? classOf(find(command)) : "-");
-  return newCommand === oldCommand ? token(oldCommand) : `${token(oldCommand)}+${token(newCommand)}`;
-}
+/** The two records: where each one is stored, how a run goes in, and the runs that it holds. The staged exit code is always known, so it has no `cut` run. */
+const RECORDS = {
+  working: {
+    file: ".git/shark-health/tests.json",
+    classes: Object.keys(OUTPUTS),
+    record: (dir, command, [output, exit]) => recordTestRun(dir, command, output, { exit }),
+    runsOf: (text) => JSON.parse(text).runs,
+  },
+  staged: {
+    file: ".git/shark-health/staged-tests.json",
+    classes: ["red", "redExit", "green", "none"],
+    record: (dir, command, [output, exit]) => {
+      const project = loadProject(dir);
+      return recordStagedRun(project, { code: stagedFingerprint(project), command, output, exit: exit === "ok" ? 0 : 1, dir });
+    },
+    runsOf: (text) => Object.values(JSON.parse(text))[0].runs,
+  },
+};
 
 describe("R0 fold table: every old entry, relation and new run", () => {
-  const dir = repo();
-  for (const [entry, rows] of Object.entries(TABLE)) {
-    const [oldClass, kind] = entry.split(" ");
-    test(`${entry}`, () => {
-      const old = OLD_COMMAND[kind];
-      const snapshot = afterOld(dir, old, oldClass);
-      for (const [newClass, expected] of Object.entries(rows)) {
-        const cells = COLUMNS.map((relation) => cellOf(dir, snapshot, old, RELATIONS[relation](old), newClass));
-        assert.deepEqual(cells, expected, `${entry} then ${newClass}: ${COLUMNS.join(", ")}`);
+  for (const [name, { file, classes, record, runsOf }] of Object.entries(RECORDS)) {
+    describe(`the ${name} record`, () => {
+      const dir = repo();
+      const path = join(dir, file);
+      const runs = () => (existsSync(path) ? runsOf(readFileSync(path, "utf8")) : {});
+
+      const cellOf = (snapshot, oldCommand, newCommand, newClass) => {
+        writeFileSync(path, snapshot);
+        record(dir, newCommand, OUTPUTS[newClass]);
+        const held = Object.entries(runs());
+        const token = (command) => {
+          const run = held.find(([key]) => keyText(key) === command)?.[1];
+          return run ? classOf(run) : "-";
+        };
+        return newCommand === oldCommand ? token(oldCommand) : `${token(oldCommand)}+${token(newCommand)}`;
+      };
+
+      for (const [entry, rows] of Object.entries(TABLE)) {
+        const [oldClass, kind] = entry.split(" ");
+        if (!classes.includes(oldClass)) continue;
+        test(entry, () => {
+          const old = OLD_COMMAND[kind];
+          rmSync(path, { force: true });
+          record(dir, old, OUTPUTS[oldClass]);
+          const snapshot = readFileSync(path, "utf8");
+          for (const [newClass, expected] of Object.entries(rows).filter(([newClass]) => classes.includes(newClass))) {
+            const cells = COLUMNS.map((relation) => cellOf(snapshot, old, RELATIONS[relation](old), newClass));
+            assert.deepEqual(cells, expected, `${entry} then ${newClass}: ${COLUMNS.join(", ")}`);
+          }
+        });
       }
+
+      test("a run that only lists tests removes the red run of its own text and clears no other", () => {
+        rmSync(path, { force: true });
+        record(dir, "pytest --collect-only a/b", OUTPUTS.redExit);
+        record(dir, "pytest --collect-only a/b", OUTPUTS.green);
+        assert.deepEqual(runs(), {});
+        record(dir, "pytest a/b", OUTPUTS.red);
+        record(dir, "pytest --collect-only a/b", OUTPUTS.green);
+        assert.deepEqual(Object.keys(runs()).map(keyText), ["pytest a/b"]);
+      });
     });
   }
-
-  test("a run that only lists tests removes the red run of its own text and clears no other", () => {
-    const own = repo();
-    recordTestRun(own, "pytest --collect-only a/b", "x\n", { exit: "failed" });
-    recordTestRun(own, "pytest --collect-only a/b", GREEN, { exit: "ok" });
-    assert.deepEqual(recorded(own), {});
-    recordTestRun(own, "pytest a/b", OUTPUTS.red[0], { exit: "failed" });
-    recordTestRun(own, "pytest --collect-only a/b", GREEN, { exit: "ok" });
-    assert.deepEqual(Object.keys(recorded(own)).map((key) => key.split("|")[1]), ["pytest a/b"]);
-  });
 });

@@ -71,6 +71,16 @@ describe("verify-staged", () => {
     assert.deepEqual(record(dir), ["red"]);
     assert.equal(git(dir, "worktree", "list").split("\n").length, 1);
   });
+  test("a narrower green run does not hide the red run: the part stays red, and the text names the red command", () => {
+    const dir = repo();
+    write(dir, { "a.test.mjs": PASS.replace("{}", '{ throw new Error("x"); }'), "b.test.mjs": PASS });
+    git(dir, "add", "-A");
+    assert.equal(run(dir, "node --test").status, 1);
+    const narrower = run(dir, "node --test b.test.mjs");
+    assert.equal(narrower.status, 0);
+    assert.match(narrower.stdout, /the staged part is red \(red: node --test\)\.$/m);
+    assert.deepEqual(record(dir), ["red"]);
+  });
   test("a red summary with exit 0 (a pipe) is red", () => {
     const dir = repo();
     write(dir, { "a.test.mjs": PASS.replace("{}", '{ throw new Error("x"); }') });

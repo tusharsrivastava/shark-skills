@@ -16,7 +16,7 @@ import { spawnSync } from "node:child_process";
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { loadProject, recordStagedRun, stagedFingerprint } from "../../code-health/scripts/health.mjs";
+import { loadProject, recordStagedRun, stagedFingerprint, stagedRedCommand } from "../../code-health/scripts/health.mjs";
 import { isMain } from "../../code-health/scripts/main.mjs";
 
 const MAX_OUTPUT = 256 * 1024 * 1024;
@@ -57,7 +57,9 @@ function runIn(project, dir, { command, setup }) {
   if (stagedFingerprint(project) !== code) return stop("the staged part changed during the run; run it again.");
   const state = recordStagedRun(project, { code, command, output, exit, dir });
   if (state === null) return stop("no test run in this command (a gate or test row, or a known test runner); nothing is recorded.");
-  return { code: exit, text: `verify-staged: the staged part is ${state}${state === "partial" ? " (no run that counts for the gate)" : ""}.` };
+  const red = state === "red" ? stagedRedCommand(project, code) : null;
+  const note = state === "partial" ? " (no run that counts for the gate)" : red ? ` (red: ${red})` : "";
+  return { code: exit, text: `verify-staged: the staged part is ${state}${note}.` };
 }
 
 function optionsOf(argv) {
