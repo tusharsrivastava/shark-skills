@@ -441,6 +441,33 @@ describe("the commit gate", () => {
       assert.equal((await decide(call(idle(), `cd ${idle()} && git commit -m x; cd ${work()} && git commit -m x`), late())).decision, "deny", "each known folder is checked");
     });
 
+    describe("a cd to a folder that is not there", () => {
+      const MISSING = ["cd nope; git commit -m x", "cd nope\ngit commit -m x", "cd sub && cd nope; git commit -m x"];
+      const missingFrom = (dir) => [...MISSING, `cd ${dir}\r\ngit commit -m x`];
+
+      test("S1: the commit can run in the folder before, so the session repository is checked", async () => {
+        for (const c of missingFrom(idle())) {
+          const session = work();
+          const first = await commit(session, c);
+          assert.equal(first?.decision, "deny", JSON.stringify(c));
+          assert.match(first.reason, /src\/q\.py.*folder of this command is not known/, c);
+          assert.equal((await commit(session, c)).decision, "ask", c);
+        }
+      });
+      test("S2: a commit that cannot run is silent", async () => {
+        const session = work();
+        for (const c of ["cd /nope && git commit -m x", "git -C nope commit -m x"]) assert.equal(await commit(session, c), null, c);
+      });
+      test("S3: a folder that the command makes stays known", async () => {
+        const session = work();
+        for (const c of ["mkdir d; cd d; git commit -m x", "git worktree add ../w\ncd ../w\ngit commit -m x", "mkdir d\ncd d\ngit commit -m x"]) assert.equal(await commit(session, c), null, JSON.stringify(c));
+      });
+      test("S4: a missing folder in a clean project is silent", async () => {
+        const clean = tested(reviewed(work()));
+        for (const c of missingFrom(clean)) assert.equal(await commit(clean, c), null, JSON.stringify(c));
+      });
+    });
+
     test("git add: only the steps in the repository of the commit count", async () => {
       const dir = work();
       git(dir, "reset", "-q");

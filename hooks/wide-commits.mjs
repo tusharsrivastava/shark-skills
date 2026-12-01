@@ -6,8 +6,7 @@
 import { execFileSync } from "node:child_process";
 import { DEFAULT_MAX, wideCommits } from "../skills/commit-blocks/scripts/split-check.mjs";
 import { isMain } from "../skills/code-health/scripts/main.mjs";
-import { stepsOf } from "../skills/code-health/scripts/shell.mjs";
-import { gitStepsOf, namedBase } from "./git-steps.mjs";
+import { gitStepsOf, namedBase, shellStepsOf } from "./git-steps.mjs";
 
 function git(args, cwd) {
   return execFileSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
@@ -70,7 +69,7 @@ export function decide(input, env = process.env) {
   const max = maxFiles(env);
   if (max === null) return null;
   const session = input.cwd || process.cwd();
-  for (const step of gitStepsOf(stepsOf(command, session)).filter(({ kind }) => kind === "pr")) {
+  for (const step of gitStepsOf(shellStepsOf(command, session)).filter(({ kind }) => kind === "pr")) {
     const reason = wideReason(step, session, max);
     if (reason) return reason;
   }

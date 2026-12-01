@@ -18,12 +18,12 @@
  */
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { findRoot } from "../skills/code-health/scripts/project.mjs";
 import { stepsOf } from "../skills/code-health/scripts/shell.mjs";
-import { gitStepsOf } from "./git-steps.mjs";
+import { gitStepsOf, isFolder, shellStepsOf } from "./git-steps.mjs";
 import { baseOf } from "./wide-commits.mjs";
 import { fileList, isReviewed, reviewCommand, workspaceRepos } from "./health-review.mjs";
 import { isMain } from "../skills/code-health/scripts/main.mjs";
@@ -190,14 +190,6 @@ const UNKNOWN_FOLDER =
   "the folder of this command comes from a variable, `~` or a substitution, so the gate cannot tell which repository it is for. Run it with a literal path, or approve";
 const LITERAL_PATH = "The folder of this command is not known, so this repository can be another one. If it is, run it with a literal path";
 
-function isFolder(path) {
-  try {
-    return statSync(path).isDirectory();
-  } catch {
-    return false;
-  }
-}
-
 /** The folders that a command names in its words and assignments. */
 function namedFolders(shellSteps, cwd) {
   const named = shellSteps.flatMap(({ words, env, dir }) => {
@@ -253,7 +245,7 @@ export async function decide(input, { now = () => performance.now() } = {}) {
   if (input?.tool_name !== "Bash" || typeof command !== "string") return null;
   const isLate = timeLimit(now);
   const cwd = input.cwd || process.cwd();
-  const shellSteps = stepsOf(command, cwd);
+  const shellSteps = shellStepsOf(command, cwd);
   const steps = gitStepsOf(shellSteps);
   const checked = checkedSteps(steps);
   if (!checked.length) return null;

@@ -347,12 +347,13 @@ const KEYWORDS = new Map([
   ...["then", "do", "!", "time"].map((name) => [name, {}]),
 ]);
 
-const newList = ({ moves }) => ({ moves, before: ";", isOnlyCd: true, isUnsure: false, isMoved: false, passed: undefined });
+const newList = ({ moves }) => ({ moves, before: ";", isOnlyCd: true, isUnsure: false, isGone: false, isMoved: false, passed: undefined });
 
 /** Walks the tokens of a command, in the order of the text, and gives each step its folder. */
 class Walker {
   /** `moving`: the loops that change the folder, by their number; a pass of such a loop can start in any folder. */
-  constructor(cwd, moving) {
+  constructor(cwd, moving, exists) {
+    this.exists = exists;
     this.dir = cwd;
     this.moving = moving;
     this.loops = 0;
@@ -437,7 +438,13 @@ class Walker {
     const { before } = this.list;
     this.moves++;
     this.dir = isPipe(before) || before === "||" ? null : folderAfterStep(this.dir, words);
+    this.list.isGone ||= this.dir !== null && !this.exists(this.dir) && !this.isMade(this.dir);
     this.markChange(this.list);
+  }
+
+  /** Whether an earlier step of the command, that is no `cd`, names the folder: the command makes it. */
+  isMade(dir) {
+    return this.steps.some((s) => !CHANGES.has(s.words[0]) && s.dir !== null && s.words.some((w) => w !== null && resolve(s.dir, w) === dir));
   }
 
   /** Notes in a list that a step of it changed the folder. */
@@ -468,7 +475,7 @@ class Walker {
   /** Ends a list. A `cd` after `&&` ran only when the steps before it passed. */
   endList() {
     if (this.list.passed !== undefined && !this.list.isMoved) this.dir = this.list.passed;
-    if (this.list.isUnsure) this.dir = null;
+    if (this.list.isUnsure || this.list.isGone) this.dir = null;
   }
 
   open(kind) {
@@ -517,11 +524,11 @@ function folderAfterFrame({ kind, isFunction, dir, list }, { dir: last, isMoved,
 }
 
 /** Walks the tokens until the loops that change the folder are known: two times at most. */
-function walkAll(tokens, cwd, moving = new Set()) {
+function walkAll(tokens, cwd, exists, moving = new Set()) {
   const known = moving.size;
-  const walker = new Walker(cwd, moving);
+  const walker = new Walker(cwd, moving, exists);
   walker.walk(tokens);
-  return moving.size === known ? walker : walkAll(tokens, cwd, moving);
+  return moving.size === known ? walker : walkAll(tokens, cwd, exists, moving);
 }
 
 /**
@@ -529,6 +536,7 @@ function walkAll(tokens, cwd, moving = new Set()) {
  *
  * @param {string} command The command as typed.
  * @param {string} cwd The absolute folder where the command starts.
+ * @param {(path: string) => boolean} [exists] Whether a folder is on the disk. A folder that a `cd` cannot reach is not known after the list.
  * @returns {{ words: (string|null)[], env: Record<string, string|null>, raw: string, dir: string|null }[]} `words`: the
  *   words without quotes, null for a word that the shell fills in. `env`: the assignments before them. `raw`: the
  *   assignments and the words as typed. `dir`: the folder, null when it is not known.
@@ -537,9 +545,9 @@ function walkAll(tokens, cwd, moving = new Set()) {
  * // { words: ["git", "commit", "-m", "a b"], env: {}, raw: 'git commit -m "a b"', dir: "/B" }
  * stepsOf('cd "$X" && make', "/A")[1].dir // null
  */
-export function stepsOf(command, cwd) {
+export function stepsOf(command, cwd, exists = () => true) {
   const reader = new Reader(command);
-  const { steps, isLost } = walkAll(reader.tokens(), cwd);
+  const { steps, isLost } = walkAll(reader.tokens(), cwd, exists);
   return reader.isLost || isLost ? steps.map((step) => ({ ...step, dir: null })) : steps;
 }
 

@@ -1,9 +1,30 @@
 /** The git and `gh pr create` steps of a command, for the hooks that check them before they run. */
-import { folderAfter } from "../skills/code-health/scripts/shell.mjs";
+import { statSync } from "node:fs";
+import { folderAfter, stepsOf } from "../skills/code-health/scripts/shell.mjs";
 
 const REPOSITORY_OPTION = /^--(git-dir|work-tree)(=|$)/;
 const REPOSITORY_VARIABLE = /^GIT_(DIR|WORK_TREE)(=|$)/;
 const HAS_VALUE = new Set(["-C", "-c", "--git-dir", "--work-tree"]);
+
+/** Whether a path is a folder on this disk. */
+export function isFolder(path) {
+  try {
+    return statSync(path).isDirectory();
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Reads the steps of a command with the folders of this disk: a folder that a `cd` cannot reach is not known.
+ *
+ * @param {string} command The command as typed.
+ * @param {string} cwd The absolute folder of the session.
+ * @returns {ReturnType<typeof stepsOf>} The steps, as `stepsOf` gives them.
+ * @example
+ * shellStepsOf("cd /no/such/folder; git commit", "/A")[1].dir // null
+ */
+export const shellStepsOf = (command, cwd) => stepsOf(command, cwd, isFolder);
 
 /** A word before the subcommand that the shell fills in can be an option that names another repository. */
 const namesRepository = (word) => word === null || REPOSITORY_OPTION.test(word);

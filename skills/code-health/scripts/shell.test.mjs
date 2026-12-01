@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { homedir } from "node:os";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, statSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, test } from "node:test";
 import { arithmeticEnd, folderAfter, stepsOf, withoutHeredocs } from "./shell.mjs";
@@ -313,6 +314,95 @@ describe("the arithmetic end is the same as the scan", () => {
       for (let at = 0; at + 1 < text.length; at++) {
         if (text.startsWith("((", at)) assert.equal(arithmeticEnd(text, at + 2), scanEnd(text, at + 2), JSON.stringify([text, at]));
       }
+    }
+  });
+});
+
+const FOLDERS = new Set(["/A/work", "/A/work/sub", "/A"]);
+const existing = (path) => FOLDERS.has(path);
+const dirsOf = (command, exists = existing) => stepsOf(command, CWD, exists).filter((s) => s.words[0] === "p").map((s) => s.dir);
+
+describe("a cd to a folder that is not there", () => {
+  test("S1: a step after a failed cd with `;` or a line end has no known folder", () => {
+    for (const command of ["cd nope; p", "cd nope\np", "cd nope\r\np", "cd sub && cd nope; p", "cd sub\ncd nope\np", "cd nope || cd nope; p"]) {
+      assert.deepEqual(dirsOf(command), [null], JSON.stringify(command));
+    }
+  });
+  test("S2: the steps joined to the failed cd by `&&` never run, so their folder stays", () => {
+    assert.deepEqual(dirsOf("cd /nope && p"), ["/nope"]);
+    assert.deepEqual(dirsOf("cd nope && p"), ["/A/work/nope"]);
+  });
+  test("a folder that is there stays known, and a stepsOf without the disk reads each folder as there", () => {
+    assert.deepEqual(dirsOf("cd sub; p"), ["/A/work/sub"]);
+    assert.deepEqual(stepsOf("cd nope; p", CWD).map((s) => s.dir), [CWD, "/A/work/nope"]);
+  });
+  test("S3: a folder that an earlier step of the command makes stays known", () => {
+    assert.deepEqual(dirsOf("mkdir d; cd d; p"), ["/A/work/d"]);
+    assert.deepEqual(dirsOf("git worktree add ../w\ncd ../w\np"), ["/A/w"]);
+  });
+  test("a cd that repeats a missing folder does not make it known", () => {
+    assert.deepEqual(dirsOf("cd /nope; cd /nope; p"), [null]);
+  });
+});
+
+const hasBash = spawnSync("bash", ["--version"]).status === 0;
+const SCRIPTS = 300;
+
+/** One random script of `cd`, `true`, `false` and the probe `p`, with `&&`, `||`, `;`, a line end and groups. */
+function scriptMaker(root, seed) {
+  let state = seed;
+  let id = 0;
+  const random = (n) => ((state = (state * 1103515245 + 12345) & 0x7fffffff) >> 8) % n;
+  const pick = (list) => list[random(list.length)];
+  const atom = () => {
+    const kind = random(10);
+    if (kind < 4) return `cd ${pick(["a", "b", "a/b", "..", "nope", `${root}/a`, "/nope", "a\r"])}`;
+    if (kind < 6) return "true";
+    return kind < 7 ? "false" : `p ${id++}`;
+  };
+  const script = (depth) => {
+    const group = () => pick([() => `( ${script(depth - 1)} )`, () => `{ ${script(depth - 1)}; }`, () => `if ${script(depth - 1)}; then ${script(depth - 1)}; fi`])();
+    let text = depth > 0 && random(4) === 0 ? group() : atom();
+    for (let more = random(3); more > 0; more--) text += pick([" && ", " || ", "; ", "\n"]) + (depth > 0 && random(5) === 0 ? `{ ${script(depth - 1)}; }` : atom());
+    return text;
+  };
+  return () => ((id = 0), script(2));
+}
+
+const isFolder = (path) => {
+  try {
+    return statSync(path).isDirectory();
+  } catch {
+    return false;
+  }
+};
+
+describe("oracle: a known folder is the folder of the shell", { skip: hasBash ? false : "bash is not installed: the oracle compares the reader with it" }, () => {
+  test(`S6: ${SCRIPTS} seeded scripts, each known folder is the PWD of bash, and at least half are known`, () => {
+    const root = realpathSync(mkdtempSync(join(tmpdir(), "shell-oracle-")));
+    try {
+      for (const name of ["a/b", "b", "a/a"]) mkdirSync(join(root, name), { recursive: true });
+      const nextScript = scriptMaker(root, 7);
+      const wrong = [];
+      let known = 0;
+      let total = 0;
+      for (let n = 0; n < SCRIPTS; n++) {
+        const command = nextScript();
+        const steps = stepsOf(command, root, isFolder).filter((s) => s.words[0] === "p");
+        const run = spawnSync("bash", ["-c", `p(){ printf '%s\\t%s\\0' "$1" "$PWD"; }\n${command}`], { cwd: root, encoding: "utf8" });
+        const real = new Map(run.stdout.split("\0").filter(Boolean).map((line) => line.split("\t")));
+        for (const step of steps) {
+          total++;
+          const there = real.get(step.words[1]);
+          if (step.dir === null || there === undefined) continue;
+          known++;
+          if (there !== step.dir) wrong.push({ command, reader: step.dir, bash: there });
+        }
+      }
+      assert.deepEqual(wrong.slice(0, 3), []);
+      assert.ok(known * 2 >= total, `${known} of ${total} folders are known`);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
     }
   });
 });

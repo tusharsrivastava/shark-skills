@@ -85,6 +85,15 @@ describe("decide", () => {
     assert.match(decide(bash(clean, `cd "${api}" && gh pr create --fill`), {}), /everything at once/, "a quoted path is a path");
   });
 
+  test("S5: a missing folder is the session folder for a pull request", () => {
+    const api = repo(6);
+    for (const c of ["cd nope; gh pr create --fill", "cd nope\ngh pr create --fill"]) {
+      assert.match(decide(bash(api, c), {}) ?? "", /everything at once.*folder of this command is not known/, c);
+    }
+    assert.equal(decide(bash(api, "cd /nope && gh pr create --fill"), {}), null, "a pull request that cannot run");
+    assert.equal(decide(bash(repo(1), "cd nope; gh pr create --fill"), {}), null, "a narrow session branch");
+  });
+
   test("W1: a cd on its own line, quoted text and a heredoc are read as the shell reads them", () => {
     const api = repo(6);
     const clean = repo(1);
