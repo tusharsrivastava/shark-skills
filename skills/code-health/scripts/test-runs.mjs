@@ -306,6 +306,9 @@ function testOf(step, rows, steps) {
 /** Whether the paths of a step come after the call of its runner, and not after the command of its row. */
 const isRunnerCall = (runner, row) => runner !== "" && !row?.open;
 
+/** An output without its colour and cursor codes (ANSI escape sequences), which are no text of a test. */
+const withoutColour = (output) => output.replace(/\u001b\[[0-?]*[ -/]*[@-~]/g, "");
+
 /** The steps of a command, and the test run of each step that is one. */
 function testsOf(command, rows, cwd) {
   const steps = commandSteps(command, cwd);
@@ -396,7 +399,8 @@ export const isOnlyStep = (command) => mainSteps(command).length === 1;
  * `cut` too when the output shows an error or a part of the summary only, and the exit code is not the test's. `exit` ("ok",
  * "failed" or null) counts as far as it belongs to the tests (exitFor).
  */
-export function readTestSteps(command, output, rows = [], cwd = "/", exit = null) {
+export function readTestSteps(command, rawOutput, rows = [], cwd = "/", exit = null) {
+  const output = withoutColour(rawOutput);
   const found = testsOf(command, rows, cwd);
   const steps = found.tests;
   const own = exitFor(command, found, cwd, exit);

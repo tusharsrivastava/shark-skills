@@ -386,3 +386,24 @@ describe("cargo and mocha failures are failures with a result", () => {
     }
   });
 });
+
+describe("colour codes and prefixes in the output", () => {
+  const ESC = "\u001b";
+  const run = (command, output, exit = "failed") => readTestRuns(command, output, [], "/", exit)[0];
+
+  test("colour codes are no text of the output", () => {
+    for (const sgr of ["31", "0", "1;31", "38;5;196", "38;2;1;2;3"]) {
+      const { failing, exitOnly } = run("npx mocha", `${ESC}[${sgr}m  2 failing ${ESC}[0m\n`);
+      assert.deepEqual([failing, exitOnly], [true, undefined], sgr);
+    }
+    const vitest = run("npx vitest run", `${ESC}[2K${ESC}[1G Test Files  1 failed | 2 passed (3)\n${ESC}[2K${ESC}[1G      Tests  2 failed | 5 passed (7)\n`);
+    assert.deepEqual([vitest.passed, vitest.failed, vitest.exitOnly], [5, 2, undefined]);
+    const jest = run("npx jest", `${ESC}[2K${ESC}[1GTest Suites: 1 failed, 2 passed, 3 total\n${ESC}[2K${ESC}[1GTests:       2 failed, 5 passed, 7 total\n`);
+    assert.deepEqual([jest.passed, jest.failed, jest.exitOnly], [5, 2, undefined]);
+  });
+
+  test("a prefix hides the result: the run is red by its exit code", () => {
+    const { failing, exitOnly } = run("npx mocha", "web:test:   2 failing\n");
+    assert.deepEqual([failing, exitOnly], [true, true]);
+  });
+});
