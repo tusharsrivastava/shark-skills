@@ -73,7 +73,6 @@ WORKTREE="$SCRATCH/wt"
 LOG="$SCRATCH/verify.log"
 cleanup() {
   git -C "$ROOT" worktree remove --force "$WORKTREE" >/dev/null 2>&1 || true
-  git -C "$ROOT" worktree prune >/dev/null 2>&1 || true
   rm -rf "$SCRATCH"
 }
 trap cleanup EXIT INT TERM
