@@ -16,7 +16,7 @@ only in Claude Code. The shark plugin works without it in Codex, Cursor and Clau
 | Part | What it does |
 | --- | --- |
 | Board (`/shark-pane`) | A side panel with three blocks: **Code health** (the grade of `shark:code-health` as the kit gives it, the last test run, and the new issues in your changes), **Waiting** (the open questions and the "taken by default" choices in the kit's decisions store, `.shark/decisions.jsonl`) and **Session** (tool activity, the last gate, the changed files). In Waiting, a click or `1`-`9` asks Claude to explain a question, `e` (in the footer of the block) asks it to explain all of them at once, and `a` adds an answer line to the prompt. |
-| Reader (`/shark-read <file.md>`) | Shows a Markdown file in the transcript, typeset when Typst is installed. A band above the prompt picks a section, and `c` starts a review comment on it. When you ask Claude to show a Markdown file, Claude opens it here (setting `readerShowFiles`). |
+| Reader (`/shark-read <file.md>`) | Shows a Markdown file in the transcript, typeset when Typst is installed. A band above the prompt picks a section, and `c` starts a review comment on it. When you ask Claude to show a Markdown file, Claude opens it here (setting `readerShowFiles`), only a file inside the project or a directory added to the session; a link that leads out is refused. `/shark-read` typed by you opens any file. |
 | Diagrams | Draws ```` ```mermaid ```` flowcharts and timelines and ```` ```shark-zones ```` boards in replies. |
 | Look | The shark status line, spinner words, tips and the deep-water desktop theme. |
 | Operator mode | Shows "operator on" when the kit's SessionStart hook has loaded `/shark:operator` for this session (it reads the marker `.git/shark-health/operator/<session>.json`). The kit does the start, not the mod. |
@@ -38,7 +38,7 @@ Code does not read a mod's options from the project or local settings, so the pa
 | `layout` | `auto` | `auto`, `compact`, `wide` or `mini`. |
 | `renderDiagrams` | on | Draws diagrams in replies. Off: the source shows as code. |
 | `reader` | `auto` | `auto` (pictures in kitty and Ghostty), `typeset` (pictures in any terminal) or `text`. |
-| `readerShowFiles` | on | "Show me X.md" opens X.md in the reader. |
+| `readerShowFiles` | on | "Show me X.md" opens X.md in the reader (inside the project or an added directory). |
 
 ## Development
 
