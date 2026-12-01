@@ -2152,6 +2152,14 @@ describe("what a test run covers", () => {
       assert.equal(stagedTestState(here).state, "green");
     });
 
+    test("a failed command on the staged part with no result is cleared by the whole row, one with counts is not", () => {
+      for (const [output, state] of [["boom\n", "green"], [NODE, "red"]]) {
+        const { verify } = staged();
+        assert.equal(verify("node --test --bogus && ruff check", output, 1), "red");
+        assert.equal(verify("node --test", NODE, 0), state, output);
+      }
+    });
+
     test("the record keeps 20 staged parts", () => {
       const { here, dir } = staged();
       for (let i = 1; i <= 22; i++) recordStagedRun(here, { code: `part-${i}`, command: "node --test", output: NODE, exit: 0, dir });
