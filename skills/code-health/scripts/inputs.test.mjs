@@ -130,6 +130,28 @@ describe("analysisInputs: what the stamp reads", () => {
     assert.equal(analysisInputs(root, ["cat src"]).isListed, false);
   });
 
+  test("the folder that a row excludes is no input, and a file that it ignores is", () => {
+    const files = { "rules/a.yaml": "a\n", "evals/a.json": "a\n", "skip/b.json": "b\n", ".ignore": "x\n" };
+    for (const exclude of ["--exclude evals", "--exclude=evals", "--exclude-dir evals", "--exclude 'evals'"]) {
+      const cmd = `opengrep scan -f rules ${exclude} {file}`;
+      const [before, after] = stampAfter(cmd, files, (d) => write(d, { "evals/a.json": "changed\n", "evals/new.json": "n\n" }));
+      assert.equal(after, before, exclude);
+    }
+    const kept = "opengrep scan -f rules --exclude skip --ignore-path .ignore {file}";
+    const [before, after] = stampAfter(kept, files, (d) => write(d, { ".ignore": "changed\n" }));
+    assert.notEqual(after, before, "a file of --ignore-path");
+    const [same, still] = stampAfter(kept, files, (d) => write(d, { "skip/b.json": "changed\n" }));
+    assert.equal(still, same, "the other excluded folder");
+  });
+
+  test("thousands of data files in an excluded folder do not make the list incomplete", () => {
+    const root = folder({ "rules/a.yaml": "a\n" });
+    mkdirSync(join(root, "evals"));
+    for (let i = 0; i < 6000; i++) writeFileSync(join(root, "evals", `f${i}.json`), "{}\n");
+    assert.equal(analysisInputs(root, ["opengrep scan -f rules {file}", "cat evals"]).isListed, false, "named as an input");
+    assert.equal(analysisInputs(root, ["opengrep scan -f rules --exclude evals {file}"]).isListed, true);
+  });
+
   test("the stamp is computed one time for each run", () => {
     const root = folder({ "tool.json": "a\n", "d/a.json": "a\n" });
     const run = {};

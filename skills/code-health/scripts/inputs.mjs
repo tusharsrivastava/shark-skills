@@ -89,9 +89,15 @@ function filesIn(path, walk) {
   return out;
 }
 
+const EXCLUDES = /^--exclude(-dir)?$/;
+const EXCLUDES_VALUE = /^--exclude(-dir)?=/;
+
+/** The words of a command, without the folders that an option excludes: the tool does not read them. */
+const readWords = (words) => words.filter((word, i) => !EXCLUDES.test(words[i - 1] ?? "") && !EXCLUDES_VALUE.test(word));
+
 /** The paths that a command names, its options' values too. The folder of the project itself is the analyzed code. */
 function namedPaths(root, cmd) {
-  const words = [...simpleCommands(cmd), ...programsOf(cmd).map((p) => p.words)].flat();
+  const words = [...simpleCommands(cmd), ...programsOf(cmd).map((p) => p.words)].flatMap(readWords);
   const values = words.map((w) => w.replace(/^--?[\w-]+=/, "")).filter((w) => w && !w.includes("{"));
   return [...new Set(values)].map((w) => resolve(root, w)).filter((p) => !isInside(root, p) && statOf(p));
 }
