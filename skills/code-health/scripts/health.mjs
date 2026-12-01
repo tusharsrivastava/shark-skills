@@ -34,7 +34,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { depcruiseToSarif, isDepcruise } from "./depcruise2sarif.mjs";
-import { importLinterToSarif, isImportLinter } from "./importlinter2sarif.mjs";
+import { importLinterToSarif, isImportLinter, unreadContracts } from "./importlinter2sarif.mjs";
 import { isSource, securityGaps, starterRule } from "./languages.mjs";
 import { COMPLEXITY_DEFAULTS, isBlocking, isWorse, metricsOf } from "./limits.mjs";
 import { scanMarkers } from "./markers.mjs";
@@ -142,7 +142,10 @@ export function loadProject(cwd) {
 
 const shq = (s) => `'${String(s).replace(/'/g, `'\\''`)}'`;
 
-/** The SARIF log of one command's output (SARIF, Lizard or dependency-cruiser JSON), or the reason there is none. */
+/**
+ * The SARIF log of one command's output (SARIF, Lizard, dependency-cruiser JSON or the import-linter report), or the
+ * reason there is none. Both when only a part of the output was read.
+ */
 function parseOutput({ text, cmd, status, stderr, budgets, cwd }) {
   const sarif = parseSarif(text);
   if (sarif) return { log: sarif };
@@ -152,8 +155,14 @@ function parseOutput({ text, cmd, status, stderr, budgets, cwd }) {
     return { log: lizardToSarif(fns, budgets), duplicateRate: duplicateRateIn(text) };
   }
   if (isDepcruise(text)) return { log: depcruiseToSarif(JSON.parse(text), (f) => readSource(cwd, f)) };
-  if (isImportLinter(text)) return { log: importLinterToSarif(text, (f) => readSource(cwd, f)) };
+  if (isImportLinter(text)) return { log: importLinterToSarif(text, (f) => readSource(cwd, f)), error: unreadError(text) };
   return { error: `\`${cmd.split(" ")[0]}\` ${failureOf(status, stderr)}` };
+}
+
+/** The error of an import-linter report with broken contracts that were not read, or null. */
+function unreadError(text) {
+  const unread = unreadContracts(text);
+  return unread.length ? `import-linter: broken contract not read: ${[...new Set(unread)].join(", ")}` : null;
 }
 
 /** The duplicate rate in percent that `lizard -Eduplicate` prints last, or null. */
@@ -199,7 +208,7 @@ function addOutput(side, cmd, f, { timedOut, budgets, cwd }) {
   const out = parseOutput({ text, cmd, status, stderr: read("stderr"), budgets, cwd });
   side.duplicateRate ??= out.duplicateRate ?? null;
   if (out.log) side.logs.push(out.log);
-  else failed(side, cmd, out.error);
+  if (out.error) failed(side, cmd, out.error);
 }
 
 /** Programs that only read the code, so their order does not matter. */

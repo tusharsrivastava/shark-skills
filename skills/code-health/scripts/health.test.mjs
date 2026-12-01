@@ -389,6 +389,18 @@ describe("arch:check with import-linter", () => {
     assert.equal(r.code, 0, r.text);
     assert.equal(r.findings.length, 0);
   });
+  // Found 2026-12-01 (review F6): a broken contract whose text has no import lines gave exit 0 and architecture A+.
+  test("a broken contract that cannot be read is never a clean check", () => {
+    const report = "Contracts: 0 kept, 1 broken.\n\n\n----------------\nBroken contracts\n----------------\n\nNo cycles\n---------\n\n- .blue -> .green (3 imports)\n\n";
+    const dir = repo({ ...PY, "report.txt": report, "lint.sh": "cat report.txt\nexit 1\n" });
+    write(dir, { "AGENTS.local.md": row()["AGENTS.local.md"].replace(/`node .*`/, "`sh lint.sh`") });
+    const arch = main(["arch"], dir);
+    assert.equal(arch.code, 1, arch.text);
+    assert.match(arch.text, /Not verified: .*broken contract.*No cycles/);
+    const g = main(["grade", "--force"], dir).grade;
+    assert.equal(g.dimensions.find((d) => d.name === "architecture").grade, null);
+    assert.equal(g.overall.grade, "C");
+  });
 });
 
 describe("generated files (.gitattributes linguist-generated)", () => {

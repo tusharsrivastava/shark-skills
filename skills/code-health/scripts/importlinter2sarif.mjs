@@ -10,7 +10,9 @@
  *         app.domain.model -> app.web.views (l.1)
  *
  * Each chain becomes one result at the file of its first module and the line of its first import. The rule id is
- * `arch-<contract name as a slug>`, so the finding counts as architecture.
+ * `arch-<contract name as a slug>`, so the finding counts as architecture. A broken contract without such a chain (a
+ * custom contract type, a cycle contract) is one result at the import-linter configuration, and unreadContracts() names
+ * it: the check is then not verified, never clean.
  */
 
 /** True when `text` is a report of lint-imports: it ends its contract list with the kept and broken counts. */
@@ -35,40 +37,63 @@ function brokenSection(lines) {
   return at === -1 ? [] : lines.slice(at + 2);
 }
 
-/** The broken chains: { contract, rule, links: [{ from, to, line }] } in report order. */
-function chainsOf(text) {
+/** The broken contracts in report order: { name, chains: [{ rule, links: [{ from, to, line }] }] }; a chain has a link. */
+function contractsOf(text) {
   const lines = brokenSection(String(text).split(/\r?\n/));
-  const chains = [];
-  let contract = "";
+  const contracts = [];
   let rule = "";
   lines.forEach((raw, i) => {
     const line = raw.trim();
-    if (line !== "" && /^-+$/.test((lines[i + 1] ?? "").trim()) && !line.startsWith("-")) contract = line;
+    const chains = contracts.at(-1)?.chains;
+    if (line !== "" && /^-+$/.test((lines[i + 1] ?? "").trim()) && !line.startsWith("-")) contracts.push({ name: line, chains: [] });
     else if (isRule(line)) rule = line.slice(0, -1);
-    else if (line.startsWith("- ")) chains.push({ contract, rule, links: [] });
+    else if (line.startsWith("- ")) chains?.push({ rule, links: [] });
     const link = LINK.exec(line.replace(/^-\s+/, ""));
-    if (link && chains.length > 0) chains.at(-1).links.push({ from: link[1], to: link[2], line: Number(link[3]) });
+    if (link) chains?.at(-1)?.links.push({ from: link[1], to: link[2], line: Number(link[3]) });
   });
-  return chains.filter((c) => c.links.length > 0);
+  return contracts.map(({ name, chains }) => ({ name, chains: chains.filter((c) => c.links.length > 0) }));
 }
 
-function resultOf(chain, readFile) {
+const brokenCount = (text) => Number(/^Contracts: \d+ kept, (\d+) broken\.$/m.exec(String(text))?.[1] ?? 0);
+
+/** The names of the broken contracts whose import chains the report does not give in a form that is read here. */
+export function unreadContracts(text) {
+  const contracts = contractsOf(text);
+  const missing = Math.max(0, brokenCount(text) - contracts.length);
+  return [...contracts.filter((c) => !c.chains.length).map((c) => c.name), ...Array(missing).fill("no details in the report")];
+}
+
+const resultAt = (ruleId, text, uri, startLine) => ({
+  ruleId,
+  level: "error",
+  message: { text },
+  locations: [{ physicalLocation: { artifactLocation: { uri }, region: { startLine } } }],
+});
+
+function resultOf(contract, chain, readFile) {
   const first = chain.links[0];
   const path = [first.from, ...chain.links.map((l) => l.to)].join(" -> ");
-  return {
-    ruleId: `arch-${slug(chain.contract) || "contract"}`,
-    level: "error",
-    message: { text: `${chain.rule}: ${path} (${chain.contract}).` },
-    locations: [{ physicalLocation: { artifactLocation: { uri: fileOf(first.from, readFile) }, region: { startLine: first.line } } }],
-  };
+  return resultAt(`arch-${slug(contract) || "contract"}`, `${chain.rule}: ${path} (${contract}).`, fileOf(first.from, readFile), first.line);
+}
+
+const CONFIGS = [".importlinter", "setup.cfg", "pyproject.toml"];
+
+/** One result for an unread contract; `n` keeps the rule ids of two contracts apart, because a finding is one for each rule and line. */
+function unreadResult(name, n, readFile) {
+  const config = CONFIGS.find((f) => readFile(f) !== null) ?? CONFIGS[0];
+  return resultAt(`arch-${slug(name) || "contract"}${n ? `-${n + 1}` : ""}`, `Broken contract, its import chains were not read: ${name}.`, config, 1);
 }
 
 /**
+ * Converts the report of lint-imports. There are at least as many results as broken contracts.
+ *
  * @param {string} text The report that lint-imports printed.
  * @param {(file: string) => string | null} readFile Returns the source of a repository file, or null.
  */
 export function importLinterToSarif(text, readFile = () => null) {
-  const results = chainsOf(text).map((c) => resultOf(c, readFile));
+  const read = contractsOf(text).flatMap(({ name, chains }) => chains.map((c) => resultOf(name, c, readFile)));
+  const unread = unreadContracts(text);
+  const results = [...read, ...unread.map((name, i) => unreadResult(name, unread.slice(0, i).filter((x) => x === name).length, readFile))];
   const ids = [...new Set(results.map((r) => r.ruleId))];
   return {
     version: "2.1.0",
