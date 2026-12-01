@@ -1,8 +1,11 @@
 #!/usr/bin/env node
+/**
+ * The secrets guard. It reads the command as typed: the guard has no exemption by program or by quote. Each word
+ * that names a secret file, or that is a wildcard that can name one, is refused.
+ */
 import { existsSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { readSecretsPolicy } from "../skills/code-health/scripts/project.mjs";
-import { withoutInertWildcards } from "../skills/code-health/scripts/shell.mjs";
 import { isMain } from "../skills/code-health/scripts/main.mjs";
 
 const EXAMPLE_FILES = ["*.example", "*.sample", "*.template"];
@@ -17,7 +20,7 @@ export function globToRegExp(glob) {
     const c = glob[i];
     if (c === "*" && glob[i + 1] === "*") {
       source += ".*";
-      i++;
+      while (glob[i + 1] === "*") i++;
     } else if (c === "*") source += "[^/]*";
     else if (c === "?") source += "[^/]";
     else source += c.replace(/[.+^${}()|[\]\\]/g, "\\$&");
@@ -118,10 +121,9 @@ export function checkBash(command, cwd, projectDir, policy, { wildcards = true }
   return wildcards ? checkWildcards(command, policy) : null;
 }
 
-/** A word with a wildcard that can name a secret file. Each word counts, except where no shell can expand it. */
+/** A word with a wildcard that can name a secret file. Each word counts, in any program, in quotes or not. */
 function checkWildcards(command, policy) {
-  const text = withoutInertWildcards(command);
-  const words = [...text.split(WORD_BREAK), ...globWords(text)].filter((w) => /[*?]/.test(w) && basename(w).replace(/[*?]/g, ""));
+  const words = [...command.split(WORD_BREAK), ...globWords(command)].filter((w) => /[*?]/.test(w) && basename(w).replace(/[*?]/g, ""));
   for (const word of words) {
     const wordRegex = globToRegExp(basename(word));
     for (const pattern of policy.secrets) {

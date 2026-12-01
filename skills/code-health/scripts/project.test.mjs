@@ -152,4 +152,10 @@ describe("the secrets policy", () => {
     const policy = readSecretsPolicy(project({ ".claude/CLAUDE.md": "## Secrets\n\n- Never read or write: none.\n" }));
     assert.equal(policy.source, "the shark default list");
   });
+  test("a project file that cannot be read is skipped (review 2, lane 1 O4)", () => {
+    const dir = project({ "CLAUDE.md": "## Secrets\n\n- Never read or write: `vault/**`.\n" });
+    mkdirSync(join(dir, "AGENTS.md"));
+    assert.deepEqual(readSecretsPolicy(dir).secrets, ["vault/**"]);
+    assert.equal(projectSection(dir, "Secrets").file, "CLAUDE.md");
+  });
 });
