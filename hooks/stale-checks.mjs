@@ -299,6 +299,22 @@ function runChild({ input, args, limitMs, start }) {
   });
 }
 
+/** The command of a hook input, or null when the text is no JSON or holds no command. */
+function commandOf(raw) {
+  try {
+    const command = JSON.parse(raw)?.tool_input?.command;
+    return typeof command === "string" ? command : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The text that the hook prints at the limit: an ask before a commit, nothing before a push or a pull request. */
+function lateOutput(kinds, limitMs) {
+  if (!kinds.includes("commit")) return "";
+  return hookOutput({ decision: "ask", reason: `shark code-health: the check did not end in ${limitMs / 1000} s, so it could not tell if the commit is reviewed and tested. Approve if it is.` });
+}
+
 /**
  * Gives the text that the hook prints for one call: the answer of a child process, or at the limit an ask before a commit.
  *
@@ -309,15 +325,11 @@ function runChild({ input, args, limitMs, start }) {
  * await guarded('{"tool_name":"Read","tool_input":{}}') // ""
  */
 export async function guarded(raw, { limitMs = DEADLINE_MS, args = CHILD_ARGS, start = spawn } = {}) {
-  let command;
-  try {
-    command = JSON.parse(raw)?.tool_input?.command;
-  } catch {
-    return "";
-  }
-  if (typeof command !== "string" || !kindsOf(command).length) return "";
+  const command = commandOf(raw);
+  const kinds = command === null ? [] : kindsOf(command);
+  if (!kinds.length) return "";
   const out = await runChild({ input: raw, args, limitMs, start });
-  if (out === null) return kindsOf(command).includes("commit") ? hookOutput({ decision: "ask", reason: `shark code-health: the check did not end in ${limitMs / 1000} s, so it could not tell if the commit is reviewed and tested. Approve if it is.` }) : "";
+  if (out === null) return lateOutput(kinds, limitMs);
   return isHookOutput(out) ? out : "";
 }
 
