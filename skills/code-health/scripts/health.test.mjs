@@ -1970,6 +1970,38 @@ describe("what a test run covers", () => {
       });
   });
 
+  describe("a whole row clears no other row, folder, environment or narrowed run", () => {
+    const stays = (red, redOutput, green, row = "pytest") => {
+      const dir = gate(row);
+      write(dir, { "sub/.keep": "", "pkg/.keep": "" });
+      fail(dir, red, redOutput);
+      ok(dir, green);
+      assert.equal(state(dir), "red", red);
+    };
+
+    test("a failure with no result in another folder or of another runner stays red", () => {
+      stays("cd sub && pytest --bogus", "error: bad\n", "pytest");
+      stays("npm test", "error: bad\n", "pytest");
+    });
+
+    test("a failure with a result and an environment or a flag that is not known stays red", () => {
+      stays("DB=x pytest tests/a.py", PY_RED, "pytest");
+      stays("pytest --bogus", PY_RED, "pytest");
+    });
+
+    test("a green run of some of the tests clears no failure of all of them", () => {
+      stays("pytest", PY_RED, "pytest tests/a.py");
+    });
+
+    test("a run in another folder is no run of the row", () => {
+      for (const [row, command] of [["npm test", "npm --prefix pkg test"], ["make test", "make -C sub test"]]) {
+        const dir = gate(row);
+        ok(dir, command);
+        assert.equal(state(dir), "stale", command);
+      }
+    });
+  });
+
   describe("a suffixed script name", () => {
     for (const command of ["npm run test:types", "make check-x"])
       for (const rows of [[], [["test", "pytest"]]])
