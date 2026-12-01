@@ -70,6 +70,18 @@ describe("decide", () => {
     assert.equal(decide(bash(ws, "gh pr create --fill"), {}), null, "no cd: the workspace itself");
   });
 
+  test("a folder from a variable, ~ or a substitution is not the session folder: the user is asked", () => {
+    const api = repo(6);
+    const clean = repo(1); // the session repository: nothing wide there
+    for (const cd of ['cd "$WT"', "cd ~/api", "cd $(pwd)/api", "cd `pwd`", "cd -", "cd"]) {
+      const reason = decide(bash(clean, `WT=${api}; ${cd} && gh pr create --fill`), {});
+      assert.match(reason ?? "", /folder of this command.*variable/, cd);
+      assert.doesNotMatch(reason, /f0\.js|everything at once/, cd);
+    }
+    assert.notEqual(decide(bash(clean, `cd "$WT"; cd "${api}" && gh pr create --fill`), {}), null, "a literal path after it is known");
+    assert.match(decide(bash(clean, `cd "${api}" && gh pr create --fill`), {}), /everything at once/, "a quoted path is a path");
+  });
+
   test("outside a repository the call continues", () => {
     const dir = mkdtempSync(join(tmpdir(), "wide-commits-norepo-"));
     dirs.push(dir);
