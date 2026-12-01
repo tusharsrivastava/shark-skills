@@ -57,7 +57,7 @@ function runIn(project, dir, { command, setup }) {
   if (stagedFingerprint(project) !== code) return stop("the staged part changed during the run; run it again.");
   const state = recordStagedRun(project, { code, command, output, exit, dir });
   if (state === null) return stop("no test run in this command (a gate or test row, or a known test runner); nothing is recorded.");
-  return { code: exit, text: `verify-staged: the staged part is ${state}${state === "partial" ? " (the gate row of the project did not run)" : ""}.` };
+  return { code: exit, text: `verify-staged: the staged part is ${state}${state === "partial" ? " (no run that counts for the gate)" : ""}.` };
 }
 
 function optionsOf(argv) {

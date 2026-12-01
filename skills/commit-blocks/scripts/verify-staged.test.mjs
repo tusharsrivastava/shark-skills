@@ -78,6 +78,14 @@ describe("verify-staged", () => {
     run(dir, "node --test | cat");
     assert.deepEqual(record(dir), ["red"]);
   });
+  test("a run that was not counted is partial, and the text does not say that the gate row did not run", () => {
+    const dir = repo();
+    write(dir, { "AGENTS.md": "## Commands\n\n| Key | Command |\n| --- | --- |\n| `gate:fast` | `node --test` |\n" });
+    git(dir, "add", "-A");
+    const r = run(dir, "node --test | tail -1");
+    assert.deepEqual(record(dir), ["partial"]);
+    assert.match(r.stdout, /the staged part is partial \(no run that counts for the gate\)\.$/m);
+  });
   test("a command that runs no tests records nothing and says so", () => {
     const dir = repo();
     write(dir, { "a.mjs": "export const a = 2;\n" });
