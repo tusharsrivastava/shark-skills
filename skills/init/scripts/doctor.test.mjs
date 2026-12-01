@@ -411,6 +411,26 @@ describe("security analyzer for each main language", () => {
     assert.equal(byItem(r, "python: debugpy").status, "ok");
     assert.ok(byItem(r, "python3 venv"));
   });
+  // D-20261201-343a (round 2 lane 3 D1): a python3 older than 3.10 cannot run the bandit install.
+  describe("bandit needs Python 3.10", () => {
+    const row = "| `analyze:full` | `bandit -f sarif -q -r .` | |";
+    const python = (version) => ({ python3: `echo ${version}` });
+    const banditItem = (r) => sec(r, "python");
+    test("python3 3.9 gives the need of Python 3.10, in the detail and in the text of the fix, with no install-tools command", () => {
+      const r = doctor(repo({ ...pyFiles, "AGENTS.md": AGENTS(row) }), { env: bin(python("3.9.6")), smoke: false });
+      assert.match(banditItem(r).detail, /bandit needs Python 3\.10 or later, but python3 is 3\.9\.6/);
+      assert.match(banditItem(r).fix.command, /^Install Python 3\.10 or later \(python3 is 3\.9\.6\)/);
+      assert.ok(!banditItem(r).fix.command.includes("install-tools.sh"));
+    });
+    test("the proposed bandit row has the same need", () => {
+      const r = doctor(repo({ ...pyFiles, "AGENTS.md": AGENTS("| `analyze:full` | `lizard --csv .` | |") }), { env: bin(python("3.9.6")), smoke: false });
+      assert.match(banditItem(r).fix.command, /^Install Python 3\.10 or later/);
+    });
+    test("python3 3.10 keeps the install-tools.sh command", () => {
+      const r = doctor(repo({ ...pyFiles, "AGENTS.md": AGENTS(row) }), { env: bin(python("3.10.4")), smoke: false });
+      assert.match(banditItem(r).fix.command, /install-tools\.sh/);
+    });
+  });
   // D-20261201-09a1: a security item is only a warn, so what its install needs is not more than that.
   test("no python3: only a warn while bandit is the one install that needs it, missing when debugpy needs it too", () => {
     const files = { ...pyFiles, "AGENTS.md": AGENTS("| `analyze:full` | `bandit -f sarif -q -r .` | |") };
