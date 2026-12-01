@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { describe, test } from "node:test";
@@ -236,6 +237,17 @@ describe("folderAfter", () => {
   test("null: the folder or the target is not known", () => {
     for (const [dir, target] of [[null, "sub"], [CWD, null], [CWD, "a*"]]) assert.equal(folderAfter(dir, target), null);
     assert.equal(folderAfter(null, "/B"), "/B");
+  });
+});
+
+// Review round 3, lane 1 F1: the reader never stays at one place. In a process, so that a hang fails.
+describe("odd characters", () => {
+  test("each character that JavaScript calls a blank, or no one, is part of a word or a separator", () => {
+    const code = `
+      import { stepsOf, withoutHeredocs } from ${JSON.stringify(new URL("./shell.mjs", import.meta.url).href)};
+      for (let i = 0; i < 0x10000; i++) for (const c of [String.fromCharCode(i), "a" + String.fromCharCode(i) + "b", "x >" + String.fromCharCode(i)]) { stepsOf(c, "/w"); withoutHeredocs(c); }
+    `;
+    assert.equal(spawnSync("node", ["--max-old-space-size=1024", "--input-type=module", "-e", code], { timeout: 20_000 }).status, 0);
   });
 });
 

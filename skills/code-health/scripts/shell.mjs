@@ -13,7 +13,7 @@ const REDIRECTION = /\d*(?:<<<|<<-?|&>>?|<>|>\||>>|>&|<&|[<>])(?!\()/y;
 const PROCESS = /[<>]\(/y;
 const BLANK = /(?:[ \t]|\\\n)+/y;
 const COMMENT = /#[^\n]*/y;
-const WORD_END = /[\s;&|<>()]/;
+const WORD_END = /[ \t\n;&|<>()]/; // the shell's own blanks: a carriage return or a no-break space is part of a word
 const ASSIGNMENT = /^[A-Za-z_]\w*\+?=/;
 const VARIABLE = /\w+|[@*#?$!\[-]/y;
 const MAX_DEPTH = 100;
@@ -136,7 +136,13 @@ class Reader {
     const word = { value: "", isPlain: true, inner: [] };
     if (this.match(PROCESS) !== undefined) this.nested(() => this.substitution(word, true));
     while (!this.isEnd() && !WORD_END.test(this.next())) this.part(word);
+    if (this.at === start) this.lose(); // no rule reads this text: the reader never stays at one place
     return { ...word, raw: this.text.slice(start, this.at) };
+  }
+
+  lose() {
+    this.isLost = true;
+    this.at = this.text.length;
   }
 
   /** Reads one part of a word that is not in quotes. */
