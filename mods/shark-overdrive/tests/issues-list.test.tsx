@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'claude-code/testing'
 
-// Owner request 2026-11-30: the empty rows of the Health block list the open issues, and a click adds a fix line.
+// Owner request 2026-11-30: the empty rows of the Health block list the known defects, and a click adds a fix line.
 const SEED: Record<string, unknown> = {
   board: { questions: [], next: [], queue: 2, queued: ['No check reads the scripts', 'A slow scan'], handoffPath: 'HANDOFF.md', branch: 'next', changed: 0 },
   grades: {
@@ -32,8 +32,8 @@ const pane = (bodyRows: number) =>
     surface: 'terminal',
   }) as const
 
-describe('the open issues in the pane', () => {
-  test('a tall block lists them, and a click adds a line after what the box holds', async ($, on) => {
+describe('the known defects in the pane', () => {
+  test('a tall block lists the known defects, and a click adds a line after what the box holds', async ($, on) => {
     const filled: unknown[] = []
     on('session.model', () => ({ value: 'claude-opus-5-5' }))
     on('state.get', (_, e) => ({ value: stored(e.key) }))
@@ -41,9 +41,9 @@ describe('the open issues in the pane', () => {
     on('prompt.fill', (_, e) => { filled.push([e.text, e.mode]); return { isFilled: true } as never })
     const ui = await $.ui.mount(pane(60))
     expect((await ui.find({ type: 'Text', text: /CODE HEALTH/ }))?.text).toContain('C · known issues')
-    expect((await ui.find({ type: 'Text', text: /open issues/ }))?.text).toBe('open issues · 2')
+    expect((await ui.find({ type: 'Text', text: /known defects/ }))?.text).toBe('known defects · 2')
     await ui.press({ key: 'fix-issue-1' })
-    expect(filled).toEqual([['\nFix this known issue (HANDOFF.md, Queue): A slow scan', 'append']])
+    expect(filled).toEqual([['\nFix this known defect (HANDOFF.md, Queue): A slow scan', 'append']])
     await ui.unmount()
   })
 
@@ -62,7 +62,7 @@ describe('the open issues in the pane', () => {
     on('state.get', (_, e) => ({ value: stored(e.key) }))
     const ui = await $.ui.mount(pane(30))
     expect((await ui.find({ type: 'Text', text: /CODE HEALTH/ }))?.text).toContain('C · known issues')
-    expect(await ui.find({ type: 'Text', text: /open issues/ })).toBeUndefined()
+    expect(await ui.find({ type: 'Text', text: /known defects/ })).toBeUndefined()
     await ui.unmount()
   })
 })

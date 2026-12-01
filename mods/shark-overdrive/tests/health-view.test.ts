@@ -166,7 +166,7 @@ describe('the green line', () => {
   test('it is hidden while something is queued, and its row goes to the list', async () => {
     expect(area(clean, [])).toContain('no new issues')
     expect(area(clean, ['a slow scan'])).not.toContain('no new issues')
-    expect(area(clean, ['a slow scan'])).toContain('open issues · 1')
+    expect(area(clean, ['a slow scan'])).toContain('known defects · 1')
     expect(spareRows(m, clean, 60, 20, 1)).toBe(spareRows(m, clean, 60, 20, 0) + 1)
   })
   test('a line that warns stays, with a queue too', async () => {
@@ -176,7 +176,7 @@ describe('the green line', () => {
   })
 })
 
-describe('the open issues in the empty rows', () => {
+describe('the known defects in the empty rows', () => {
   const m = healthModel(grades({ '/w/app': graded('C', [dim('quality', 'A+', 99), dim('architecture', 'A+', 100), dim('security', 'A+', 100), dim('known issues', 'C-', 70)]) }))
   test('the rows that the block has left: frame, header, rule, footer, four dimensions, tests and the live line are taken', async () => {
     expect(spareRows(m, EMPTY_HEALTH, 60, 20)).toBe(20 - 6 - 6)
@@ -201,6 +201,6 @@ describe('the open issues in the empty rows', () => {
     expect(issueRows([], 9)).toEqual({ shown: [], more: 0 })
   })
   test('a click adds a fix line that names the file', async () => {
-    expect(fixIssueLine('A slow scan', 'HANDOFF.md')).toBe('Fix this known issue (HANDOFF.md, Queue): A slow scan')
+    expect(fixIssueLine('A slow scan', 'HANDOFF.md')).toBe('Fix this known defect (HANDOFF.md, Queue): A slow scan')
   })
 })

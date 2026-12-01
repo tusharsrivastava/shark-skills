@@ -277,7 +277,7 @@ export function issueRows(items: string[], rows: number): { shown: string[]; mor
   return room < 2 ? { shown: [], more: 0 } : { shown: items.slice(0, room - 1), more: items.length - room + 1 }
 }
 
-export const fixIssueLine = (text: string, file: string) => `Fix this known issue (${file}, Queue): ${text}`
+export const fixIssueLine = (text: string, file: string) => `Fix this known defect (${file}, Queue): ${text}`
 
 /** The open known issues (the handoff Queue) in the rows that are left; each one is a button. */
 export function issueLines(el: El, d: HealthData): RenderChildren {
@@ -286,7 +286,7 @@ export function issueLines(el: El, d: HealthData): RenderChildren {
   if (shown.length === 0) return null
   return (
     <Box key="issues" flexDirection="column">
-      <Text dimColor wrap="truncate-end">{`open issues · ${d.issues.length}`}</Text>
+      <Text dimColor wrap="truncate-end">{`known defects · ${d.issues.length}`}</Text>
       {shown.map((text, i) => (
         <Box key={`issue-${i}`} flexDirection="row">
           <Text color={AMBER}>{'  • '}</Text>
