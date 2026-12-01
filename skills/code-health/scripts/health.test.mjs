@@ -1990,6 +1990,25 @@ describe("what a test run covers", () => {
       stays("pytest", PY_RED, "pytest tests/a.py");
     });
 
+    // `DB=x pytest -q tests --bogus` and `pytest -m e2e tests` have no result and are cleared by the whole row (D-20261201-afc1): the known limit, not a case here.
+    const F1 = [
+      [["cargo test --lib", "cargo test"], "cargo test", "test result: FAILED. 0 passed; 1 failed; 0 ignored\n", "cargo test --lib", "test result: ok. 2 passed; 0 failed; 0 ignored\n"],
+      [["npx mocha test/unit", "npx mocha test/integration"], "npx mocha test/integration", "  3 passing (12ms)\n  1 failing\n", "npx mocha test/unit", "  4 passing (3ms)\n"],
+      [["pytest -q tests/unit", "pytest -q tests/integration"], "pytest -q tests/integration", "boom\n", "pytest -q tests/unit", PY],
+      [["npx vitest run", "npx vitest run --config e2e.config.ts"], "npx vitest run --config e2e.config.ts", "boom\n", "npx vitest run", VITEST],
+      [["npm test --workspace=a", "npm test --workspace=b"], "npm test --workspace=b", "boom\n", "npm test --workspace=a", NODE],
+      [["npx mocha test/unit"], "npx mocha test/integration/pay.js", "  1 failing\n", "npx mocha test/unit", "  4 passing (3ms)\n"],
+    ];
+    for (const [rows, red, redOutput, green, greenOutput] of F1)
+      for (const order of rows.length > 1 ? [rows, [...rows].reverse()] : [rows])
+        test(`${red} stays red after ${green} (rows ${order.join(", ")})`, () => {
+          const dir = project(...order.map((command, i) => [`gate:${i}`, command]));
+          fail(dir, red, redOutput);
+          assert.equal(state(dir), "red");
+          ok(dir, green, greenOutput);
+          assert.equal(state(dir), "red");
+        });
+
     test("a run in another folder is no run of the row", () => {
       for (const [row, command] of [["npm test", "npm --prefix pkg test"], ["make test", "make -C sub test"]]) {
         const dir = gate(row);
