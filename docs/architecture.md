@@ -73,6 +73,11 @@ audit of the same day listed the facts with two owners (decision D-20261130-5124
   (for example, `decisions.mjs answer`). Each change then also goes through the kit's own checks.
 - **UI-only features stay in the mod:** the reader, the sonar, the status line, the spinner and the theme.
 - **One format for each fact:** each piece of state has one file and one kit script that reads it.
+- **Honest, not complete** (D-20261201-af2f): shark does not promise a right answer for each command. When it is sure,
+  it acts: it records, stays silent, or refuses. When it is not sure, it tells the LLM the fact and the doubt, and the
+  LLM decides with a reason that is recorded and visible (`tests dismiss`, `baseline allow`). A hard rule, or a question
+  to the owner, is only for a risk of the owner: secrets, a push, counted failing tests. The model of the threat is an
+  LLM that forgets or overlooks, not one that cheats. So a reader that cannot know says "not known", and no rule guesses.
 
 ## Not verified
 
