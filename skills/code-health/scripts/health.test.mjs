@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { cmdGrade, DEFAULT_BUDGETS, delta, digest, functionKeys, generatedPaths, handoffFacts, lastTestRun, loadProject, main, projectOptedIn, readBudgets, readCommands, recordStagedRun, recordTestRun, runRow, stagedFingerprint, stagedTestState, startGrade, testState } from "./health.mjs";
+import { cmdGrade, DEFAULT_BUDGETS, delta, digest, functionKeys, generatedPaths, handoffFacts, lastTestRun, loadProject, main, projectOptedIn, readBudgets, readCommands, recordStagedRun, recordTestRun, runRow, stagedFingerprint, stagedTestState, startGrade, testCoverage, testState } from "./health.mjs";
 
 const SCRIPT = fileURLToPath(new URL("./health.mjs", import.meta.url));
 const SAST = fileURLToPath(new URL("./testdata/fake-sast.mjs", import.meta.url));
@@ -1555,6 +1555,7 @@ describe("a run of a part, or of no test, and a red run", () => {
 });
 
 // D-20261201-86b1: with the whole change staged, a green verify-staged run was ignored and the gate said stale.
+// D-20261201-dfbb adds `coverage` to the state of the staged part.
 describe("the staged part is the whole change", () => {
   const VERIFY = fileURLToPath(new URL("../../commit-blocks/scripts/verify-staged.mjs", import.meta.url));
   const env = { ...process.env, NODE_TEST_CONTEXT: undefined };
@@ -1569,19 +1570,19 @@ describe("the staged part is the whole change", () => {
 
   test("a green run on it makes it green; an edit after it does not", () => {
     const dir = work();
-    assert.deepEqual(staged(dir), { state: "stale", isPart: false });
+    assert.deepEqual(staged(dir), { state: "stale", isPart: false, coverage: null });
     assert.equal(verify(dir).status, 0);
-    assert.deepEqual(staged(dir), { state: "green", isPart: false });
+    assert.deepEqual(staged(dir), { state: "green", isPart: false, coverage: "whole" });
     write(dir, { "b.mjs": "export const b = 2;\n" });
     git(dir, "add", "-A");
-    assert.deepEqual(staged(dir), { state: "stale", isPart: false });
+    assert.deepEqual(staged(dir), { state: "stale", isPart: false, coverage: null });
   });
 
   test("a red run in the working folder on the same code stays red", () => {
     const dir = work();
     verify(dir);
     recordTestRun(dir, "node --test", "ℹ pass 1\nℹ fail 1\n");
-    assert.deepEqual(staged(dir), { state: "red", isPart: false });
+    assert.deepEqual(staged(dir), { state: "red", isPart: false, coverage: null });
   });
 
   test("a part run, or a run that is not green, changes nothing", () => {
@@ -1589,8 +1590,381 @@ describe("the staged part is the whole change", () => {
     const project = loadProject(dir);
     const record = (command, output, exit) => recordStagedRun(project, { code: stagedFingerprint(project), command, output, exit, dir });
     assert.equal(record("pytest", "==== 1 passed in 0.1s ====\n", 0), "partial");
-    assert.deepEqual(staged(dir), { state: "stale", isPart: false });
+    assert.deepEqual(staged(dir), { state: "stale", isPart: false, coverage: null });
     assert.equal(record("node --test", "boom\n", 1), "red");
-    assert.deepEqual(staged(dir), { state: "stale", isPart: false });
+    assert.deepEqual(staged(dir), { state: "stale", isPart: false, coverage: null });
+  });
+});
+
+// Architecture report of round 2, sections 2.3 and 9: the rows T1 to T26 and G1a to G1c.
+describe("what a test run covers", () => {
+  const PY = "==== 3 passed in 0.10s ====\n";
+  const PY_RED = "==== 2 failed, 1 passed in 0.10s ====\n";
+  const VITEST = " Test Files  1 passed (1)\n      Tests  3 passed (3)\n";
+  const NODE = "ℹ pass 3\nℹ fail 0\n";
+  const project = (...rowList) => {
+    const table = rowList.map(([key, command]) => `| \`${key}\` | \`${command}\` | |\n`).join("");
+    return repo({ "a.py": SAFE, "AGENTS.md": `## Commands\n\n| Key | Command | Note |\n| --- | --- | --- |\n${table}` });
+  };
+  const gate = (command) => project(["gate:fast", command]);
+  const state = (dir) => testState(loadProject(dir));
+  const coverage = (dir) => testCoverage(loadProject(dir));
+  const both = (dir) => [state(dir), coverage(dir)];
+  const ok = (dir, command, output = PY) => recordTestRun(dir, command, output, { exit: "ok" });
+  const fail = (dir, command, output = PY_RED) => recordTestRun(dir, command, output, { exit: "failed" });
+  const recordFile = (dir) => join(dir, ".git/shark-health/tests.json");
+
+  describe("T1: a green run of one quoted path does not clear another", () => {
+    for (const [red, green, output] of [
+      ["pytest 'tests/test_a.py::test_x[1]'", "pytest 'tests/test_b.py::test_y'", PY],
+      ['npx vitest run "src/b.test.ts"', 'npx vitest run "src/a.test.ts"', VITEST],
+      ["node --test 'a/**/*.test.mjs'", "node --test 'b/**/*.test.mjs'", NODE],
+    ])
+      test(red, () => {
+        const dir = project();
+        fail(dir, red, "x\n");
+        ok(dir, green, output);
+        assert.equal(state(dir), "red");
+      });
+    test("a green quoted file clears a red test in it", () => {
+      const dir = project();
+      fail(dir, "pytest 'tests/a.py::t[1]'");
+      ok(dir, "pytest 'tests/a.py'");
+      assert.equal(state(dir), "green");
+    });
+  });
+
+  test("T2: a name that only starts with test is no runner", () => {
+    for (const command of ["make testdata", "make checksum", "npm run testbed:up", "yarn testcontainers"]) {
+      const dir = project();
+      assert.equal(ok(dir, command, "done\n"), null, command);
+      assert.equal(state(dir), "none", command);
+    }
+  });
+
+  test("T3: a suffixed part of a row counts only with a summary (D-20261201-4efe)", () => {
+    for (const [row, part] of [["make check-format && make test", "make check-format"], ["npm run test:types && npm run test:unit", "npm run test:types"]]) {
+      const dir = gate(row);
+      ok(dir, part, "ok\n");
+      assert.equal(state(dir), "stale", part);
+      ok(dir, part, NODE);
+      assert.equal(state(dir), "green", `${part} with a summary`);
+      const whole = gate(row);
+      ok(whole, row, "ok\n");
+      assert.equal(state(whole), "green", row);
+    }
+  });
+
+  test("T4: a failure with no test result is cleared by the whole gate (D-20261201-afc1)", () => {
+    for (const [row, bad, output, good] of [
+      ["npm test", "npm test -- --watchAll=false", "CACError: Unknown option `--watchAll`\n", VITEST],
+      ["pytest", "pytest --timeout=60", "error: unrecognized arguments: --timeout=60\n", PY],
+      ["npx vitest run", "npx vitest run --threads=false", "CACError: Unknown option `--threads`\n", VITEST],
+    ]) {
+      const dir = gate(row);
+      fail(dir, bad, output);
+      assert.equal(state(dir), "red", bad);
+      ok(dir, row, good);
+      assert.deepEqual(both(dir), ["green", "whole"], bad);
+    }
+  });
+
+  test("T4: a run of a part does not clear a failure with no test result", () => {
+    const dir = gate("pytest");
+    fail(dir, "pytest --timeout=60", "error: unrecognized arguments\n");
+    ok(dir, "pytest tests/a.py");
+    assert.equal(state(dir), "red");
+  });
+
+  test("T5: a red run with counts and an unknown flag needs the same text (D-20261201-4745)", () => {
+    const dir = gate("pytest");
+    fail(dir, "pytest --runslow");
+    ok(dir, "pytest");
+    assert.equal(state(dir), "red");
+    ok(dir, "pytest --runslow");
+    assert.equal(state(dir), "green");
+  });
+
+  test("T6: the same idle command clears its own red run", () => {
+    const dir = project();
+    const build = "go test -c -o /tmp/x ./pkg";
+    fail(dir, build, "boom\n");
+    assert.equal(state(dir), "red");
+    ok(dir, build, "");
+    assert.notEqual(state(dir), "red");
+    assert.equal(lastTestRun(loadProject(dir)), null, "the grade shows no failing run");
+  });
+
+  test("T6: an idle run clears no other red run, and the grade still shows that one", () => {
+    const dir = project();
+    fail(dir, "pytest");
+    fail(dir, "go test -c ./pkg", "boom\n");
+    ok(dir, "go test -c ./pkg", "");
+    assert.equal(state(dir), "red");
+    assert.equal(lastTestRun(loadProject(dir)).command, "pytest");
+  });
+
+  // D-20261201-dfbb: green stays green for a narrowed run; only the coverage says that it is partial.
+  test("T7: a narrowed green run is green and partial", () => {
+    for (const row of [null, "pytest"])
+      for (const command of ["pytest -k one", "pytest tests/test_a.py", "pytest 'tests/test_a.py'"]) {
+        const dir = row ? gate(row) : project();
+        ok(dir, command);
+        assert.deepEqual(both(dir), ["green", "partial"], `${command} with row ${row}`);
+      }
+    for (const row of [null, "npm test"]) {
+      const dir = row ? gate(row) : project();
+      ok(dir, "npm test -- -t one", VITEST);
+      assert.deepEqual(both(dir), ["green", "partial"], `npm with row ${row}`);
+    }
+  });
+
+  test("T7: a narrowed green run without a path clears no red run of the rest", () => {
+    const dir = gate("pytest");
+    fail(dir, "pytest tests/a.py");
+    ok(dir, "pytest -k one");
+    assert.equal(state(dir), "red");
+  });
+
+  test("T8: harmless flags keep a run whole", () => {
+    const dir = gate("pytest");
+    ok(dir, "pytest -q");
+    assert.deepEqual(both(dir), ["green", "whole"]);
+    const bare = project();
+    ok(bare, "npx vitest run --coverage", VITEST);
+    assert.deepEqual(both(bare), ["green", "whole"]);
+  });
+
+  test("T8: the paths and the filters of a row belong to the row", () => {
+    for (const row of ['pytest -m "not integration" tests', "node --test hooks/*.test.mjs", "cd . && uv run pytest", "CI=1 X=2 pytest"]) {
+      const dir = gate(row);
+      ok(dir, row, row.startsWith("node") ? NODE : PY);
+      assert.deepEqual(both(dir), ["green", "whole"], row);
+    }
+  });
+
+  test("a red run of more paths than the row stays red after the row", () => {
+    const dir = gate("node --test hooks/*.test.mjs");
+    fail(dir, "node --test hooks/*.test.mjs skills/x.test.mjs", "ℹ pass 1\nℹ fail 1\n");
+    ok(dir, "node --test hooks/*.test.mjs", NODE);
+    assert.equal(state(dir), "red");
+  });
+
+  test("T9: a known runner that is a part of the row counts (D-20261201-53a2)", () => {
+    const dir = gate("make lint && pytest");
+    ok(dir, "pytest");
+    assert.equal(state(dir), "green");
+  });
+
+  test("T10: the whole row in one command counts", () => {
+    const dir = gate("make lint && pytest");
+    ok(dir, "make lint && pytest");
+    assert.deepEqual(both(dir), ["green", "whole"]);
+  });
+
+  test("T11: an env assignment that can narrow is unknown", () => {
+    const dir = project();
+    fail(dir, "pytest");
+    ok(dir, "PYTEST_ADDOPTS=--co pytest");
+    assert.equal(state(dir), "red");
+    const alone = project();
+    ok(alone, "PYTEST_ADDOPTS=--co pytest");
+    assert.deepEqual(both(alone), ["green", "partial"]);
+  });
+
+  test("T12: CI and NODE_ENV change no scope", () => {
+    for (const env of ["CI=1", "NODE_ENV=test TZ=UTC", 'LANG="C x"']) {
+      const dir = gate("npm test");
+      fail(dir, "npm test", "FAIL src/a.test.ts\n");
+      ok(dir, `${env} npm test`, VITEST);
+      assert.deepEqual(both(dir), ["green", "whole"], env);
+    }
+  });
+
+  test("T13: the whole run clears a red part", () => {
+    const dir = project();
+    fail(dir, "pytest tests/a.py");
+    ok(dir, "pytest");
+    assert.deepEqual(both(dir), ["green", "whole"]);
+  });
+
+  test("T14: a green folder clears a red file in it (D-20261201-dfbb)", () => {
+    for (const folder of ["tests/", "tests"]) {
+      const dir = project();
+      fail(dir, "pytest tests/a.py");
+      ok(dir, `pytest ${folder}`);
+      assert.deepEqual(both(dir), ["green", "partial"], folder);
+    }
+  });
+
+  describe("T15: a run of 0 tests is not green (D-20261201-7580)", () => {
+    const NONE = "ℹ pass 0\nℹ fail 0\n";
+    test("a gate row", () => {
+      const dir = gate("node --test");
+      ok(dir, "node --test", NONE);
+      assert.deepEqual(both(dir), ["stale", null]);
+    });
+    test("a gate row with a lint part: the lint does not stand for the tests", () => {
+      const dir = gate("make lint && node --test");
+      ok(dir, "make lint && node --test", NONE);
+      assert.deepEqual(both(dir), ["stale", null]);
+    });
+    test("a staged part", () => {
+      const dir = gate("node --test");
+      const here = loadProject(dir);
+      const state = recordStagedRun(here, { code: stagedFingerprint(here), command: "node --test", output: NONE, exit: 0, dir });
+      assert.equal(state, "partial");
+      assert.equal(stagedTestState(here).state, "stale");
+    });
+  });
+
+  test("T16: an old record without scope reads as partial", () => {
+    const dir = gate("pytest");
+    ok(dir, "pytest");
+    const record = JSON.parse(readFileSync(recordFile(dir), "utf8"));
+    for (const run of Object.values(record.runs)) delete run.scope;
+    writeFileSync(recordFile(dir), JSON.stringify(record));
+    assert.deepEqual(both(dir), ["green", "partial"]);
+  });
+
+  test("T17: pnpm and yarn give flags after test to the script", () => {
+    for (const tool of ["pnpm", "yarn"]) {
+      const dir = gate(`${tool} test`);
+      ok(dir, `${tool} test -v`, VITEST);
+      assert.equal(state(dir), "green", tool);
+      fail(dir, `${tool} test -v`, "FAIL src/a.test.ts\n");
+      ok(dir, `${tool} test -v`, VITEST);
+      assert.equal(state(dir), "green", `${tool} again`);
+    }
+  });
+
+  describe("a row with a placeholder", () => {
+    const scoped = () => project(["gate:scoped", "pytest <paths>"]);
+    test("T18: a scoped run of other paths does not clear a red one", () => {
+      const dir = scoped();
+      fail(dir, "pytest tests/a.py");
+      ok(dir, "pytest tests/b.py");
+      assert.equal(state(dir), "red");
+    });
+    test("T19: quoted scoped paths are compared as paths", () => {
+      const dir = scoped();
+      fail(dir, "pytest 'tests/a/**'");
+      ok(dir, "pytest 'tests/b/**'");
+      assert.equal(state(dir), "red");
+    });
+    test("T20: the same scoped run clears itself", () => {
+      const dir = scoped();
+      fail(dir, "pytest tests/a.py");
+      ok(dir, "pytest tests/a.py");
+      assert.deepEqual(both(dir), ["green", "partial"]);
+    });
+    test("T21: a scoped run of the folder clears a file in it", () => {
+      const dir = scoped();
+      fail(dir, "pytest tests/a.py");
+      ok(dir, "pytest tests");
+      assert.deepEqual(both(dir), ["green", "partial"]);
+    });
+    test("T22: an open row value is a path, not the whole row", () => {
+      for (const [row, a, b] of [["make test-<pkg>", "make test-a", "make test-b"], ["./t.sh PATHS=<paths>", "./t.sh PATHS=a", "./t.sh PATHS=b"], ["./t.sh 'x'/<p>", "./t.sh x/a", "./t.sh x/b"]]) {
+        const dir = project(["gate:pkg", row]);
+        fail(dir, a, "boom\n");
+        ok(dir, b, "ok\n");
+        assert.equal(state(dir), "red", row);
+        ok(dir, a, "ok\n");
+        assert.deepEqual(both(dir), ["green", "partial"], row);
+      }
+    });
+    test("T22b: the whole gate and a scoped run of the same runner", () => {
+      const dir = project(["gate:fast", "pytest"], ["gate:scoped", "pytest <paths>"]);
+      fail(dir, "pytest tests/a.py");
+      ok(dir, "pytest");
+      assert.deepEqual(both(dir), ["green", "whole"]);
+    });
+  });
+
+  test("T23: one whole run makes the coverage whole", () => {
+    const dir = gate("pytest");
+    ok(dir, "pytest -k one");
+    assert.equal(coverage(dir), "partial");
+    ok(dir, "pytest");
+    assert.equal(coverage(dir), "whole");
+    ok(dir, "pytest -k one");
+    assert.equal(coverage(dir), "whole");
+  });
+
+  test("T24: coverage reads only runs of this code", () => {
+    const dir = gate("pytest");
+    ok(dir, "pytest");
+    write(dir, { "a.py": SAFE + "# edit\n" });
+    ok(dir, "pytest -k one");
+    assert.equal(coverage(dir), "partial");
+  });
+
+  test("T25: coverage exists only for green", () => {
+    const tests = (dir) => main(["grade"], dir).grade.tests;
+    const none = project();
+    assert.deepEqual(both(none), ["none", null]);
+    const dir = gate("pytest");
+    assert.deepEqual(both(dir), ["stale", null]);
+    fail(dir, "pytest");
+    assert.deepEqual(both(dir), ["red", null]);
+    assert.equal("coverage" in tests(dir), false);
+    write(dir, { "a.py": SAFE + "# edit\n" });
+    assert.deepEqual(both(dir), ["stale", null]);
+    assert.equal("coverage" in tests(dir), false);
+  });
+
+  test("T26: a staged run carries its coverage", () => {
+    const dir = gate("pytest");
+    write(dir, { "a.py": SAFE + "# staged\n" });
+    git(dir, "add", "-A");
+    write(dir, { "a.py": SAFE + "# working folder\n" });
+    const here = loadProject(dir);
+    const verify = (command) => recordStagedRun(here, { code: stagedFingerprint(here), command, output: PY, exit: 0, dir });
+    const entry = () => Object.values(JSON.parse(readFileSync(join(dir, ".git/shark-health/staged-tests.json"), "utf8")))[0];
+    verify("pytest tests/test_a.py");
+    assert.deepEqual(stagedTestState(here), { state: "green", isPart: true, coverage: "partial" });
+    verify("pytest");
+    assert.deepEqual(stagedTestState(here), { state: "green", isPart: true, coverage: "whole" });
+    assert.equal(entry().coverage, "whole");
+    verify("npm run lint && make test");
+    assert.deepEqual([stagedTestState(here).state, "coverage" in entry()], ["stale", false]);
+  });
+
+  test("T26: a staged entry of an older kit reads as partial", () => {
+    const dir = gate("pytest");
+    const here = loadProject(dir);
+    recordStagedRun(here, { code: stagedFingerprint(here), command: "pytest", output: PY, exit: 0, dir });
+    const file = join(dir, ".git/shark-health/staged-tests.json");
+    const entries = JSON.parse(readFileSync(file, "utf8"));
+    for (const entry of Object.values(entries)) delete entry.coverage;
+    writeFileSync(file, JSON.stringify(entries));
+    assert.deepEqual(stagedTestState(here), { state: "green", isPart: false, coverage: "partial" });
+  });
+
+  describe("the grade", () => {
+    const graded = (command) => {
+      const dir = repo({ "a.py": SAFE, ...ARCH_OK });
+      ok(dir, command);
+      const { grade, text } = main(["grade", "--force"], dir);
+      return { grade, text, run: lastTestRun(loadProject(dir)), cached: main(["grade", "--cached"], dir).text };
+    };
+    test("G1a: the grade says that a green run is partial", () => {
+      const { grade, run } = graded("pytest -k one");
+      assert.deepEqual(grade.tests, { ...run, state: "green", coverage: "partial" });
+    });
+    test("G1b: the grade text names a partial run", () => {
+      const { text, cached, grade } = graded("pytest -k one");
+      assert.match(text, /; tests green \(partial run\)\.$/);
+      assert.match(cached, /; tests green \(partial run\)/);
+      assert.deepEqual([grade.overall.grade, grade.overall.cappedBy], ["A+", undefined]);
+    });
+    test("G1c: a whole run changes no grade text", () => {
+      const { text, grade } = graded("pytest");
+      assert.equal(grade.tests.coverage, "whole");
+      const dims = grade.dimensions.map((d) => `${d.name} ${d.grade ?? "-"}`).join(", ");
+      const notVerified = grade.notVerified?.length ? `; not verified: ${grade.notVerified.join("; ")}` : "";
+      assert.equal(text, `code-health: grade ${grade.overall.grade} (${dims})${notVerified}.`);
+    });
   });
 });

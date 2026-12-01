@@ -41,7 +41,7 @@ import { COMPLEXITY_DEFAULTS, isBlocking, isWorse, metricsOf } from "./limits.mj
 import { scanMarkers } from "./markers.mjs";
 import { cells, findRoot, projectFile, projectText, readCommands, repositories, sectionOf, unquote } from "./project.mjs";
 import { readReviewed, recordReviewed, reviewState, signatures } from "./reviewed.mjs";
-import { covers, isOnlyStep, isRowPart, readTestRuns, rowsOf, UNKNOWN } from "./test-runs.mjs";
+import { covers, isOnlyStep, isRowPart, isTestRun, readTestRuns, readTestSteps, rowsOf } from "./test-runs.mjs";
 // Other skills reach languages.mjs through this shared file (.dependency-cruiser.cjs, SHARED): doctor uses them.
 export { readCommands, repositories } from "./project.mjs";
 export { coveredLanguages, isSource, LANGS, mainLanguages, SECURITY_TOOLS, securityProgram, STARTER_RULES } from "./languages.mjs";
@@ -975,7 +975,7 @@ const isTestKey = (key) => /^(gate:\w+|test)$/.test(key);
 /** A run that says something: it has counts, or its exit code is the test's own. */
 const isCounted = (run) => !run.cut || run.exit === "ok";
 
-/** A counted run in which a test ran, as far as its counts say: only such a run clears a red one (D-20261201-4745). */
+/** A counted run in which a test ran, as far as its counts say: only such a run is green (D-20261201-7580) or clears a red one (D-20261201-4745). */
 const hasRun = (run) => isCounted(run) && run.passed !== 0;
 
 const isRed = (run) => run.failed > 0 || run.failing === true;
@@ -988,7 +988,7 @@ function readRecord(project) {
   }
 }
 
-/** The red runs that a green run clears: the ones it covers, whatever the text of their command was. */
+/** The red runs that a green run clears: the ones it covers, whatever the text of their command was; for a run of no test its own. */
 function clearedBy(run, runs) {
   if (!hasRun(run) || isRed(run)) return [];
   return [...runs].filter(([, old]) => isRed(old) && covers(run, old)).map(([key]) => key);
@@ -1007,19 +1007,28 @@ function currentRuns(project, last) {
  * The test state of the source code as it is now: "red" when a run on it failed, "green" when one passed and none
  * failed (a run of a `gate:*` row, in a project that has one), "stale" when none ran since the last edit, "none" when the project has no test row and no recorded run.
  */
-export function testState(project) {
+export const testState = (project) => testFacts(project).state;
+
+/** How much of the tests ran on the code as it is now: "whole" or "partial" when testState is "green", else null (D-20261201-dfbb). */
+export const testCoverage = (project) => testFacts(project).coverage;
+
+/** The test state of the code as it is now, with its coverage: { state, coverage }. */
+function testFacts(project) {
   const last = readRecord(project);
   const hasRow = Object.keys(project.commands).some(isTestKey);
-  if (!last && !hasRow) return "none";
+  if (!last && !hasRow) return { state: "none", coverage: null };
   const runs = currentRuns(project, last);
-  if (runs.some(isRed)) return "red";
-  return runs.some((run) => isCounted(run) && isGateRun(project, run)) ? "green" : "stale";
+  if (runs.some(isRed)) return { state: "red", coverage: null };
+  const counted = gateRuns(project, runs);
+  return counted.length ? { state: "green", coverage: coverageOf(counted) } : { state: "stale", coverage: null };
 }
 
-/** Whether a run counts for the state: a run of a `gate:*` row, in a project that has one; never a part that is no test. */
-function isGateRun(project, run) {
+const coverageOf = (runs) => (runs.some((run) => run.scope === "whole") ? "whole" : "partial");
+
+/** The runs that count for the state: a test ran, in a run of a `gate:*` row when the project has one; never a part that is no test. */
+function gateRuns(project, runs) {
   const gates = Object.keys(project.commands).filter((key) => key.startsWith("gate:"));
-  return !isRowPart(run) && (!gates.length || gates.includes(run.name));
+  return runs.filter((run) => hasRun(run) && !isRowPart(run) && (!gates.length || gates.includes(run.name)));
 }
 
 const STAGED_KEPT = 20; // the staged parts that the record keeps
@@ -1034,32 +1043,40 @@ function readStagedRuns(project) {
 }
 
 /**
- * Records the tests of a staged part that ran alone (skills/commit-blocks verify-staged.mjs): "green", "red", or
- * "partial" when no counted run of a gate row is in it. `run`: { code (stagedFingerprint), command, output, exit, dir }. Null when the command
+ * Records the tests of a staged part that ran alone (skills/commit-blocks verify-staged.mjs): "green" (with its
+ * `coverage`), "red", or "partial" when no counted run of a gate row is in it. `run`: { code (stagedFingerprint), command, output, exit, dir }. Null when the command
  * runs no tests.
  */
 export function recordStagedRun(project, { code, command, output, exit, dir }) {
   const runs = readTestRuns(command, output, testRows(project), dir, exit === 0 ? "ok" : "failed");
   if (!runs.length) return null;
-  const green = runs.some((run) => isCounted(run) && isGateRun(project, run)) ? "green" : "partial";
+  const counted = gateRuns(project, runs);
+  const green = counted.length ? "green" : "partial";
   const state = exit !== 0 || runs.some(isRed) ? "red" : green;
+  const coverage = state === "green" ? { coverage: coverageOf(counted) } : {};
   const kept = Object.entries(readStagedRuns(project)).filter(([old]) => old !== code).slice(1 - STAGED_KEPT);
-  writeJson(stagedRunFile(project), Object.fromEntries([...kept, [code, { state, command, at: Date.now() }]]));
+  writeJson(stagedRunFile(project), Object.fromEntries([...kept, [code, { state, ...coverage, command, at: Date.now() }]]));
   return state;
 }
 
 /**
  * The test state of the code that the next commit will hold: testState when the working folder has exactly that source
  * code (or green, when no run counts there and the staged part passed alone: D-20261201-86b1), else the state of a run on
- * the staged part alone ("none" in a project without tests).
+ * the staged part alone ("none" in a project without tests). `coverage` is testCoverage of that run.
  */
 export function stagedTestState(project) {
-  const state = testState(project);
+  const facts = testFacts(project);
   const code = stagedFingerprint(project);
-  if (state === "none") return { state, isPart: false };
-  const own = readStagedRuns(project)[code]?.state;
-  if (code === sourceFingerprint(project)) return { state: state === "stale" && own === "green" ? "green" : state, isPart: false };
-  return { state: own === "green" || own === "red" ? own : "stale", isPart: true };
+  if (facts.state === "none") return { ...facts, isPart: false };
+  const own = ownFacts(readStagedRuns(project)[code]);
+  if (code !== sourceFingerprint(project)) return { ...own, isPart: true };
+  return { ...(facts.state === "stale" && own.state === "green" ? own : facts), isPart: false };
+}
+
+/** The state and the coverage of a run on the staged part alone; an entry without coverage is partial. */
+function ownFacts(entry) {
+  if (entry?.state === "green") return { state: "green", coverage: entry.coverage ?? "partial" };
+  return { state: entry?.state === "red" ? "red" : "stale", coverage: null };
 }
 
 /**
@@ -1072,7 +1089,7 @@ export function stagedTestState(project) {
  */
 export function recordTestRun(cwd, command, output, { exit = null, ms } = {}) {
   const here = loadProject(cwd);
-  const read = (project) => readTestRuns(command, output, testRows(project), cwd, exit).map((run) => ({ ...run, root: rootOf(run.dir) }));
+  const read = (project) => readTestSteps(command, output, testRows(project), cwd, exit).map((run) => ({ ...run, root: rootOf(run.dir) }));
   let mine = null;
   for (const root of new Set(read(here).map((run) => run.root))) {
     if (root === null) continue;
@@ -1091,20 +1108,38 @@ const testRows = (project) =>
 const realRoot = (dir) => (existsSync(dir) ? realpathSync(dir) : dir);
 
 /** The repository root of a run's folder, or null when the folder is not known or gone. */
-const rootOf = (dir) => (dir === UNKNOWN || !existsSync(dir) ? null : realRoot(findRoot(dir)));
+const rootOf = (dir) => (dir === null || !existsSync(dir) ? null : realRoot(findRoot(dir)));
 
-/** Adds the runs of one repository to its record. */
+/** Adds the runs of one repository to its record. A step that ran no test clears only its own red run. */
 function recordRuns(project, found, ms) {
   if (!found.length) return null;
   const code = sourceFingerprint(project);
   const fresh = found.map(({ root: _root, ...run }) => ({ ms, ...run, at: Date.now(), code }));
   const runs = new Map(Object.entries(readRecord(project)?.runs ?? {}).filter(([, old]) => old.code === code && old.key));
-  for (const run of fresh) {
-    for (const key of clearedBy(run, runs)) runs.delete(key);
-    const isKept = isRed(run) || hasRun(run) || !runs.has(run.key) || !isRed(runs.get(run.key));
-    if (isKept) runs.set(run.key, run);
-  }
-  const last = publicRun(shownRun(fresh));
+  const cleared = fresh.flatMap((run) => addRun(runs, run));
+  const tests = fresh.filter(isTestRun);
+  if (!tests.length) return cleared.length ? showAfter(project, runs) : null;
+  return saveRecord(project, shownRun(tests), runs);
+}
+
+/** Adds a run to the runs of a record; the keys of the red runs that it clears. */
+function addRun(runs, run) {
+  const cleared = clearedBy(run, runs);
+  for (const key of cleared) runs.delete(key);
+  const isKept = isRed(run) || hasRun(run) || !runs.has(run.key) || !isRed(runs.get(run.key));
+  if (isKept && isTestRun(run)) runs.set(run.key, run);
+  return cleared;
+}
+
+/** Saves the runs that are left when a step without a test cleared a red one; the record shows one of them, or nothing. */
+function showAfter(project, runs) {
+  if (runs.size) saveRecord(project, shownRun([...runs.values()]), runs);
+  else rmSync(testRunFile(project), { force: true });
+  return null;
+}
+
+function saveRecord(project, shown, runs) {
+  const last = publicRun(shown);
   writeJson(testRunFile(project), { ...last, runs: Object.fromEntries(runs) });
   return last;
 }
@@ -1118,10 +1153,12 @@ export function lastTestRun(project) {
   return red ? publicRun(red) : run;
 }
 
-/** lastTestRun with the test state of the code as it is now: what the grade and the pane show. */
+/** lastTestRun with the test state of the code as it is now, and the coverage of a green one: what the grade and the pane show. */
 function shownTests(project) {
   const run = lastTestRun(project);
-  return run && { ...run, state: testState(project) };
+  if (!run) return null;
+  const { state, coverage } = testFacts(project);
+  return { ...run, state, ...(coverage ? { coverage } : {}) };
 }
 
 const OPERATOR_DAYS = 14;
@@ -1157,6 +1194,7 @@ const gradeText = (g) =>
   (g.overall?.limitedBy?.length ? `; limited by ${g.overall.limitedBy.join(", ")}` : "") +
   (g.stale ? "; stale: something changed since this grade" : "") +
   (g.notVerified?.length ? `; not verified: ${g.notVerified.join("; ")}` : "") +
+  (g.tests?.coverage === "partial" ? "; tests green (partial run)" : "") +
   ".";
 
 /**

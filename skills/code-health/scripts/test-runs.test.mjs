@@ -239,3 +239,68 @@ describe("a command that runs no test", () => {
     assert.equal(runsOf('npx mocha --grep="the --version flag"', "").length, 1);
   });
 });
+
+// Architecture report of round 2, section 2.3: the scope of a run, and the one reader of steps.
+describe("the scope of a run", () => {
+  const ROWS = [{ key: "gate:fast", command: "pytest" }];
+  const runOf = (command, rows = [], output = "", exit = "ok") => readTestRuns(command, output, rows, "/work", exit)[0];
+  const scopes = (rows, table) => {
+    for (const [command, scope] of table) assert.equal(runOf(command, rows).scope, scope, command);
+  };
+
+  test("T7, T8, T11, T12: without a gate row", () => {
+    scopes([], [
+      ["pytest", "whole"], ["pytest -q --tb=short", "whole"], ["npx vitest run --coverage", "whole"], ["npm test", "whole"], ["npm test --silent --", "whole"], ["go test ./...", "whole"], ["claude plugin test .", "whole"], ["CI=1 npm test", "whole"],
+      ["pytest -k one", "part"], ["pytest 'tests/a b.py'", "part"], ['pytest "$FILE"', "part"], ["npm test -- -t one", "part"], ["npm test -- src/a.test.ts", "part"], ["go test", "part"], ["npx vitest run src", "part"], ["npm run test:unit", "part"], ["make test-unit", "part"],
+      ["pytest --lf", "unknown"], ["PYTEST_ADDOPTS=--co pytest", "unknown"], ['FOO="a b" pytest', "unknown"], ["FOO=$X pytest -k one", "unknown"],
+    ]);
+  });
+  test("T8, T9, T18: with a gate row", () => {
+    scopes(ROWS, [["pytest", "whole"], ["pytest -q", "whole"], ["uv run pytest", "whole"], ["pytest tests/a.py", "part"], ["pytest --lf", "unknown"], ["npm test", "part"]]);
+    scopes([{ key: "gate:fast", command: "RUN_SLOW=1 CI=1 pytest" }], [["RUN_SLOW=1 pytest", "whole"], ["pytest", "part"], ["RUN_SLOW=2 pytest", "unknown"]]);
+    const open = [{ key: "gate:scoped", command: "make scoped PATHS=", open: true }];
+    scopes(open, [["make scoped PATHS=src/a", "part"], ["make scoped PATHS=", "part"]]);
+    assert.deepEqual(runOf("make scoped PATHS='src/a b' x", open).args, ["src/a b", "x"]);
+  });
+  test("a word that the shell fills in matches only the row with the same text", () => {
+    const rows = [{ key: "gate:fast", command: "go test $(go list ./...)" }];
+    assert.equal(runOf("go test $(go list ./...)", rows).scope, "whole");
+    assert.deepEqual(readTestRuns('node "$X" --cmd "node --test"', "", [{ key: "gate:fast", command: "node --test" }]).map((r) => r.name), []);
+    const open = [{ key: "gate:scoped", command: "make scoped PATHS=", open: true }];
+    assert.deepEqual([runOf('make scoped PATHS="$P"', open).name, runOf('make scoped PATHS="$P"', open).args], ["gate:scoped", [null]]);
+    assert.deepEqual([runOf("go test $(cat x)", rows).name, runOf("go test $(cat x)", rows).scope], ["go test", "part"]);
+  });
+  test("two paths that the shell fills in are not the same path", () => {
+    assert.equal(covers(runOf('pytest -q "$A"'), runOf('pytest "$A"')), false);
+    assert.equal(covers(runOf('pytest "$A"'), runOf('pytest "$A"')), true, "the same text");
+    assert.equal(covers(runOf("pytest"), runOf('pytest "$A"')), true, "the whole run");
+  });
+
+  test("T4: exitOnly is a failed exit with no summary and no failure line", () => {
+    const failed = (output, exit = "failed") => runOf("pytest --timeout=60", [], output, exit).exitOnly;
+    assert.equal(failed("error: unrecognized arguments\n"), true);
+    assert.equal(failed("==== 2 failed in 0.1s ====\n"), undefined);
+    assert.equal(failed("==== 2 passed in 0.1s ====\n"), undefined);
+    assert.equal(failed("FAILED tests/a.py::t\n"), undefined);
+    assert.equal(failed("", "ok"), undefined);
+  });
+
+  test("R2, R6: the steps and the folders come from the one step reader", () => {
+    const runs = (command) => readTestRuns(command, "", [], "/work", "ok").map((r) => [r.name, r.dir]);
+    assert.deepEqual(runs('FOO="a b" pytest'), [["pytest", "/work"]]);
+    assert.deepEqual(runs("cd -- /tmp && npm test"), [["npm test", "/tmp"]]);
+    assert.deepEqual(runs("pushd /tmp && npm test"), [["npm test", null]]);
+    assert.deepEqual(runs("echo $((1<<k))\nnpm test"), [["npm test", "/work"]]);
+    assert.deepEqual(runs("f() { cd /tmp; }; f; npm test"), [["npm test", null]]);
+    assert.deepEqual(runs("git commit -m 'run; npm test'"), []);
+  });
+  test("the text of a command in quotes is no test run", () => {
+    assert.deepEqual(readTestRuns('node -e "run(1); x --test"', ""), []);
+    assert.deepEqual(readTestRuns('node "$KIT/verify-staged.mjs" "node --test"', ""), []);
+  });
+  test("the exit code belongs to the test only in a plain chain of &&", () => {
+    const exit = (command) => runOf(command, [], "").exit ?? null;
+    for (const command of ["pytest", "cd . && pytest", "pytest  -q", "pytest -k 'a; b|c'", 'pytest -k "a \\" ; b"', "pytest >log 2>&1", "time pytest"]) assert.equal(exit(command), "ok", command);
+    for (const command of ["pytest | tail", "pytest; x", "pytest -k it\\'s; echo 'x'", "pytest || true", "pytest &", "(pytest)", "! pytest", "pytest $(x)"]) assert.equal(exit(command), null, command);
+  });
+});

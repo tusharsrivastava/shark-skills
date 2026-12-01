@@ -5,9 +5,7 @@
  * the counts itself, so the pane and the CLI grade could disagree.
  */
 
-import { existsSync } from "node:fs";
-import { resolve } from "node:path";
-import { withoutHeredocs } from "./shell.mjs";
+import { stepsOf, withoutHeredocs } from "./shell.mjs";
 
 const sum = (list) => list.reduce((a, b) => a + b, 0);
 const count = (text, re) => (text.match(re) ?? []).length;
@@ -116,59 +114,33 @@ const TROUBLE = /^\s*(ERROR\b|npm (ERR!|error)|make(\[\d+\])?: \*\*\* |[Ee]rror(
 // Test runners, matched at the start of one command step, with the kind of their summary ("any": it depends).
 const RUNNERS = [
   [/^node\b(?=.*\s--test\b)/, "node --test", "node"],
-  [/^(npx\s+)?(pytest|vitest|jest|mocha)(?=\s|$)/, "$2", "$2"],
+  [/^(npx\s+)?vitest(\s+run)?(?=\s|$)/, "vitest", "vitest"],
+  [/^(npx\s+)?(pytest|jest|mocha)(?=\s|$)/, "$2", "$2"],
   [/^go\s+test\b/, "go test", "go"],
   [/^cargo\s+test\b/, "cargo test", "any"],
-  [/^(npm|pnpm|yarn)(\s+run)?\s+(test[\w:.-]*)/, "$1 $3", "any"],
+  [/^(npm|pnpm|yarn)(\s+run)?\s+(test([:.-]\S*)?)(?=\s|$)/, "$1 $3", "any"],
   [/^bun\s+test\b/, "bun test", "bun"],
   [/^claude\s+plugin\s+test\b/, "claude plugin test", "bun"],
-  [/^make\s+((?:fast|test|check)[\w:.-]*)/, "make $1", "any"],
+  [/^make\s+((?:fast|test|check)(?:[:.-]\S*)?)(?=\s|$)/, "make $1", "any"],
 ];
 const KINDS = new Set(READERS.map((r) => r.kind));
 
-/** A step without shell words, env assignments, runner prefixes and redirections. */
-const cleanStep = (step) =>
-  step
-    .trim()
-    .replace(/^((do|then|else|if|while|!|\{)\s+)+/, "")
-    .replace(/^(time\s+)?((\w+=\S*)\s+)*/, "")
-    .replace(/^((uv|poetry|pipenv|pdm|hatch)\s+run|bundle\s+exec)\s+/, "")
-    .replace(/\s*\d?(>{1,2}|<)\s*&?\S+/g, "")
-    .replace(/\s+/g, " ")
-    .trim();
-
-/** The folder of a run that the command text does not tell: a variable, a command, the home folder. */
-export const UNKNOWN = "?";
-
-/** The folder after `cd target`. A folder that is already the target stays: the shell can keep an earlier `cd`. */
-function folderAfter(dir, target) {
-  const name = target.replace(/^["']|["']$/g, "").replace(/\/$/, "");
-  if (dir === UNKNOWN || /^~|[$`]/.test(name)) return UNKNOWN;
-  const next = resolve(dir, name);
-  return !existsSync(next) && (dir === name || dir.endsWith(`/${name}`)) ? dir : next;
+/** The words of a step without the prefix of an environment tool. */
+function ownWords(words) {
+  const isPrefix = /^((uv|poetry|pipenv|pdm|hatch) run|bundle exec)$/.test(`${words[0]} ${words[1]}`);
+  return isPrefix ? words.slice(2) : words;
 }
 
-/** The steps of a command with the folder of each: { text, dir }. A `cd` inside parentheses ends with them. */
-function stepsOf(command, cwd) {
-  const quiet = withoutHeredocs(command).replace(/'[^']*'|"[^"]*"/g, (q) => q.replace(/[;&|()\n]/g, "_"));
-  const out = [];
-  const outer = [];
-  let dir = cwd;
-  for (const part of quiet.split(/(&&|\|\||;|\n|\||\(|\))/)) {
-    if (part === "(") outer.push(dir);
-    else if (part === ")") dir = outer.pop() ?? dir;
-    const text = cleanStep(part);
-    const cd = /^cd\s+(\S+)/.exec(text);
-    if (cd) dir = folderAfter(dir, cd[1]);
-    else if (text !== "") out.push({ text, dir });
-  }
-  return out;
-}
+/** The steps of a command that are no change of folder, each with its own words. */
+const commandSteps = (command, cwd) => stepsOf(command, cwd).filter((s) => s.words[0] !== "cd").map((s) => ({ ...s, words: ownWords(s.words) }));
 
-// Flags that run only some of the tests; most take a value, which is not a path.
+/** The words as one text, in which a space is only between two words. */
+const textOf = (words) => words.map((w) => (w ?? "$").replace(/\s/g, "_")).join(" ");
+
+// Flags that run only some of the tests; each but the first one takes a value, which is not a path.
 const NARROW_FLAGS = "--test-name-pattern|--testNamePattern|--testPathPatterns?|--grep|--filter|--ignore|--deselect|-k|-t|-g|-m|-run";
-const NARROW = new RegExp(`\\s(--test-only|${NARROW_FLAGS})(?=[\\s=]|$)`);
-const NARROW_VALUE = new RegExp(`\\s(${NARROW_FLAGS})\\s+('[^']*'|"[^"]*"|\\S+)`, "g");
+const NARROW = new RegExp(`^(--test-only|${NARROW_FLAGS})(=|$)`);
+const TAKES_VALUE = new RegExp(`^(${NARROW_FLAGS})$`);
 
 /** Flags that print a text and run nothing. */
 const PRINTS = /^(--help|-h|--version|-V)$/;
@@ -184,74 +156,147 @@ const TOOLS = {
   cargo: { idle: /^--(no-run|list)$/, harmless: /^(-q|-v+|--(workspace|all|quiet|verbose|locked|offline|no-fail-fast|color|nocapture|test-threads))$/ },
   bun: { harmless: /^--(coverage|bail|timeout)$/ },
   npm: { idle: /^-v$/, harmless: /^(-s|--silent)$/ },
-  pnpm: { idle: /^-v$/, harmless: /^(-s|--silent)$/ },
-  yarn: { idle: /^-v$/, harmless: /^--silent$/ },
+  pnpm: { harmless: /^(-s|--silent)$/ },
+  yarn: { harmless: /^--silent$/ },
   make: { idle: /^(-n|-q|-t|--(dry-run|just-print|recon|question|touch))$/, harmless: /^(-s|-j\d*|--(silent|quiet|jobs))$/ },
 };
 
-const isFlag = (word) => word.startsWith("-") && word !== "--";
-const wordsOf = (text) => text.replace(NARROW_VALUE, " ").replace(/'[^']*'|"[^"]*"/g, "Q").split(" ").filter(Boolean);
+const isFlag = (word) => /^-/.test(word) && word !== "--";
+
+/** The words without the values of the flags that run some of the tests; null for a word that the shell fills in. */
+const withoutValues = (words) => words.filter((_, i) => !TAKES_VALUE.test(words[i - 1]));
 
 /**
  * What the flags of a step say: `prints` a text only, `idle` (no test runs), `narrow` (some tests), `unknown`. `more` is
- * the text after the command of a row: the row itself says what it runs.
+ * the words after the command of a row: the row itself says what it runs.
  */
-function flagsOf(runner, text, more) {
+function flagsOf(runner, words, more) {
   const tool = runner.split(" ")[0];
   const { idle, harmless } = TOOLS[tool] ?? {};
-  const flags = wordsOf(more).filter(isFlag);
-  const own = wordsOf(/^(npm|pnpm|yarn)$/.test(tool) ? text.split(" -- ")[0] : text);
+  const flags = withoutValues(more).filter(isFlag);
+  const end = tool === "npm" ? words.indexOf("--") : -1;
+  const own = withoutValues(end === -1 ? words : words.slice(0, end));
   const isKind = (re, flag) => re !== undefined && (re.test(flag) || re.test(flag.replace(/=.*$/, "")));
   return {
     prints: flags.some((f) => PRINTS.test(f)),
-    idle: own.some((f) => isKind(idle, f)) || /^(npx )?vitest list\b/.test(text),
-    narrow: NARROW.test(` ${text}`),
-    unknown: flags.some((f) => !isKind(harmless, f) && !isKind(idle, f) && !NARROW.test(` ${f}`)),
+    idle: own.filter(isFlag).some((f) => isKind(idle, f)) || /^(npx )?vitest list\b/.test(textOf(words)),
+    narrow: flags.some((f) => NARROW.test(f)),
+    unknown: flags.some((f) => !isKind(harmless, f) && !isKind(idle, f) && !NARROW.test(f)),
   };
 }
 
-/** The paths of a step: its words that are no flags. No path means everything; for go it means the package of the folder. */
-function pathsOf(runner, text) {
-  const words = wordsOf(text).filter((w) => !w.startsWith("-"));
-  if (runner !== "go test") return words.filter((w) => !/^\.(\/|\/\.\.\.)?$/.test(w));
-  return words.length ? words.filter((w) => w !== "./...") : ["."];
+/** The words that are no flags, without the ones that mean everything; null for a word that the shell fills in. */
+const pathsIn = (words) =>
+  withoutValues(words)
+    .filter((w) => w === null || !(w === "" || w.startsWith("-") || /^\.(\/|\/\.\.\.)?$/.test(w)))
+    .map((w) => w?.replace(/(?<=.)\/$/, "") ?? null);
+
+/** The paths of a step. No path means everything; for go it means the package of the folder. */
+function pathsOf(runner, words) {
+  const isEverything = runner !== "go test" || words.some((w) => w === "./...");
+  const paths = pathsIn(words);
+  return isEverything || paths.length ? paths : ["."];
 }
 
-/** The known runner of a step, the kind of its summary and the text of its call; "" and "any" without one. */
+/** The known runner of a step, the kind of its summary and the count of the words of its call; "" and "any" without one. */
 function runnerOf(text) {
   for (const [pattern, name, kind] of RUNNERS) {
     const m = pattern.exec(text);
     const fill = (t) => t.replace(/\$(\d)/g, (_, n) => m[Number(n)] ?? "");
-    if (m) return { runner: fill(name), kind: KINDS.has(fill(kind)) ? fill(kind) : "any", call: m[0] };
+    if (m) return { runner: fill(name), kind: KINDS.has(fill(kind)) ? fill(kind) : "any", size: m[0].split(" ").length };
   }
-  return { runner: "", kind: "any", call: "" };
+  return { runner: "", kind: "any", size: 0 };
 }
 
-/** Whether a step is the command of a row, also with more words; a row with a placeholder stands for any value. */
-const isRowOf = (text, { command, open }) => text === command || text.startsWith(open ? command : `${command} `);
+/** The rows with the words of each, as the one step reader gives them. */
+const readRows = (rows) =>
+  rows.map((row) => {
+    const step = stepsOf(row.command, "/").findLast((s) => s.raw === row.command);
+    return { ...row, words: ownWords(step?.words ?? []), env: step?.env ?? {} };
+  });
 
-/** Whether a command has every command of the row of a key: the whole row. */
-const hasWholeRow = (steps, rows, key) => rows.filter((r) => r.key === key).every((r) => steps.some((s) => isRowOf(s.text, r)));
+/**
+ * Whether a step is the command of a row, also with more words. A row with a placeholder stands for any value. A word
+ * that the shell fills in is the same only in the same text.
+ */
+function isRowOf({ words, raw }, row) {
+  const isFilled = (w, i) => words[i] === null && (w === null || isValueAt(row, i)) && raw.includes(row.command);
+  const isSame = (w, i) => (words[i] === w && w !== null) || isFilled(w, i) || (isValueAt(row, i) && words[i]?.startsWith(w));
+  return row.words.length > 0 && row.words.every(isSame);
+}
+
+const isValueAt = (row, i) => row.open === true && i === row.words.length - 1;
+
+/** The words after the command of a row; for a row with a placeholder its value comes first. */
+function wordsAfter(words, row) {
+  const more = words.slice(row.words.length);
+  return row.open ? [words[row.words.length - 1]?.slice(row.words.at(-1).length) ?? null, ...more] : more;
+}
+
+/** Whether a command has every command of the row of a key. A runner in the row stands for its tests alone (D-20261201-7580). */
+const isWholeRow = (steps, rows, key) =>
+  rows.filter((r) => r.key === key).every((r) => steps.some((s) => isRowOf(s, r)) && !isSureRunner(runnerOf(textOf(r.words)).runner));
+
+/** Whether a runner is known to run tests; a name with a suffix, such as `make check-format`, is not (D-20261201-4efe). */
+const isSureRunner = (runner) => runner !== "" && !/^(npm|pnpm|yarn|make) \w+[:.-]/.test(runner);
 
 /** The name of a run, and the command it starts with: the one of its row, else its runner. `part`: not the whole row. */
-function nameOf(row, runner, isWhole) {
+function nameOf(row, runner, { steps, rows }) {
   if (!row) return { name: runner, base: runner };
-  return { name: row.key, base: row.command, ...(runner || isWhole ? {} : { part: true }) };
+  return { name: row.key, base: row.command, ...(isSureRunner(runner) || isWholeRow(steps, rows, row.key) ? {} : { part: true }) };
+}
+
+const isGate = (row) => row.key.startsWith("gate:");
+
+// Assignments that change no choice of tests.
+const HARMLESS_ENV = new Set(["CI", "NODE_ENV", "FORCE_COLOR", "TZ", "LANG", "LC_ALL"]);
+
+/** Whether a step sets a variable that can choose the tests and that its row does not set. */
+const hasUnknownEnv = (env, rowEnv = {}) => Object.entries(env).some(([name, value]) => !HARMLESS_ENV.has(name) && rowEnv[name] !== value);
+
+/**
+ * How much of the tests a run covers: "whole" (a step of a row as it is, or a bare runner in a project without a gate
+ * row), "part", or "unknown". `paths` is the paths after the row or the runner; `canBeWhole` is false for a run that is never whole.
+ */
+function scopeOf({ narrow, idle }, unknown, paths, canBeWhole) {
+  if (unknown) return "unknown";
+  return canBeWhole && !narrow && !idle && !paths.length ? "whole" : "part";
+}
+
+/** Whether a step sets what its row sets (a row with a placeholder has no whole run), or is a runner in a project without a gate row. */
+function canBeWhole(step, row, runner, rows) {
+  if (row) return !row.open && !hasUnknownEnv(row.env, step.env);
+  return isSureRunner(runner) && !rows.some(isGate);
 }
 
 /** The test run of one step, or null: its name (nameOf), the kind of its summary, and what it covers. */
-function testOf({ text, dir }, rows, steps) {
-  if (/\bverify-staged\.mjs\b/.test(text)) return null; // it runs tests on the staged part, and records them itself
-  const row = rows.find((r) => isRowOf(text, r));
-  const { runner, kind, call } = runnerOf(text);
+function testOf(step, rows, steps) {
+  const { words, raw, dir } = step;
+  if (/\bverify-staged\.mjs\b/.test(raw)) return null; // it runs tests on the staged part, and records them itself
+  const row = rows.find((r) => isRowOf(step, r));
+  const { runner, kind, size } = runnerOf(textOf(words));
   if (!row && !runner) return null;
-  const { prints, ...flags } = flagsOf(runner, text, text.slice(row?.command.length ?? 0));
+  const more = row ? wordsAfter(words, row) : words.slice(size);
+  const { prints, ...flags } = flagsOf(runner, words, more);
   if (prints) return null;
-  const name = nameOf(row, runner, row && hasWholeRow(steps, rows, row.key));
-  return { ...name, kind, key: `${dir}|${text}`, dir, args: pathsOf(runner, text.slice((call || row.command).length)), ...flags };
+  const unknown = flags.unknown || hasUnknownEnv(step.env, row?.env);
+  const name = nameOf(row, runner, { steps, rows });
+  const args = pathsOf(runner, isRunnerCall(runner, row) ? words.slice(size) : more);
+  const paths = row ? pathsIn(more) : args;
+  const scope = scopeOf(flags, unknown, paths, canBeWhole(step, row, runner, rows));
+  return { ...name, kind, key: `${dir}|${raw}`, dir, args, ...flags, unknown, scope };
 }
 
-const testsOf = (command, rows, cwd) => stepsOf(command, cwd).map((step, _, steps) => testOf(step, rows, steps)).filter(Boolean);
+/** Whether the paths of a step come after the call of its runner, and not after the command of its row. */
+const isRunnerCall = (runner, row) => runner !== "" && !row?.open;
+
+/** The steps of a command, and the test run of each step that is one. */
+function testsOf(command, rows, cwd) {
+  const steps = commandSteps(command, cwd);
+  const known = readRows(rows);
+  const found = steps.map((step) => testOf(step, known, steps));
+  return { steps, tests: found.filter(Boolean), isLast: found.at(-1) !== null };
+}
 
 /**
  * The counts of each step of one kind: one summary for each step. With fewer summaries, a step that runs again and
@@ -264,23 +309,40 @@ function countsFor(steps, summaries) {
   return summaries.length === steps.length ? summaries.map((x) => total([x])) : steps.map(() => total(summaries));
 }
 
+/** The text of a command around its steps, or null when the text of a step is not in it as one part. */
+function textAround(command, steps) {
+  const spaced = (text) => text.replace(/[ \t]+/g, " ");
+  let rest = spaced(withoutHeredocs(command).trim());
+  let around = "";
+  for (const { raw } of steps) {
+    const at = rest.indexOf(spaced(raw));
+    if (at === -1) return null;
+    around += rest.slice(0, at);
+    rest = rest.slice(at + spaced(raw).length);
+  }
+  return (around + rest).replace(/\d?>&\d/g, "");
+}
+
 /**
  * The exit code as far as it says something about the tests ("ok", "failed" or null). In a chain of `&&` steps, "ok"
  * holds for each step, and "failed" holds for the tests only when they are one step and the last one. The exit code of
- * a pipe, a list, a group or a background command is not the test's.
+ * a pipe, a list, a group, a negation or a background command is not the test's.
  */
-function exitFor(command, steps, cwd, exit) {
-  const text = withoutHeredocs(command).trim().replace(/'[^']*'|"[^"]*"/g, "Q").replace(/\d?>&\d/g, "");
-  if (exit === null || /[;|\n()]|(^|[^&])&([^&]|$)/.test(text)) return null;
+function exitFor(command, { tests, isLast }, cwd, exit) {
+  const text = textAround(command, stepsOf(command, cwd));
+  if (exit === null || text === null || /[;|\n()!]|(^|[^&])&([^&]|$)/.test(text)) return null;
   if (exit === "ok") return "ok";
-  const isLast = stepsOf(command, cwd).at(-1);
-  return steps.length === 1 && isLast && steps[0].key === `${isLast.dir}|${isLast.text}` ? "failed" : null;
+  return tests.length === 1 && isLast ? "failed" : null;
 }
 
-/** The counts of a run with its exit code: a failed exit is a failing run, also when the counts are green. */
+/**
+ * The counts of a run with its exit code: a failed exit is a failing run, also when the counts are green. `exitOnly`: the
+ * exit code is the only sign of the failure (D-20261201-afc1).
+ */
 function withExit(counts, exit) {
-  if (exit === "failed" && !(counts.failed > 0)) return { ...counts, exit, failing: true };
-  return exit === null ? counts : { ...counts, exit };
+  if (exit !== "failed" || counts.failed > 0) return exit === null ? counts : { ...counts, exit };
+  const isExitOnly = counts.passed === null && !counts.failing;
+  return { ...counts, exit, failing: true, ...(isExitOnly ? { exitOnly: true } : {}) };
 }
 
 /** The counts of one step, or `cut` without counts. Green counts that the output makes doubtful are `cut` too. */
@@ -292,7 +354,10 @@ function readCounts(counts, { isFailing, isTrouble, exit }) {
 }
 
 /** A step that only reads the output of the step before it. */
-const isFilter = (text) => /^(tail|head|grep|tee|cat|sed|awk)\b/.test(text);
+const isFilter = ({ words }) => /^(tail|head|grep|tee|cat|sed|awk)$/.test(words[0]);
+
+/** The steps of a command without its changes of folder and its filters. */
+const mainSteps = (command) => commandSteps(command, "/").filter((s) => /\w/.test(s.raw) && !isFilter(s));
 
 /**
  * The rows of one command of a `## Commands` row: one for each step, without its folder and its filters. `open` when a
@@ -300,24 +365,25 @@ const isFilter = (text) => /^(tail|head|grep|tee|cat|sed|awk)\b/.test(text);
  */
 export function rowsOf(key, command) {
   const text = command.split(/[<{]/)[0];
-  const steps = stepsOf(text, "/").map((s) => s.text).filter((t) => /\w/.test(t) && !isFilter(t));
+  const steps = mainSteps(text).filter((s) => s.words.length);
   const isOpen = text !== command && !/\s$/.test(text);
-  return steps.map((step, i) => ({ key, command: step, open: isOpen && i === steps.length - 1 }));
+  return steps.map(({ raw }, i) => ({ key, command: raw, open: isOpen && i === steps.length - 1 }));
 }
 
 /** Whether a command does nothing but its one test run, so that its time is the time of the run. */
-export const isOnlyStep = (command) => stepsOf(command, "/").filter((s) => /\w/.test(s.text) && !isFilter(s.text)).length === 1; // the steps hold the separators too
+export const isOnlyStep = (command) => mainSteps(command).length === 1;
 
 /**
  * The test runs of a command, one for each different step (the last run of a step wins): what the step is (testOf)
- * and its counts. A step that only lists or builds tests is a run only when it fails. A run whose summary was cut (`| tail`, `| grep`) is recorded too, as `cut`, so that an older green run
+ * and its counts. A run whose summary was cut (`| tail`, `| grep`) is recorded too, as `cut`, so that an older green run
  * never stands for it; it is `failing` when a failure marker is still in the output (D-20261129-29e5). Green counts are
  * `cut` too when the output shows an error or a part of the summary only, and the exit code is not the test's. `exit` ("ok",
  * "failed" or null) counts as far as it belongs to the tests (exitFor).
  */
-export function readTestRuns(command, output, rows = [], cwd = "/", exit = null) {
-  const steps = testsOf(command, rows, cwd);
-  const own = exitFor(command, steps, cwd, exit);
+export function readTestSteps(command, output, rows = [], cwd = "/", exit = null) {
+  const found = testsOf(command, rows, cwd);
+  const steps = found.tests;
+  const own = exitFor(command, found, cwd, exit);
   const summaries = summariesIn(output);
   const direct = new Set(steps.map((s) => s.kind).filter((k) => k !== "any"));
   const isRed = summaries.some((x) => x.failed > 0);
@@ -329,27 +395,36 @@ export function readTestRuns(command, output, rows = [], cwd = "/", exit = null)
     const counts = countsFor(mine, summaries.filter((x) => (kind === "any" ? !direct.has(x.kind) : x.kind === kind)));
     mine.forEach((s, i) => runs.set(s.key, { ...s, ...withExit(readCounts(counts[i], { isFailing, isTrouble, exit: own }), own) }));
   }
-  return [...runs.values()].filter((run) => !run.idle || run.failed > 0 || run.failing);
+  return [...runs.values()];
 }
 
-const globOf = (arg) => new RegExp(`^${arg.replace(/[.+^$(){}|[\]\\]/g, "\\$&").replace(/\*\*/g, "\u0000").replace(/\*/g, "[^/]*").replace(/\u0000/g, ".*")}(/.*)?$`);
+/** Whether a step ran tests; a step that only lists or builds tests is a run only when it fails. */
+export const isTestRun = (run) => !run.idle || run.failed > 0 || run.failing === true;
+
+/** The steps of readTestSteps that are test runs. */
+export const readTestRuns = (...args) => readTestSteps(...args).filter(isTestRun);
+
+const globOf = (arg) => new RegExp(`^${arg.replace(/[.+^$(){}|[\]\\]/g, "\\$&").replace(/\*\*/g, "\u0000").replace(/\*/g, "[^/]*").replace(/\u0000/g, ".*")}((/|::).*)?$`);
 
 /** Whether a run is only a part of its row that no summary shows to be tests (D-20261201-53a2). */
 export const isRowPart = (run) => run.part === true && run.passed === null;
 
 /**
  * Whether a run tested at least what another run tested: the same runner and folder, and all of its paths. A run with a
- * flag that is not known covers only a run with the same text (D-20261201-4745).
+ * flag that is not known covers only a run with the same text (D-20261201-4745). A run of everything covers a failure
+ * with no test result (D-20261201-afc1).
  */
 export function covers(wide, small) {
   if (wide.key === small.key) return true;
-  const isSure = ![wide.narrow, wide.idle, wide.unknown, small.unknown].some(Boolean);
+  const isSure = ![wide.narrow, wide.idle, wide.unknown].some(Boolean);
   const isSame = ["dir", "name", "base"].every((k) => wide[k] === small[k]);
-  return isSure && isSame && coversPaths(wide.args, small.args);
+  if (!isSure || !isSame) return false;
+  return (small.exitOnly && wide.scope === "whole") || (!small.unknown && coversPaths(wide.args, small.args));
 }
 
-/** Whether the paths of a run hold all paths of another run; no path means everything. */
+/** Whether the paths of a run hold all paths of another run; no path means everything. A path that is not known (null) holds nothing. */
 function coversPaths(wide, small) {
   if (!wide.length) return true;
-  return small.length > 0 && small.every((a) => wide.some((w) => w === a || globOf(w).test(a)));
+  const known = wide.filter((w) => w !== null);
+  return small.length > 0 && small.every((a) => a !== null && known.some((w) => w === a || globOf(w).test(a)));
 }
