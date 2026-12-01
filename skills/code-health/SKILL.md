@@ -40,7 +40,10 @@ with a flag or an environment variable that shark does not know clears only a ru
 with such a flag and with test counts is cleared only by the same text, or by an edit. A failed exit with no summary
 and no failure line (for example a wrong flag) stays red until the whole gate, or the same command, passes. Shark
 reads the text of the command: it does not see a `git commit` or a test in `sh -c '...'`, `eval`, an alias or a shell
-function, and a test in an unknown folder (`cd "$DIR"`) counts in no repository. The review reads the files of the working folder, also for a part. A
+function, and a test in an unknown folder (`cd "$DIR"`) counts in no repository. A commit in an unknown folder is checked in each repository that the command can mean (the
+session, the folders that it names, the workspace): the gate speaks only when one of them has a reason, it asks when there
+are more than 5, and it stops after 4 seconds. The gate also does not see a commit that another program starts (`env git
+commit`), a commit in `"$(...)"`, and a folder that `command cd` changes. The review reads the files of the working folder, also for a part. A
 `git push` and a `gh pr create` ask for stale files and open findings. Stale is computed from the content of the files, the rows, the budgets, the rules and the accepted
 findings (size and change time only for a rule file over 1 MB), so a commit of reviewed work stays reviewed. In a multi-repo workspace each repository in `## Repositories`
 counts, with its own project file. `hook.review: off` turns both hooks off.
