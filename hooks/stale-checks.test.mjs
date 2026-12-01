@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { loadProject, main as health, recordStagedRun, recordTestRun, stagedFingerprint } from "../skills/code-health/scripts/health.mjs";
-import { decide, kindsOf } from "./stale-checks.mjs";
+import { DEADLINE_MS, decide, guarded, kindsOf } from "./stale-checks.mjs";
 
 // D-20261130-5803: the model may say later at a stop, but not at git commit, git push or gh pr create.
 const VERIFY = fileURLToPath(new URL("../skills/commit-blocks/scripts/verify-staged.mjs", import.meta.url));
@@ -502,5 +502,59 @@ describe("the commit gate", () => {
     const dir = work(SAFE + "# z\n", AGENTS.replace(/`node [^`]*fake-sast[^`]*`/, "`no-such-tool {file}`"));
     health(["review"], dir);
     assert.deepEqual([(await commit(dir)).decision, (await commit(dir)).decision], ["deny", "ask"]);
+  });
+});
+
+describe("the time limit of the hook", () => {
+  const SLOW = ["-e", "setTimeout(() => {}, 300000)"];
+  const raw = (command) => JSON.stringify({ tool_name: "Bash", tool_input: { command }, cwd: "/" });
+  const decisionOf = (text) => (text ? JSON.parse(text).hookSpecificOutput : null);
+
+  test("the limit is 12 s, under the 20 s of hooks.json", () => {
+    const hooks = JSON.parse(readFileSync(new URL("./hooks.json", import.meta.url), "utf8"));
+    const own = hooks.hooks.PreToolUse.flatMap((entry) => entry.hooks).find((hook) => hook.args.some((arg) => arg.endsWith("stale-checks.mjs")));
+    assert.equal(DEADLINE_MS, 12_000);
+    assert.ok(DEADLINE_MS < own.timeout * 1000);
+  });
+
+  test("the deadline asks and never denies", async () => {
+    const out = decisionOf(await guarded(raw("git add -A && git commit -m x"), { limitMs: 1000, args: SLOW }));
+    assert.equal(out.permissionDecision, "ask");
+    assert.equal(out.hookEventName, "PreToolUse");
+    assert.match(out.permissionDecisionReason, /the check did not end in 1 s/);
+  });
+
+  test("the deadline is silent before a push", async () => {
+    for (const command of ["git push", "gh pr create --fill", "git push && gh pr create --fill"]) assert.equal(await guarded(raw(command), { limitMs: 500, args: SLOW }), "", command);
+  });
+
+  test("a command with no git step starts no child", async () => {
+    const start = () => assert.fail("a child started");
+    for (const command of ["ls -la", "git status", "git commit --dry-run", 'echo "git commit"']) assert.equal(await guarded(raw(command), { start }), "", command);
+    assert.equal(await guarded(JSON.stringify({ tool_name: "Read", tool_input: { file_path: "x" } }), { start }), "");
+  });
+
+  test("a hook fault never stops the call", async () => {
+    const faults = [["-e", "throw new Error('x')"], ["-e", ""], ["-e", "process.stdout.write('not json'); process.exit(3)"], ["-e", "process.stdout.write('{\"a\":1}')"], ["/no/such/script.mjs"]];
+    for (const args of faults) assert.equal(await guarded(raw("git commit -m x"), { limitMs: 5000, args }), "", args.join(" "));
+    assert.equal(await guarded("not json", { limitMs: 500, args: SLOW }), "");
+  });
+
+  test("the answer of the child is relayed as it is", async () => {
+    const reply = JSON.stringify({ hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: "r" } });
+    assert.equal(await guarded(raw("git commit -m x"), { limitMs: 5000, args: ["-e", `process.stdout.write(${JSON.stringify(reply)})`] }), reply);
+  });
+
+  test("the kill leaves no child, no grandchild and no zombie", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "stale-checks-kill-"));
+    dirs.push(dir);
+    const code = `const { spawn } = require("node:child_process"); const g = spawn("sleep", ["300"], { stdio: "ignore" }); require("node:fs").writeFileSync(${JSON.stringify(join(dir, "pid"))}, String(g.pid)); setTimeout(() => {}, 300000);`;
+    const out = decisionOf(await guarded(raw("git commit -m x"), { limitMs: 1500, args: ["-e", code] }));
+    assert.equal(out?.permissionDecision, "ask");
+    assert.ok(existsSync(join(dir, "pid")), "the grandchild started before the kill");
+    const pid = readFileSync(join(dir, "pid"), "utf8");
+    const state = () => spawnSync("ps", ["-o", "stat=", "-p", pid], { encoding: "utf8" }).stdout.trim();
+    for (let i = 0; i < 40 && state() !== ""; i++) await new Promise((done) => setTimeout(done, 50));
+    assert.equal(state(), "", `process ${pid} is still there`);
   });
 });
