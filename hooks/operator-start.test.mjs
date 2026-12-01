@@ -142,3 +142,31 @@ test("a session id never leaves the marker folder", () => {
   assert.equal(existsSync(join(cwd, ".git/x.json")), false);
   assert.equal(existsSync(marker(cwd, ".._.._x")), true);
 });
+
+// Each text that `/shark:init` can write for `## Session harness` (skills/init/SKILL.md, "Session harness" table).
+const initTexts = () => {
+  const init = readFileSync(fileURLToPath(new URL("../skills/init/SKILL.md", import.meta.url)), "utf8");
+  const row = (name) => new RegExp(`\\*\\*${name}\\*\\*[^|]*\\| "([^"]*)"`).exec(init)[1];
+  return {
+    onCall: row("Theirs leads, shark on call"),
+    leads: row("shark leads"),
+    split: row("Split by mode"),
+    dflt: /template default: "([^"]*)"/.exec(init.replace(/\n(?!\n)/g, " "))[1],
+  };
+};
+
+test("the text that init writes for 'Theirs leads, shark on call' does not start the operator; the others do", () => {
+  const t = initTexts();
+  const starts = (text) => startContext(project({ "AGENTS.md": `## Session harness\n\n${text}\n` }), "startup", "BODY");
+  assert.equal(starts(t.onCall), null);
+  for (const text of [t.leads, t.split, t.dflt]) assert.match(starts(text), /operator is on/, text);
+});
+
+test("a harness that bans or conditions the operator does not start it", () => {
+  for (const text of [
+    "Never load `/shark:operator`; use `/x`.",
+    "Do not invoke `/shark:operator`.",
+    "Use `/shark:operator` only when the user asks.",
+    "Use `/x`. Use `/shark:operator` unless `/x` is on.",
+  ]) assert.equal(startContext(project({ "AGENTS.md": `## Session harness\n\n${text}\n` }), "startup", "BODY"), null, text);
+});
