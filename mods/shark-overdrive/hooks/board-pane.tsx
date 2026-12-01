@@ -172,6 +172,8 @@ let testsFile: string | null | undefined
 let testsSeen = ''
 async function refreshIfTested($: Engine) {
   try {
+    // A closed pane draws nothing, and a grade of a repository with none yet is a scan (decision 5354).
+    if (!(await boardIsOpen($))) return
     if (testsFile === undefined) {
       const root = await $.session.root()
       const ran = await $.process.run(['git', 'rev-parse', '--git-path', 'shark-health/tests.json'], { cwd: root })
@@ -516,11 +518,12 @@ export const registerBoard = (on: On, chosen: Layout, openAtStart: boolean, orde
   })
 }
 
+const boardIsOpen = async ($: Engine) => (await $.ui.panes()).some(p => p.id === PANE)
+
 // After a main turn, and at a start: refresh only while the board is open.
 export async function refreshBoardIfOpen($: Engine) {
   try {
-    const panes = await $.ui.panes()
-    if (panes.some(p => p.id === PANE)) {
+    if (await boardIsOpen($)) {
       await refreshBoard($)
       // The kit answers with its last grade, without a scan, so this is cheap.
       if (sections.includes('health')) void refreshAndFollow($)
