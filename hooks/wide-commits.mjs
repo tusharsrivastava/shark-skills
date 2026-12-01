@@ -72,7 +72,7 @@ export function decide(input, env = process.env) {
   const max = Number(env.SHARK_WIDE_COMMIT_FILES ?? DEFAULT_MAX);
   if (!Number.isFinite(max) || max <= 0) return null;
   const cwd = dirOf(command, input.cwd || process.cwd());
-  if (cwd === null) return isGitFolder(input.cwd || process.cwd()) ? UNKNOWN_FOLDER : null; // where it would not check, it stays silent
+  if (cwd === null) return isGitFolder(input.cwd || process.cwd()) ? UNKNOWN_FOLDER : null;
   const base = baseOf(command, cwd);
   if (!base) return null;
   const wide = wideCommits(cwd, base, max);

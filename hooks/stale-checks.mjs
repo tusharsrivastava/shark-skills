@@ -22,7 +22,7 @@ import { isMain } from "../skills/code-health/scripts/main.mjs";
 
 // At the start of a command step: `git [options] commit|push`, or `gh pr create`. Env assignments may come first.
 const STEP = String.raw`(?:^|[;&|(\n]\s*)\s*(?:\w+=\S*\s+)*`;
-const ARG = String.raw`(?:"[^"]*"|'[^']*'|\S+)`; // one word; a quoted one may hold blanks
+const ARG = String.raw`(?:"[^"]*"|'[^']*'|\S+)`;
 const GIT = String.raw`git\s+(?:-[Cc]\s+${ARG}\s+)*`;
 const REST = String.raw`(?=[\s;&|)]|$)(?![^;&|\n]*--dry-run)`;
 const KINDS = {
@@ -54,7 +54,7 @@ const unquote = (word) => word.replace(/^(["'])(.*)\1$/, "$2");
 function folderOf(command, cwd, kind) {
   const dir = dirOf(command, cwd, KINDS[kind]);
   const step = KINDS[kind].exec(command)?.[0];
-  if (dir === null || step === undefined) return null; // no step in the command as typed: the folder is not known
+  if (dir === null || step === undefined) return null;
   return [...step.matchAll(new RegExp(`-C\\s+(${ARG})`, "g"))].reduce((d, m) => stepDir(d, unquote(m[1])), dir);
 }
 

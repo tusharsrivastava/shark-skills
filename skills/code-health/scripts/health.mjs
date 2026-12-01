@@ -1220,7 +1220,8 @@ function lastGrade(file, key) {
 const gradeRunFile = (project) => join(cacheDir(project), "grade-run.json");
 /** The total limit of a grade (decision 4ab5): its two rows of ROW_LIMIT_MS. All its commands end by then. */
 const GRADE_LIMIT_MS = 2 * ROW_LIMIT_MS;
-const GRADE_END_MS = 60_000; // the time that a grade needs after its last command
+/** The time that a grade needs after its last command. */
+const GRADE_END_MS = 60_000;
 
 /** The recorded run { pid, at }, or null without one or with a broken file. */
 function gradeRun(project) {
@@ -1273,7 +1274,7 @@ export function startGrade(project, start = spawnGrade) {
   if (!last?.stale || isGrading(project)) return false;
   const pid = start(project);
   if (pid === undefined) return false;
-  if (gradeRun(project)?.pid !== pid) recordGradeRun(project, pid); // the process can have recorded itself already
+  if (gradeRun(project)?.pid !== pid) recordGradeRun(project, pid);
   return true;
 }
 

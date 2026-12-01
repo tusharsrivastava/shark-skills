@@ -110,8 +110,7 @@ function total(list) {
 // list), TAP (not ok), pytest's short summary (FAILED), go test -v (--- FAIL:), vitest and jest (FAIL).
 const FAILURE = /^\s*(✖ (?!failing tests:)|not ok \d+|FAILED |--- FAIL: |FAIL\s)/m;
 
-// The lines of a run that stopped or had errors: npm, make, cargo, bun and Node errors, pytest's ERROR, INTERNALERROR
-// and "!!!! Interrupted" lines, a TAP bail out, a Go panic, a Python traceback, a coverage limit.
+/** The output lines of a run that stopped or had errors. */
 const TROUBLE = /^\s*(ERROR\b|npm (ERR!|error)|make(\[\d+\])?: \*\*\* |[Ee]rror(\[\w+\])?: |INTERNALERROR>|!{3,} |Bail out!|panic: |Traceback )|coverage threshold|coverage does not meet/m;
 
 // Test runners, matched at the start of one command step, with the kind of their summary ("any": it depends).
@@ -171,11 +170,10 @@ const NARROW_FLAGS = "--test-name-pattern|--testNamePattern|--testPathPatterns?|
 const NARROW = new RegExp(`\\s(--test-only|${NARROW_FLAGS})(?=[\\s=]|$)`);
 const NARROW_VALUE = new RegExp(`\\s(${NARROW_FLAGS})\\s+('[^']*'|"[^"]*"|\\S+)`, "g");
 
-// Flags that print a text and run nothing.
+/** Flags that print a text and run nothing. */
 const PRINTS = /^(--help|-h|--version|-V)$/;
 
-// For each tool: the flags that run no test (`idle`: a list, a build, a dry run), and those that change only the output
-// or the speed (`harmless`). Each other flag is not known: it can change what runs (D-20261201-4745).
+/** For each tool, the flags that run no test (`idle`) and those that change only the output or the speed (`harmless`). */
 const TOOLS = {
   node: { idle: /^-v$/, harmless: /^(--test|--test-reporter(-destination)?|--test-(concurrency|timeout)|--experimental-test-coverage|--test-coverage-\w+|--enable-source-maps|--no-warnings|--experimental-strip-types)$/ },
   pytest: { idle: /^(--collect-only|--co|--fixtures|--markers|--setup-plan|--cache-show)$/, harmless: /^(-q+|-v+|-s|-l|-x|-r\w+|-n\d*|--(quiet|verbose|exitfirst|maxfail|tb|color|no-header|durations|cov(-report)?|no-cov|junit-?xml|strict-markers|dist))$/ },
@@ -202,7 +200,7 @@ function flagsOf(runner, text, more) {
   const tool = runner.split(" ")[0];
   const { idle, harmless } = TOOLS[tool] ?? {};
   const flags = wordsOf(more).filter(isFlag);
-  const own = wordsOf(/^(npm|pnpm|yarn)$/.test(tool) ? text.split(" -- ")[0] : text); // the rest are flags of the script
+  const own = wordsOf(/^(npm|pnpm|yarn)$/.test(tool) ? text.split(" -- ")[0] : text);
   const isKind = (re, flag) => re !== undefined && (re.test(flag) || re.test(flag.replace(/=.*$/, "")));
   return {
     prints: flags.some((f) => PRINTS.test(f)),

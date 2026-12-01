@@ -21,11 +21,6 @@ export function withoutHeredocs(command) {
   return out.join("\n");
 }
 
-// ---------------------------------------------------------------- inert wildcards (the secrets guard)
-//
-// The parser below knows a small part of the shell language on purpose. A command that it does not know whole (`$`, a
-// backtick, a backslash outside quotes, a parenthesis, a comment, `&`, an unknown command) has no inert text at all.
-
 /** A longer command has no inert text: the guard must answer before its hook times out, and a time-out refuses nothing. */
 const MAX_PARSED = 20_000;
 

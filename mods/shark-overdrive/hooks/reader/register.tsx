@@ -105,7 +105,6 @@ async function isInsideSession($: Engine, path: string): Promise<boolean> {
 async function showTool($: Engine, path: unknown) {
   if (typeof path !== 'string' || path.trim() === '') return { deny: `${SHOW_TOOL} needs a path.` }
   if (!isMarkdown(path)) return { deny: `${SHOW_TOOL} opens Markdown files only; show ${path} the usual way.` }
-  // The model chooses this path; the user's own /shark-read is not held to the session (decision 4919).
   if (!(await isInsideSession($, docPath(path, await $.session.cwd())))) {
     return { deny: `${SHOW_TOOL} opens files inside the project or its added directories only; ${path} is not one, or does not exist.` }
   }

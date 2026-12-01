@@ -186,7 +186,7 @@ function checker(projectDir, cwd) {
 /** The file that a call of a file tool or of the document reader names, or undefined. The reader takes `@path` and quotes. */
 function filePathOf(tool, args) {
   if (FILE_TOOLS[tool]) return args[FILE_TOOLS[tool]];
-  if (!READER_TOOL.test(tool) || typeof args.path !== "string") return undefined; // the reader refuses a call without a path
+  if (!READER_TOOL.test(tool) || typeof args.path !== "string") return undefined;
   return args.path.trim().replace(/^@/, "").replace(/^(["'])(.*)\1$/, "$2");
 }
 

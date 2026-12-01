@@ -65,8 +65,7 @@ const DECISIONS = 'skills/handoff/scripts/decisions.mjs'
 export const touchesStore = (command: string) => /\bdecisions\.mjs\b/.test(command)
 const HEALTH_SCRIPT = 'skills/code-health/scripts/health.mjs'
 
-// The id the kit's `decisions.mjs` makes (`D-<date>-<4 hex>`). An id goes into a prompt that the pane submits for the
-// person (the `e` key), so a line of the repository's store with another id is not a question (decision 10ef).
+/** The format of an id that the kit's `decisions.mjs` makes: `D-<date>-<4 hex>`. */
 const STORE_ID = /^D-\d{8}-[0-9a-f]{4}$/
 
 /** The questions in `decisions.mjs list --open --json` output; none for output that is not that list. */
@@ -176,7 +175,6 @@ let testsFile: string | null | undefined
 let testsSeen = ''
 async function refreshIfTested($: Engine) {
   try {
-    // A closed pane draws nothing, and a grade of a repository with none yet is a scan (decision 5354).
     if (!(await boardIsOpen($))) return
     if (testsFile === undefined) {
       const root = await $.session.root()
