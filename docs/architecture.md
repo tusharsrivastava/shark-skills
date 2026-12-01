@@ -36,9 +36,9 @@ How to read it (observed):
 | Code-health grade | `health.mjs grade`, `grade.mjs` (blocker cap at C, also for a check that was not performed), `markers.mjs` (the known-issues scan) | `grades.ts` runs `grade --json`, `health-view.tsx` draws it | No |
 | Project file (sections, commands, repositories, secrets policy) | `project.mjs`: CLAUDE.md first, then AGENTS.md, section by section; `health.mjs project --json` | Asks `project --json` | No |
 | Session review | `health.mjs review` (runs and records it), `review --status` and `reviewed.mjs` (what is stale), `hooks/health-review.mjs` (the notice at a stop, `base`), `hooks/stale-checks.mjs` (before a commit, a push or a pull request) | `health.ts` runs `review --status`, and `review` on `h`; `v` switches session or live | No |
-| Questions and decisions | `decisions.mjs` and `.shark/decisions.jsonl` | Waiting block: `list --open --json`; `1-9` explains one, `e` explains all, `a` answers | No |
+| Questions and decisions | `decisions.mjs` and `.shark/decisions.jsonl` | Project block, Questions tab: `list --open --json`; `1-9` explains one, `e` explains all, `a` answers; `w` switches to Todo | No |
 | Tests row and test cap | `hooks/test-results.mjs` records each test run with the code it tested (`testState`: red, green, stale); `grade` caps at C on failing tests | Draws the grade's `tests` | No |
-| Next, Queue and Backlog | `skills/handoff` (format); `health.mjs handoff --json` | Runs `handoff --json` | No |
+| Next, Queue and Backlog | `skills/handoff` (format); `health.mjs handoff --json` | Runs `handoff --json`. Todo tab: Next, then Backlog; `1-9` adds a line, never sends. Code health block: the Queue as known defects | No |
 | Secrets guard, wide commits | `hooks/deny-secrets.mjs`, `hooks/wide-commits.mjs` | none | No |
 | Tool setup | `doctor.mjs`, `skills/init` (fullscreen offer included) | none | No |
 | Document reader | none | `hooks/reader/`, `show_document` tool, Typst, diagrams | UI only: drawing, no project facts |
