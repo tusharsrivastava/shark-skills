@@ -899,7 +899,7 @@ const LIST_ITEM = /^(\s*)([-*]|\d+[.)])\s+(.*)$/;
 
 /** The top-level items of a section: the list lines at the smallest indent, without their marks. */
 function listItems(text) {
-  const lines = (text ?? "").split("\n").map((l) => LIST_ITEM.exec(l)).filter(Boolean);
+  const lines = (text ?? "").split(/\r?\n/).map((l) => LIST_ITEM.exec(l)).filter(Boolean);
   const top = Math.min(...lines.map((m) => m[1].length));
   return lines.filter((m) => m[1].length === top).map((m) => m[3].replace(/\*\*/g, "").replace(/`/g, "").trim());
 }

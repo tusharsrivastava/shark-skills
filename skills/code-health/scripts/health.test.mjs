@@ -602,6 +602,14 @@ describe("handoff", () => {
     assert.deepEqual([facts.next, facts.queued, facts.queue], [["x"], ["one the failure", "two"], 2]);
   });
 
+  test("a handoff file with CRLF line ends keeps its items, and its Queue costs points", () => {
+    const dir = repo({ "a.py": SAFE, ".gitignore": "HANDOFF.md\n", ...ARCH_OK });
+    write(dir, { "HANDOFF.md": "# H\n\n## Next\n\n1. n\n\n## Queue\n\n- **a** fails\n- b fails\n\n## Backlog\n\n- c\n".replaceAll("\n", "\r\n") });
+    const facts = handoffFacts(loadProject(dir));
+    assert.deepEqual([facts.next, facts.queued, facts.queue, facts.backlog], [["n"], ["a fails", "b fails"], 2, ["c"]]);
+    assert.equal(dimOf(main(["grade", "--force"], dir).grade, "known issues").score, 90);
+  });
+
   test("a handoff file without a Backlog", () => {
     const dir = repo({ "a.py": SAFE });
     write(dir, { "HANDOFF.md": "# H\n\n## Queue\n\n- a\n" });
