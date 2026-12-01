@@ -79,19 +79,35 @@ function opened(byId, e) {
   if (old) Object.assign(old, { status: "superseded", supersededBy: e.id });
 }
 
+const CLOSED = new Set(["answered", "withdrawn"]);
+const OP_OF = { answered: "answer", withdrawn: "withdraw" };
+
+/** The time of an event in ms, or Infinity when `at` is missing or not a time: such a line counts as later. */
+const timeOf = (at) => (typeof at === "string" && !Number.isNaN(Date.parse(at)) ? Date.parse(at) : Infinity);
+
+/** What an `answer` or `withdraw` carries, as the fields of an entry. */
+const detailOf = (op, e) => (op === "answer" ? { answer: e.answer, by: e.by } : { reason: e.reason });
+
 /**
- * An `answer` or a `withdraw` of an entry; an event for an unknown entry is ignored. The first one counts (owner
- * decision 0103): on an entry that is not open (answered, withdrawn, decided, superseded) a later one changes
- * nothing and is kept in `conflicts`, so `list` can show it.
+ * An `answer` or a `withdraw` of an entry; an event for an unknown entry is ignored. The earliest one counts (owner
+ * decision 0103, by `at` and not by line order, because a union merge puts the current branch first); equal times
+ * keep the line order. On an entry that is decided or superseded, or that an earlier event already closed, the other
+ * event changes nothing and is kept in `conflicts`, so `list` can show it.
  */
 function closed(d, e) {
   if (d === undefined || !STATUS_OF[e.op]) return;
-  const detail = e.op === "answer" ? { answer: e.answer, by: e.by } : { reason: e.reason };
-  if (!OPEN.has(d.status)) {
-    (d.conflicts ??= []).push({ op: e.op, at: e.at, ...detail });
+  const open = OPEN.has(d.status);
+  const earlier = CLOSED.has(d.status) && timeOf(e.at) < timeOf(d.answeredAt);
+  if (!open && !earlier) {
+    (d.conflicts ??= []).push({ op: e.op, at: e.at, ...detailOf(e.op, e) });
     return;
   }
-  Object.assign(d, { status: STATUS_OF[e.op], answeredAt: e.at, ...detail });
+  if (earlier) {
+    const { answer, by, reason, answeredAt: at } = d;
+    (d.conflicts ??= []).push({ op: OP_OF[d.status], at, ...detailOf(OP_OF[d.status], { answer, by, reason }) });
+    for (const key of ["answer", "by", "reason"]) delete d[key];
+  }
+  Object.assign(d, { status: STATUS_OF[e.op], answeredAt: e.at, ...detailOf(e.op, e) });
 }
 
 function readStore(root) {
