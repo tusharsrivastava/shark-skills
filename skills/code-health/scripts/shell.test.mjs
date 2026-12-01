@@ -365,6 +365,12 @@ describe("a cd to a folder that is not there", () => {
     assert.deepEqual(dirsOf("git clone u r; cd r; p"), ["/A/work/r"]);
     assert.deepEqual(dirsOf("git clone https://h/o/n.git; cd n; p"), ["/A/work/n"]);
     assert.deepEqual(dirsOf("git init n; cd n; p"), ["/A/work/n"]);
+    // A word that the shell fills in, or an option that the table does not know, hides no path (review of 4cc9ad9, F2).
+    assert.deepEqual(dirsOf('git worktree add ../w -b "$B"\ncd ../w\np'), ["/A/w"]);
+    assert.deepEqual(dirsOf('git clone "$URL" r\ncd r\np'), ["/A/work/r"]);
+    assert.deepEqual(dirsOf("git clone --filter blob:none u r; cd r; p"), ["/A/work/r"]);
+    assert.deepEqual(dirsOf("git clone --filter blob:none https://h/o/n.git; cd n; p"), ["/A/work/n"]);
+    assert.deepEqual(dirsOf('mkdir -p "$T" d; cd d; p'), ["/A/work/d"]);
   });
   test("a word that only names a folder does not make it", () => {
     assert.deepEqual(dirsOf("echo nope; cd nope; p"), [null]);

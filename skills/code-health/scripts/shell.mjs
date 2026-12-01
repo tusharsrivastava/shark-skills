@@ -336,7 +336,7 @@ function folderAfterStep(dir, [name, ...rest]) {
 /** The parts of an absolute path: a made folder and each parent of it are the nodes of one tree of parts. */
 const folderPartsOf = (path) => path.split("/").filter(Boolean);
 
-const MAKER_VALUES = new Set(["-b", "-B", "--reason", "-o", "--origin", "--branch", "--depth", "-m", "--mode", "--template", "--initial-branch"]);
+const MAKER_VALUES = new Set(["-b", "-B", "-c", "-m", "-o", "--branch", "--depth", "--filter", "--initial-branch", "--mode", "--origin", "--reason", "--template"]);
 
 /** The folder that a git step runs in, after its `-C` options, and the index of its verb; null folder when it is not known. */
 function gitFrame(words, dir) {
@@ -349,11 +349,8 @@ function gitFrame(words, dir) {
   return { at, here };
 }
 
-/** The folders that the arguments of a maker give: each path for `mkdir`, the first for `worktree add` and `init`. */
-function makerPaths(verb, paths) {
-  if (verb !== "clone") return verb === "mkdir" ? paths : paths.slice(0, 1);
-  return [paths[1] ?? paths[0]?.replace(/\/+$/, "").replace(/\.git$/, "").split(/[/:]/).pop()];
-}
+/** The name that `git clone` gives to a folder: the last part of the URL. */
+const cloneName = (url) => url.replace(/\/+$/, "").replace(/\.git$/, "").split(/[/:]/).pop();
 
 /** The maker verb of a step, the folder it runs in and where its arguments start; null when the step is no maker. */
 function makerOf(words, dir) {
@@ -365,14 +362,13 @@ function makerOf(words, dir) {
   return ["add", "clone", "init"].includes(verb) && here !== null ? { verb, here, from: at + (isAdd ? 2 : 1) } : null;
 }
 
-/** The folders that a maker step makes (`mkdir`, `git worktree add`, `git clone`, `git init`). */
+/** The folders that a maker step can make (`mkdir`, `git worktree add`, `git clone`, `git init`): each word that is no option. */
 function madeBy(words, dir) {
-  if (words.includes(null) || dir === null) return [];
-  const maker = makerOf(words, dir);
+  const maker = dir === null ? null : makerOf(words, dir);
   if (maker === null) return [];
   const rest = words.slice(maker.from);
-  const paths = makerPaths(maker.verb, rest.filter((word, i) => !word.startsWith("-") && !MAKER_VALUES.has(rest[i - 1])));
-  return paths.filter(Boolean).map((path) => resolve(maker.here, path));
+  const paths = rest.filter((word, i) => word && !word.startsWith("-") && !MAKER_VALUES.has(rest[i - 1]));
+  return [...paths, ...(maker.verb === "clone" ? paths.map(cloneName) : [])].map((path) => resolve(maker.here, path));
 }
 
 /** A shell word at the start of a step: what it opens, closes or only marks; the words after it are the command. */
