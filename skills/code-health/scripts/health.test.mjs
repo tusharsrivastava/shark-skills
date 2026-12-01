@@ -2311,6 +2311,19 @@ describe("what a test run covers", () => {
       assert.equal(lastTestRun(loadProject(dir)).failing, false);
     });
 
+    // Review of 4cc9ad9, F1: the summary of another runner in the output hid the failure mark.
+    test("dismiss refuses a run whose output shows a failure of any runner", () => {
+      const GO_RED = "--- FAIL: TestTotal (0.00s)\n";
+      for (const output of [`F.\n${GO_RED}FAILED tests/test_a.py::test_total\n1 failed, 1 passed in 0.02s\n`, `${GO_RED}boom\n`, "ℹ pass 1\nℹ fail 1\n"]) {
+        const dir = gate("pytest");
+        recordTestRun(dir, "pytest -q tests/test_b.py", PY, { exit: "ok" });
+        recordTestRun(dir, "pytest -q", output, { exit: "failed" });
+        const red = Object.entries(workingRuns(dir)).find(([, run]) => run.failing === true || run.failed > 0);
+        assert.equal(dismiss(dir, keyId(red[0])).code, 1, output);
+        assert.equal(state(dir), "red", output);
+      }
+    });
+
     test("dismiss refuses a run with a test result", () => {
       for (const [command, output, exit] of [
         ["pytest", PY_RED, "failed"],

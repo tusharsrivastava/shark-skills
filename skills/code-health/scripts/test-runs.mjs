@@ -356,11 +356,11 @@ function exitFor(command, { tests, isLast }, cwd, exit) {
 
 /**
  * The counts of a run with its exit code: a failed exit is a failing run, also when the counts are green. `exitOnly`: the
- * exit code is the only sign of the failure (D-20261201-afc1).
+ * exit code is the only sign of the failure (D-20261201-afc1). `isShown`: the output shows a failure of any runner.
  */
-function withExit(counts, exit) {
+function withExit(counts, exit, isShown) {
   if (exit !== "failed" || counts.failed > 0) return exit === null ? counts : { ...counts, exit };
-  const isExitOnly = counts.passed === null && !counts.failing;
+  const isExitOnly = counts.passed === null && !counts.failing && !isShown;
   return { ...counts, exit, failing: true, ...(isExitOnly ? { exitOnly: true } : {}) };
 }
 
@@ -413,7 +413,7 @@ export function readTestSteps(command, rawOutput, rows = [], cwd = "/", exit = n
   for (const kind of new Set(steps.map((s) => s.kind))) {
     const mine = steps.filter((s) => s.kind === kind);
     const counts = countsFor(mine, summaries.filter((x) => (kind === "any" ? !direct.has(x.kind) : x.kind === kind)));
-    mine.forEach((s, i) => runs.set(s.key, { ...s, ...withExit(readCounts(counts[i], { isFailing, isTrouble, exit: own }), own) }));
+    mine.forEach((s, i) => runs.set(s.key, { ...s, ...withExit(readCounts(counts[i], { isFailing, isTrouble, exit: own }), own, isRed || isFailing) }));
   }
   return [...runs.values()];
 }
