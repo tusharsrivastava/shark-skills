@@ -1007,14 +1007,23 @@ function currentRuns(project, last) {
  * The test state of the source code as it is now: "red" when a run on it failed, "green" when one passed and none
  * failed (a run of a `gate:*` row, in a project that has one), "stale" when none ran since the last edit, "none" when the project has no test row and no recorded run.
  */
-export function testState(project) {
+export const testState = (project) => testFacts(project).state;
+
+/** How much of the tests ran on the code as it is now: "whole" or "partial" when testState is "green", else null (D-20261201-dfbb). */
+export const testCoverage = (project) => testFacts(project).coverage;
+
+/** The test state of the code as it is now, with its coverage: { state, coverage }. */
+function testFacts(project) {
   const last = readRecord(project);
   const hasRow = Object.keys(project.commands).some(isTestKey);
-  if (!last && !hasRow) return "none";
+  if (!last && !hasRow) return { state: "none", coverage: null };
   const runs = currentRuns(project, last);
-  if (runs.some(isRed)) return "red";
-  return gateRuns(project, runs).length ? "green" : "stale";
+  if (runs.some(isRed)) return { state: "red", coverage: null };
+  const counted = gateRuns(project, runs);
+  return counted.length ? { state: "green", coverage: coverageOf(counted) } : { state: "stale", coverage: null };
 }
+
+const coverageOf = (runs) => (runs.some((run) => run.scope === "whole") ? "whole" : "partial");
 
 /** The runs that count for the state: a test ran, in a run of a `gate:*` row when the project has one; never a part that is no test. */
 function gateRuns(project, runs) {
@@ -1034,32 +1043,40 @@ function readStagedRuns(project) {
 }
 
 /**
- * Records the tests of a staged part that ran alone (skills/commit-blocks verify-staged.mjs): "green", "red", or
- * "partial" when no counted run of a gate row is in it. `run`: { code (stagedFingerprint), command, output, exit, dir }. Null when the command
+ * Records the tests of a staged part that ran alone (skills/commit-blocks verify-staged.mjs): "green" (with its
+ * `coverage`), "red", or "partial" when no counted run of a gate row is in it. `run`: { code (stagedFingerprint), command, output, exit, dir }. Null when the command
  * runs no tests.
  */
 export function recordStagedRun(project, { code, command, output, exit, dir }) {
   const runs = readTestRuns(command, output, testRows(project), dir, exit === 0 ? "ok" : "failed");
   if (!runs.length) return null;
-  const green = gateRuns(project, runs).length ? "green" : "partial";
+  const counted = gateRuns(project, runs);
+  const green = counted.length ? "green" : "partial";
   const state = exit !== 0 || runs.some(isRed) ? "red" : green;
+  const coverage = state === "green" ? { coverage: coverageOf(counted) } : {};
   const kept = Object.entries(readStagedRuns(project)).filter(([old]) => old !== code).slice(1 - STAGED_KEPT);
-  writeJson(stagedRunFile(project), Object.fromEntries([...kept, [code, { state, command, at: Date.now() }]]));
+  writeJson(stagedRunFile(project), Object.fromEntries([...kept, [code, { state, ...coverage, command, at: Date.now() }]]));
   return state;
 }
 
 /**
  * The test state of the code that the next commit will hold: testState when the working folder has exactly that source
  * code (or green, when no run counts there and the staged part passed alone: D-20261201-86b1), else the state of a run on
- * the staged part alone ("none" in a project without tests).
+ * the staged part alone ("none" in a project without tests). `coverage` is testCoverage of that run.
  */
 export function stagedTestState(project) {
-  const state = testState(project);
+  const facts = testFacts(project);
   const code = stagedFingerprint(project);
-  if (state === "none") return { state, isPart: false };
-  const own = readStagedRuns(project)[code]?.state;
-  if (code === sourceFingerprint(project)) return { state: state === "stale" && own === "green" ? "green" : state, isPart: false };
-  return { state: own === "green" || own === "red" ? own : "stale", isPart: true };
+  if (facts.state === "none") return { ...facts, isPart: false };
+  const own = ownFacts(readStagedRuns(project)[code]);
+  if (code !== sourceFingerprint(project)) return { ...own, isPart: true };
+  return { ...(facts.state === "stale" && own.state === "green" ? own : facts), isPart: false };
+}
+
+/** The state and the coverage of a run on the staged part alone; an entry without coverage is partial. */
+function ownFacts(entry) {
+  if (entry?.state === "green") return { state: "green", coverage: entry.coverage ?? "partial" };
+  return { state: entry?.state === "red" ? "red" : "stale", coverage: null };
 }
 
 /**
@@ -1136,10 +1153,12 @@ export function lastTestRun(project) {
   return red ? publicRun(red) : run;
 }
 
-/** lastTestRun with the test state of the code as it is now: what the grade and the pane show. */
+/** lastTestRun with the test state of the code as it is now, and the coverage of a green one: what the grade and the pane show. */
 function shownTests(project) {
   const run = lastTestRun(project);
-  return run && { ...run, state: testState(project) };
+  if (!run) return null;
+  const { state, coverage } = testFacts(project);
+  return { ...run, state, ...(coverage ? { coverage } : {}) };
 }
 
 const OPERATOR_DAYS = 14;
@@ -1175,6 +1194,7 @@ const gradeText = (g) =>
   (g.overall?.limitedBy?.length ? `; limited by ${g.overall.limitedBy.join(", ")}` : "") +
   (g.stale ? "; stale: something changed since this grade" : "") +
   (g.notVerified?.length ? `; not verified: ${g.notVerified.join("; ")}` : "") +
+  (g.tests?.coverage === "partial" ? "; tests green (partial run)" : "") +
   ".";
 
 /**
