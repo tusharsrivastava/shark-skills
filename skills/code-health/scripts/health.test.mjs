@@ -2160,6 +2160,12 @@ describe("what a test run covers", () => {
       }
     });
 
+    test("a failed command with a red run leaves its green run green", () => {
+      const { verify } = staged();
+      assert.equal(verify("node --test && pytest", NODE + PY_RED, 1), "red");
+      assert.equal(verify("pytest", PY, 0), "green");
+    });
+
     test("the record keeps 20 staged parts", () => {
       const { here, dir } = staged();
       for (let i = 1; i <= 22; i++) recordStagedRun(here, { code: `part-${i}`, command: "node --test", output: NODE, exit: 0, dir });
