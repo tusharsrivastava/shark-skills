@@ -4,8 +4,9 @@
  * `health.mjs grade` caps the grade at C while tests fail (owner decision 2026-11-29). A failing test command exits
  * non-zero, and Claude Code reports that call as PostToolUseFailure with the output in `error`; both events count.
  *
- * It only observes: it never blocks a call, never prints, and exits 0 on every error. The record is in the git
- * folder (`.git/shark-health/tests.json`), so the work tree does not change.
+ * It only observes: it never blocks a call, and exits 0 on every error. The record is in the git folder
+ * (`.git/shark-health/tests.json`), so the work tree does not change. A red run in a folder that the command does not
+ * give is not recorded; the hook tells the model (D-20261201-d64b), and prints nothing else.
  */
 import { fileURLToPath } from "node:url";
 import { isMain } from "../skills/code-health/scripts/main.mjs";
@@ -27,12 +28,24 @@ export function exitOf(input) {
   return input?.hook_event_name === "PostToolUseFailure" ? "failed" : "ok";
 }
 
+const isBashCall = (input) => input?.tool_name === "Bash" && typeof input.tool_input?.command === "string";
+
 /** Records the test run of one hook input; the record, or null when the call ran no tests. */
 export async function handle(input) {
-  const command = input?.tool_input?.command;
-  if (input?.tool_name !== "Bash" || typeof command !== "string") return null;
+  if (!isBashCall(input)) return null;
   const { recordTestRun } = await import(HEALTH);
-  return recordTestRun(input.cwd || process.cwd(), command, outputOf(input), { exit: exitOf(input), ms: input.duration_ms });
+  return recordTestRun(input.cwd || process.cwd(), input.tool_input.command, outputOf(input), { exit: exitOf(input), ms: input.duration_ms });
+}
+
+const EVENTS = ["PostToolUse", "PostToolUseFailure"];
+
+/** The hook output that tells the model about a red run that counts in no repository, or null. */
+export async function contextOf(input) {
+  const hookEventName = input?.hook_event_name;
+  if (!isBashCall(input) || !EVENTS.includes(hookEventName)) return null;
+  const { unrecordedRedText } = await import(HEALTH);
+  const additionalContext = unrecordedRedText(input.cwd || process.cwd(), input.tool_input.command, outputOf(input), exitOf(input));
+  return additionalContext && { hookSpecificOutput: { hookEventName, additionalContext } };
 }
 
 function main() {
@@ -41,7 +54,10 @@ function main() {
   process.stdin.on("data", (chunk) => (raw += chunk));
   process.stdin.on("end", async () => {
     try {
-      await handle(JSON.parse(raw));
+      const input = JSON.parse(raw);
+      await handle(input);
+      const context = await contextOf(input);
+      if (context) process.stdout.write(JSON.stringify(context));
     } catch {
       // Observing failed; the tool call's own result stands.
     }

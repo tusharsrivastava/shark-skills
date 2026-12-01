@@ -1200,6 +1200,19 @@ export function recordTestRun(cwd, command, output, { exit = null, ms } = {}) {
   return mine;
 }
 
+/**
+ * What to tell the model about the red runs of a command that recordTestRun records in no repository, because the
+ * command does not give their folder (D-20261201-d64b); null when there is none, or outside a git repository.
+ */
+export function unrecordedRedText(cwd, command, output, exit) {
+  const project = loadProject(cwd);
+  if (!project.gitDir) return null;
+  const red = readTestSteps(command, output, testRows(project), cwd, exit).filter((run) => run.dir === null && isRed(run));
+  if (!red.length) return null;
+  const list = red.map((run) => `\`${commandOfKey(run.key)}\``).join(", ");
+  return `shark: ${list} failed, and shark did not record it: its folder is not known. If it is this repository (${project.root}), run it again with a literal path.`;
+}
+
 const testRows = (project) =>
   Object.entries(project.commands)
     .filter(([key]) => isTestKey(key))

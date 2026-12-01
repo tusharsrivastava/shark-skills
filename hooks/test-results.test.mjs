@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
@@ -45,6 +45,50 @@ test("other tools, other commands and bad input: nothing recorded, exit 0, no ou
   const bad = spawnSync("node", [HOOK], { input: "not json", encoding: "utf8" });
   assert.deepEqual([bad.status, bad.stdout], [0, ""]);
   assert.throws(() => readFileSync(join(cwd, ".git/shark-health/tests.json")));
+});
+
+// D-20261201-d64b: a run in a folder that the command does not give counts in no repository, so the model is told.
+const UNKNOWN = 'cd "$W" && node --test';
+const failure = (command, error, cwd) => ({ hook_event_name: "PostToolUseFailure", tool_name: "Bash", tool_input: { command }, error, cwd });
+const success = (command, stdout, cwd) => ({ hook_event_name: "PostToolUse", tool_name: "Bash", tool_input: { command }, tool_response: { stdout, stderr: "" }, cwd });
+
+test("a red run in an unknown folder is told at once and not recorded", () => {
+  for (const input of [failure(UNKNOWN, "Exit code 1\nℹ pass 4\nℹ fail 2\n"), success(`${UNKNOWN} | tail`, "ℹ pass 4\nℹ fail 2\n"), failure(UNKNOWN, "Exit code 2\nusage\n")]) {
+    const cwd = repo();
+    const r = hook({ ...input, cwd });
+    assert.equal(r.status, 0);
+    const { hookSpecificOutput, ...rest } = JSON.parse(r.stdout);
+    assert.deepEqual([Object.keys(hookSpecificOutput), hookSpecificOutput.hookEventName, rest], [["hookEventName", "additionalContext"], input.hook_event_name, {}]);
+    assert.match(hookSpecificOutput.additionalContext, /`node --test` failed, and shark did not record it: its folder is not known\. If it is this repository \([^)]+\), run it again with a literal path\./);
+    assert.equal(existsSync(join(cwd, ".git/shark-health/tests.json")), false);
+  }
+});
+
+test("a red run in an unknown folder keeps the record of the run in the known one", () => {
+  const cwd = repo();
+  const r = hook(failure(`node --test a.test.mjs; ${UNKNOWN}`, "Exit code 1\nℹ pass 1\nℹ fail 0\nℹ pass 4\nℹ fail 2\n", cwd));
+  assert.match(JSON.parse(r.stdout).hookSpecificOutput.additionalContext, /^shark: `node --test` failed/);
+  assert.deepEqual([record(cwd).passed, record(cwd).failed, Object.keys(record(cwd).runs).length], [1, 0, 1]);
+});
+
+test("a run in a known folder, or a green run, gives no context", () => {
+  const cwd = repo();
+  const plain = mkdtempSync(join(tmpdir(), "test-results-"));
+  dirs.push(plain);
+  for (const input of [
+    success(UNKNOWN, "ℹ pass 4\nℹ fail 0\n", cwd),
+    success(`${UNKNOWN} | tail -1`, "ok\n", cwd),
+    failure("node --test", "Exit code 1\nℹ pass 4\nℹ fail 2\n", cwd),
+    failure(`cd ${cwd} && node --test`, "Exit code 1\nℹ pass 4\nℹ fail 2\n", cwd),
+    failure('cd "$W" && ls', "Exit code 1\n2 failing\n", cwd),
+    { ...failure(UNKNOWN, "ℹ fail 2\n", cwd), tool_name: "Read" },
+    { ...failure(UNKNOWN, "ℹ pass 4\nℹ fail 2\n", cwd), hook_event_name: "Stop" },
+    failure(UNKNOWN, "ℹ pass 4\nℹ fail 2\n", plain),
+    failure(UNKNOWN, "ℹ pass 4\nℹ fail 2\n", 5),
+  ]) {
+    const r = hook(input);
+    assert.deepEqual([r.status, r.stdout], [0, ""], JSON.stringify(input));
+  }
 });
 
 test("outputOf: stdout and stderr, a string response, or the error text", () => {
