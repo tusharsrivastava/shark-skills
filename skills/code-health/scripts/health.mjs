@@ -41,7 +41,8 @@ import { COMPLEXITY_DEFAULTS, isBlocking, isWorse, metricsOf } from "./limits.mj
 import { scanMarkers } from "./markers.mjs";
 import { cells, findRoot, projectFile, projectText, readCommands, repositories, sectionOf, unquote } from "./project.mjs";
 import { readReviewed, recordReviewed, reviewState, signatures } from "./reviewed.mjs";
-import { covers, isOnlyStep, isRowPart, isTestRun, readTestRuns, readTestSteps, rowsOf } from "./test-runs.mjs";
+import { isOnlyStep, readTestRuns, readTestSteps, rowsOf } from "./test-runs.mjs";
+import { fold, isCounted, isRed, isTestRun, stateOf } from "./test-record.mjs";
 // Other skills reach languages.mjs through this shared file (.dependency-cruiser.cjs, SHARED): doctor uses them.
 export { readCommands, repositories } from "./project.mjs";
 export { coveredLanguages, isSource, LANGS, mainLanguages, SECURITY_TOOLS, securityProgram, STARTER_RULES } from "./languages.mjs";
@@ -970,26 +971,12 @@ const publicRun = ({ name, command = name, passed, failed, cut, failing, exit, a
 /** The rows that name a test run: `gate:*` and `test`; `lint` can start with the same program. */
 const isTestKey = (key) => /^(gate:\w+|test)$/.test(key);
 
-/** A run that says something: it has counts, or its exit code is the test's own. */
-const isCounted = (run) => !run.cut || run.exit === "ok";
-
-/** A counted run in which a test ran, as far as its counts say: only such a run is green (D-20261201-7580) or clears a red one (D-20261201-4745). */
-const hasRun = (run) => isCounted(run) && run.passed !== 0;
-
-const isRed = (run) => run.failed > 0 || run.failing === true;
-
 function readRecord(project) {
   try {
     return JSON.parse(readFileSync(testRunFile(project), "utf8"));
   } catch {
     return null; // none yet, or a broken file: no test run
   }
-}
-
-/** The red runs that a green run clears: the ones it covers, whatever the text of their command was; for a run of no test its own. */
-function clearedBy(run, runs) {
-  if (!hasRun(run) || isRed(run)) return [];
-  return [...runs].filter(([, old]) => isRed(old) && covers(run, old)).map(([key]) => key);
 }
 
 /** The run of one command that the grade shows: a red one, else the last counted one. */
@@ -1018,26 +1005,10 @@ export function testFacts(project) {
   const last = readRecord(project);
   const hasRow = Object.keys(project.commands).some(isTestKey);
   if (!last && !hasRow) return { state: "none", coverage: null };
-  const runs = currentRuns(project, last);
-  if (runs.some(isRed)) return { state: "red", coverage: null };
-  const counted = gateRuns(project, runs);
-  if (counted.length) return { state: "green", coverage: coverageOf(counted) };
-  return { state: "stale", coverage: null, ...noTestIn(project, runs) };
+  return stateOf(currentRuns(project, last), gateKeysOf(project));
 }
 
-const coverageOf = (runs) => (runs.some((run) => run.scope === "whole") ? "whole" : "partial");
-
-/** The runs of a `gate:*` row when the project has one, else all; never a part that is no test. */
-function ofGate(project, runs) {
-  const gates = Object.keys(project.commands).filter((key) => key.startsWith("gate:"));
-  return runs.filter((run) => !isRowPart(run) && (!gates.length || gates.includes(run.name)));
-}
-
-/** The runs that count for the state: a test ran, in a run of the gate. */
-const gateRuns = (project, runs) => ofGate(project, runs).filter(hasRun);
-
-/** `{ ranNoTest: true }` when a counted run of the gate ran no test, else nothing. */
-const noTestIn = (project, runs) => (ofGate(project, runs).some((run) => isCounted(run) && !hasRun(run)) ? { ranNoTest: true } : {});
+const gateKeysOf = (project) => Object.keys(project.commands).filter((key) => key.startsWith("gate:"));
 
 const STAGED_KEPT = 20; // the staged parts that the record keeps
 const stagedRunFile = (project) => join(cacheDir(project), "staged-tests.json");
@@ -1058,10 +1029,9 @@ function readStagedRuns(project) {
 export function recordStagedRun(project, { code, command, output, exit, dir }) {
   const runs = readTestRuns(command, output, testRows(project), dir, exit === 0 ? "ok" : "failed");
   if (!runs.length) return null;
-  const counted = gateRuns(project, runs);
-  const green = counted.length ? "green" : "partial";
-  const state = exit !== 0 || runs.some(isRed) ? "red" : green;
-  const facts = state === "green" ? { coverage: coverageOf(counted) } : noTestIn(project, runs);
+  const own = stateOf(runs, gateKeysOf(project));
+  const state = exit !== 0 || own.state === "red" ? "red" : own.state === "green" ? "green" : "partial";
+  const facts = state === "green" ? { coverage: own.coverage } : own.ranNoTest ? { ranNoTest: true } : {};
   const kept = Object.entries(readStagedRuns(project)).filter(([old]) => old !== code).slice(1 - STAGED_KEPT);
   writeJson(stagedRunFile(project), Object.fromEntries([...kept, [code, { state, ...facts, command, at: Date.now() }]]));
   return state;
@@ -1124,20 +1094,15 @@ function recordRuns(project, found, ms) {
   if (!found.length) return null;
   const code = sourceFingerprint(project);
   const fresh = found.map(({ root: _root, ...run }) => ({ ms, ...run, at: Date.now(), code }));
-  const runs = new Map(Object.entries(readRecord(project)?.runs ?? {}).filter(([, old]) => old.code === code && old.key));
-  const cleared = fresh.flatMap((run) => addRun(runs, run));
+  let runs = new Map(Object.entries(readRecord(project)?.runs ?? {}).filter(([, old]) => old.code === code && old.key));
+  const cleared = fresh.flatMap((run) => {
+    const next = fold(runs, run);
+    runs = next.runs;
+    return next.cleared;
+  });
   const tests = fresh.filter(isTestRun);
   if (!tests.length) return cleared.length ? showAfter(project, runs) : null;
   return saveRecord(project, shownRun(tests), runs);
-}
-
-/** Adds a run to the runs of a record; the keys of the red runs that it clears. */
-function addRun(runs, run) {
-  const cleared = clearedBy(run, runs);
-  for (const key of cleared) runs.delete(key);
-  const isKept = isRed(run) || hasRun(run) || !runs.has(run.key) || !isRed(runs.get(run.key));
-  if (isKept && isTestRun(run)) runs.set(run.key, run);
-  return cleared;
 }
 
 /** Saves the runs that are left when a step without a test cleared a red one; the record shows one of them, or nothing. */

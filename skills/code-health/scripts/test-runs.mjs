@@ -6,6 +6,9 @@
  */
 
 import { stepsOf, withoutHeredocs } from "./shell.mjs";
+import { isTestRun } from "./test-record.mjs";
+
+export { covers } from "./test-record.mjs";
 
 const sum = (list) => list.reduce((a, b) => a + b, 0);
 const count = (text, re) => (text.match(re) ?? []).length;
@@ -398,33 +401,5 @@ export function readTestSteps(command, output, rows = [], cwd = "/", exit = null
   return [...runs.values()];
 }
 
-/** Whether a step ran tests; a step that only lists or builds tests is a run only when it fails. */
-export const isTestRun = (run) => !run.idle || run.failed > 0 || run.failing === true;
-
 /** The steps of readTestSteps that are test runs. */
 export const readTestRuns = (...args) => readTestSteps(...args).filter(isTestRun);
-
-const globOf = (arg) => new RegExp(`^${arg.replace(/[.+^$(){}|[\]\\]/g, "\\$&").replace(/\*\*/g, "\u0000").replace(/\*/g, "[^/]*").replace(/\u0000/g, ".*")}((/|::).*)?$`);
-
-/** Whether a run is only a part of its row that no summary shows to be tests (D-20261201-53a2). */
-export const isRowPart = (run) => run.part === true && run.passed === null;
-
-/**
- * Whether a run tested at least what another run tested: the same runner and folder, and all of its paths. A run with a
- * flag that is not known covers only a run with the same text (D-20261201-4745). A run of everything covers a failure
- * with no test result (D-20261201-afc1).
- */
-export function covers(wide, small) {
-  if (wide.key === small.key) return true;
-  const isSure = ![wide.narrow, wide.idle, wide.unknown].some(Boolean);
-  const isSame = ["dir", "name", "base"].every((k) => wide[k] === small[k]);
-  if (!isSure || !isSame) return false;
-  return (small.exitOnly && wide.scope === "whole") || (!small.unknown && coversPaths(wide.args, small.args));
-}
-
-/** Whether the paths of a run hold all paths of another run; no path means everything. A path that is not known (null) holds nothing. */
-function coversPaths(wide, small) {
-  if (!wide.length) return true;
-  const known = wide.filter((w) => w !== null);
-  return small.length > 0 && small.every((a) => a !== null && known.some((w) => w === a || globOf(w).test(a)));
-}
