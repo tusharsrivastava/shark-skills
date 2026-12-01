@@ -147,6 +147,12 @@ describe("R0 fold table: every old entry, relation and new run, through fold", (
     const other = { ...RUN, key: "K", ...CLASS_FIELDS.red };
     assert.deepEqual([...fold(new Map([["K", other]]), { ...idle, key: "I" }).runs.keys()], ["K"]);
   });
+
+  test("a green run of another folder, another row or another command alone clears no red run", () => {
+    for (const other of [{ dir: "/sub" }, { name: "h" }, { base: "t2" }])
+      for (const red of [CLASS_FIELDS.red, CLASS_FIELDS.redExit])
+        assert.deepEqual(fold(new Map([["K", { ...RUN, ...red, key: "K" }]]), { ...RUN, ...other, key: "W" }).cleared, [], JSON.stringify(other));
+  });
 });
 
 describe("the state of a list of runs", () => {
