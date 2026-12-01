@@ -1,19 +1,531 @@
-/** Shell text. The test records and the commit gate use withoutHeredocs. The secrets guard reads the command as typed. */
+/**
+ * Shell text, read one time for the commit gate and the test records: the steps of a command, and the folder of each.
+ * A value or a folder that the text does not give is null. The secrets guard does not use this file: it reads the
+ * command as typed.
+ */
+
+import { existsSync } from "node:fs";
+import { homedir } from "node:os";
+import { resolve } from "node:path";
+
+const OPERATOR = /&&|\|\||\|&|;;|[&;|\n()]/y;
+const REDIRECTION = /\d*(?:<<<|<<-?|&>>?|<>|>\||>>|>&|<&|[<>])(?!\()/y;
+const PROCESS = /[<>]\(/y;
+const BLANK = /(?:[ \t]|\\\n)+/y;
+const COMMENT = /#[^\n]*/y;
+const WORD_END = /[\s;&|<>()]/;
+const ASSIGNMENT = /^[A-Za-z_]\w*\+?=/;
+const VARIABLE = /\w+|[@*#?$!\[-]/y;
+const MAX_DEPTH = 100;
+const TILDE = /~[^\s;&|<>()/"'`$\\]*/y;
+
+/** The index after the `))` that closes the `((` before `at`; -1 when the text is no arithmetic. */
+function arithmeticEnd(text, at) {
+  let depth = 2;
+  for (let i = at; i < text.length; i++) {
+    if (text[i] === "(") depth++;
+    if (text[i] !== ")") continue;
+    depth--;
+    if (depth === 1) return text[i + 1] === ")" ? i + 2 : -1;
+  }
+  return -1;
+}
 
 /**
- * The command without the bodies of its heredocs, where a word is text and the shell expands no glob. A here-string
- * (`<<<word`) is not a heredoc: the lines after it are commands.
+ * Splits shell text into tokens: an operator `{ op }`, or a word `{ value, raw, isPlain, inner }`. A redirection gives no
+ * word. `isLost` after it: the text ends in an open quote or an open substitution.
  */
-export function withoutHeredocs(command) {
-  const lines = command.split("\n");
-  const out = [];
-  for (let i = 0; i < lines.length; i++) {
-    out.push(lines[i]);
-    for (const m of lines[i].matchAll(/(?<!<)<<(?!<)(-?)\s*(['"]?)([\w.-]+)\2/g)) {
-      const end = (l) => (m[1] ? l.replace(/^\t+/, "") : l) === m[3];
-      while (i + 1 < lines.length && !end(lines[i + 1])) i++;
-      i++;
+class Reader {
+  constructor(text) {
+    this.text = text;
+    this.at = 0;
+    this.heredocs = [];
+    this.bodies = [];
+    this.depth = 0;
+    this.isLost = false;
+  }
+
+  match(pattern) {
+    pattern.lastIndex = this.at;
+    const found = pattern.exec(this.text)?.[0];
+    if (found !== undefined) this.at += found.length;
+    return found;
+  }
+
+  next() {
+    return this.text[this.at];
+  }
+
+  isEnd() {
+    return this.at >= this.text.length;
+  }
+
+  skipBlanks() {
+    while (this.match(BLANK) !== undefined);
+    this.match(COMMENT);
+  }
+
+  /** The tokens up to the end of the text; `isInner`: up to the `)` of a substitution. */
+  tokens(isInner = false) {
+    const out = [];
+    let depth = 0;
+    for (this.skipBlanks(); !this.isEnd(); this.skipBlanks()) {
+      if (isInner && depth === 0 && this.next() === ")") return out;
+      const token = this.token();
+      if (!token) continue;
+      if (token.op === "(") depth++;
+      if (token.op === ")") depth--;
+      out.push(token);
+    }
+    if (isInner) this.isLost = true;
+    return out;
+  }
+
+  token() {
+    const redirection = this.match(REDIRECTION);
+    if (redirection !== undefined) return this.target(redirection);
+    if (this.text.startsWith("((", this.at)) {
+      const end = arithmeticEnd(this.text, this.at + 2);
+      if (end !== -1) return this.arithmetic(end);
+    }
+    const op = this.match(OPERATOR);
+    if (op === "\n") this.skipBodies();
+    return op === undefined ? this.word() : { op };
+  }
+
+  arithmetic(end) {
+    const raw = this.text.slice(this.at, end);
+    this.at = end;
+    return { value: null, raw, isPlain: false, inner: [] };
+  }
+
+  /** The target of a redirection: null, or the substitutions in it. */
+  target(redirection) {
+    this.match(BLANK);
+    if (this.isEnd() || (WORD_END.test(this.next()) && !this.isProcess())) return null;
+    const { value, raw, inner } = this.word();
+    if (/^\d*<<-?$/.test(redirection)) this.heredocs.push({ end: value ?? raw, hasTabs: redirection.endsWith("-") });
+    return inner.length ? { isTarget: true, inner } : null;
+  }
+
+  isProcess() {
+    return /^[<>]\(/.test(this.text.slice(this.at, this.at + 2));
+  }
+
+  /** Skips the bodies of the heredocs of the line that ends here. */
+  skipBodies() {
+    for (const { end, hasTabs } of this.heredocs.splice(0)) {
+      const start = this.at;
+      for (let isOpen = true; isOpen && !this.isEnd(); ) {
+        const line = this.line();
+        isOpen = (hasTabs ? line.replace(/^\t+/, "") : line) !== end;
+      }
+      this.bodies.push([start, this.at]);
     }
   }
-  return out.join("\n");
+
+  line() {
+    const end = this.text.indexOf("\n", this.at);
+    const line = this.text.slice(this.at, end === -1 ? undefined : end);
+    this.at = end === -1 ? this.text.length : end + 1;
+    return line;
+  }
+
+  word() {
+    const start = this.at;
+    const word = { value: "", isPlain: true, inner: [] };
+    if (this.match(PROCESS) !== undefined) this.nested(() => this.substitution(word, true));
+    while (!this.isEnd() && !WORD_END.test(this.next())) this.part(word);
+    return { ...word, raw: this.text.slice(start, this.at) };
+  }
+
+  /** Reads one part of a word that is not in quotes. */
+  part(word) {
+    const char = this.next();
+    if (char === "~" && isHomePlace(word)) return this.tilde(word);
+    if (!"\\'\"$`".includes(char)) {
+      this.at++;
+      return add(word, char);
+    }
+    word.isPlain = false;
+    this.at++;
+    if (char === "\\") return this.escape(word);
+    if (char === "'") return add(word, this.until("'"));
+    if (char === '"') return this.quoted(word);
+    return char === "$" ? this.dollar(word, true) : this.backtick(word);
+  }
+
+  escape(word) {
+    const char = this.next() ?? "";
+    this.at += char.length;
+    if (char !== "\n") add(word, char);
+  }
+
+  /** The text up to an end character, which is skipped; a backslash is a character. */
+  until(end) {
+    const at = this.text.indexOf(end, this.at);
+    const text = this.text.slice(this.at, at === -1 ? undefined : at);
+    this.isLost ||= at === -1;
+    this.at = at === -1 ? this.text.length : at + 1;
+    return text;
+  }
+
+  /** The text up to an end character, which is skipped; a backslash keeps the character after it. */
+  untilEscaped(end) {
+    const start = this.at;
+    while (!this.isEnd() && this.next() !== end) this.at += this.next() === "\\" ? 2 : 1;
+    this.isLost ||= this.isEnd();
+    return this.text.slice(start, this.at++);
+  }
+
+  backtick(word) {
+    this.untilEscaped("`");
+    add(word, null);
+  }
+
+  /** Reads a part in double quotes: the shell still fills in `$` and a backtick. */
+  quoted(word) {
+    while (!this.isEnd() && this.next() !== '"') {
+      const char = this.next();
+      this.at++;
+      if (char === "\\" && /[$`"\\\n]/.test(this.next() ?? "")) this.escape(word);
+      else if (char === "$") this.dollar(word, false);
+      else if (char === "`") this.backtick(word);
+      else add(word, char);
+    }
+    this.isLost ||= this.isEnd();
+    this.at++;
+  }
+
+  /** Reads what follows a `$`. In double quotes (`isBare` false) a substitution gives no tokens. */
+  dollar(word, isBare) {
+    const char = this.next();
+    if (char === "(") {
+      this.at++;
+      return this.nested(() => this.substitution(word, isBare));
+    }
+    if (char === "{") return this.nested(() => this.braces(word, isBare));
+    if (isBare && char === "'") return this.ansi(word);
+    if (isBare && char === '"') return;
+    add(word, this.match(VARIABLE) === undefined ? "$" : null);
+  }
+
+  /** Reads a nested part; a part that is too deep to read ends the text. */
+  nested(read) {
+    this.depth++;
+    if (this.depth <= MAX_DEPTH) read();
+    else this.stop();
+    this.depth--;
+  }
+
+  stop() {
+    this.isLost = true;
+    this.at = this.text.length;
+  }
+
+  /** Reads a substitution after its `(`. */
+  substitution(word, isBare) {
+    add(word, null);
+    const end = this.next() === "(" ? arithmeticEnd(this.text, this.at + 1) : -1;
+    if (end !== -1) {
+      this.at = end;
+      return;
+    }
+    const tokens = this.tokens(true);
+    this.at++;
+    this.isLost ||= tokens.some(isCase);
+    if (isBare) word.inner = [...word.inner, ...parens(tokens)];
+  }
+
+  /** Reads `{ … }` of a variable; its value is not known. */
+  braces(word, isBare) {
+    const ignored = { value: "", isPlain: false, inner: [] };
+    while (!this.isEnd() && this.next() !== "}") {
+      const char = this.next();
+      const isPart = '\\"$`'.includes(char) || (isBare && char === "'");
+      if (isPart) this.part(ignored);
+      else this.at++;
+    }
+    this.isLost ||= this.isEnd();
+    this.at++;
+    word.inner = [...word.inner, ...ignored.inner];
+    add(word, null);
+  }
+
+  ansi(word) {
+    this.at++;
+    const text = this.untilEscaped("'");
+    add(word, text.includes("\\") ? null : text);
+  }
+
+  tilde(word) {
+    const name = this.match(TILDE);
+    add(word, name === "~" ? homedir() : null);
+  }
+}
+
+/** Adds a text to a word; a word with a text that is not known (null) is not known. */
+function add(word, text) {
+  word.value = word.value === null || text === null ? null : word.value + text;
+}
+
+/** Whether a `~` is a folder here: at the start of a word or of the value of an assignment. */
+const isHomePlace = ({ value, isPlain }) => isPlain && value !== null && value.replace(ASSIGNMENT, "") === "";
+
+/** A `case` has a `)` with no `(`, so the folders after it are not known. */
+const isCase = ({ value, isPlain }) => isPlain === true && value === "case";
+const parens = (tokens) => [{ op: "(" }, ...tokens, { op: ")" }];
+
+/**
+ * Gives the folder that `cd target` or `git -C target` reaches.
+ *
+ * @param {string|null} dir The absolute folder of the step, null when it is not known.
+ * @param {string|null} target A value of `words`.
+ * @returns {string|null} The absolute folder, null when the text does not give it. A folder that is already the target
+ *   and does not hold it again stays, because the shell can keep an earlier `cd`.
+ * @example
+ * folderAfter("/A", "sub") // "/A/sub"
+ * folderAfter("/A", null) // null
+ * folderAfter(null, "/B") // "/B"
+ */
+export function folderAfter(dir, target) {
+  if (target === null || /[*?[{]/.test(target)) return null;
+  if (target.startsWith("/")) return resolve(target);
+  if (dir === null) return null;
+  const next = resolve(dir, target);
+  const isThere = dir.endsWith(`/${target.replace(/\/$/, "")}`);
+  return isThere && !existsSync(next) ? dir : next;
+}
+
+const CHANGES = new Set(["cd", "pushd", "popd"]);
+
+/** The folder after a step that changes it; null for each form but `cd <target>`. */
+function folderAfterStep(dir, [name, ...rest]) {
+  const targets = rest[0] === "--" ? rest.slice(1) : rest;
+  const isLiteral = name === "cd" && targets.length === 1 && targets[0] !== "-" && (targets !== rest || !/^-/.test(targets[0] ?? ""));
+  return isLiteral ? folderAfter(dir, targets[0]) : null;
+}
+
+/** A shell word at the start of a step: what it opens, closes or only marks; the words after it are the command. */
+const KEYWORDS = new Map([
+  ["if", { open: "if" }],
+  ["while", { open: "loop" }],
+  ["until", { open: "loop" }],
+  ["{", { open: "group" }],
+  ["else", { branch: "if" }],
+  ["elif", { branch: "if" }],
+  ["fi", { close: "if" }],
+  ["done", { close: "loop" }],
+  ["}", { close: "group" }],
+  ...["then", "do", "!", "time"].map((name) => [name, {}]),
+]);
+
+const newList = ({ moves }) => ({ moves, before: ";", isOnlyCd: true, isUnsure: false, isMoved: false, passed: undefined });
+
+/** Walks the tokens of a command, in the order of the text, and gives each step its folder. */
+class Walker {
+  /** `moving`: the loops that change the folder, by their number; a pass of such a loop can start in any folder. */
+  constructor(cwd, moving) {
+    this.dir = cwd;
+    this.moving = moving;
+    this.loops = 0;
+    this.moves = 0;
+    this.frames = [];
+    this.list = newList(this);
+    this.isFunction = false;
+    this.isLost = false;
+    this.isBlind = false;
+    this.steps = [];
+  }
+
+  walk(tokens) {
+    let step = [];
+    for (let i = 0; i < tokens.length; i++) {
+      const { op } = tokens[i];
+      if (op === undefined) step.push(tokens[i]);
+      else if (op === "(" && tokens[i + 1]?.op === ")") {
+        const isArray = ASSIGNMENT.test(step.at(-1)?.raw ?? "");
+        this.isFunction = !isArray;
+        step = isArray ? step : [];
+        i++;
+      } else {
+        const isContinued = op === "\n" && step.length === 0 && ["&&", "||", "|", "|&"].includes(this.list.before);
+        this.step(step, op);
+        if (!isContinued) this.operator(op);
+        step = [];
+      }
+    }
+    this.step(step, ";");
+  }
+
+  /** Walks one step; `after` is the operator that ends it. */
+  step(tokens, after) {
+    for (const { inner } of tokens) if (inner.length) this.walkInner(inner);
+    const words = tokens.filter((t) => !t.isTarget);
+    while (words.length && this.keyword(words[0], after)) words.shift();
+    if (!words.length) return;
+    if (words[0].isPlain && /^(for|select)$/.test(words[0].value)) this.open("loop");
+    if (isCase(words[0])) this.blind();
+    this.emit(words, after);
+  }
+
+  /** Walks the steps of a substitution: they run in a shell of their own. */
+  walkInner(tokens) {
+    const { dir, list, moves, isFunction } = this;
+    this.list = newList(this);
+    this.isFunction = false;
+    this.walk(tokens);
+    Object.assign(this, { dir, list, moves, isFunction });
+  }
+
+  /** Whether a word is a shell word, which is not in the words of a step. */
+  keyword({ value, isPlain }, after) {
+    const keyword = isPlain ? KEYWORDS.get(value) : undefined;
+    if (!keyword) return false;
+    if (keyword.open) this.open(keyword.open);
+    if (keyword.branch) this.branch(keyword.branch);
+    if (keyword.close) this.close(keyword.close, after);
+    return true;
+  }
+
+  /** Stops the reading of folders: for the steps after this one, and for each step of the loops around it. */
+  blind() {
+    this.isBlind = true;
+    for (const { kind, loop } of this.frames) if (kind === "loop") this.moving.add(loop);
+  }
+
+  emit(tokens, after) {
+    const count = tokens.findIndex((t) => !ASSIGNMENT.test(t.raw));
+    const own = count === -1 ? tokens : tokens.slice(0, count);
+    const words = tokens.slice(own.length).map((t) => t.value);
+    const env = Object.fromEntries(own.map(({ raw, value }) => [raw.match(/^\w+/)[0], value === null ? null : value.replace(ASSIGNMENT, "")]));
+    this.steps.push({ words, env, raw: tokens.map((t) => t.raw).join(" "), dir: this.isBlind ? null : this.dir });
+    if (CHANGES.has(words[0])) this.change(words, after);
+    else this.list.isOnlyCd = false;
+  }
+
+  /** Changes the folder; a step of a pipe that is not the last one changes it for itself only. */
+  change(words, after) {
+    if (isPipe(after)) return;
+    const { before } = this.list;
+    this.moves++;
+    this.dir = isPipe(before) || before === "||" ? null : folderAfterStep(this.dir, words);
+    this.markChange(this.list);
+  }
+
+  /** Notes in a list that a step of it changed the folder. */
+  markChange(list) {
+    list.isMoved = true;
+    list.isUnsure ||= list.before === "&&" && !list.isOnlyCd;
+  }
+
+  operator(op) {
+    if (op === "(") return this.open("shell");
+    if (op === ")") return this.close("shell", op);
+    this.list.before = op;
+    if (op === "||" && this.list.isOnlyCd) this.failedCd();
+    if (isInList(op)) return;
+    if (op === "&" && this.moves !== this.list.moves) this.dir = null;
+    else this.endList();
+    this.list = newList(this);
+  }
+
+  /** Starts the steps that run only when the `cd` before them failed. */
+  failedCd() {
+    this.list.passed = this.dir;
+    this.list.isOnlyCd = false;
+    this.list.isMoved = false;
+    this.dir = null;
+  }
+
+  /** Ends a list. A `cd` after `&&` ran only when the steps before it passed. */
+  endList() {
+    if (this.list.passed !== undefined && !this.list.isMoved) this.dir = this.list.passed;
+    if (this.list.isUnsure) this.dir = null;
+  }
+
+  open(kind) {
+    const isFunction = this.isFunction && kind !== "loop";
+    this.frames.push({ kind, isFunction, dir: this.dir, moves: this.moves, list: this.list, loop: this.loops });
+    const isMoving = kind === "loop" && this.moving.has(this.loops++);
+    if (isFunction || isMoving) this.dir = null;
+    this.isFunction = false;
+    this.list = newList(this);
+  }
+
+  /** Starts another branch: the branch before it can have changed the folder. */
+  branch(kind) {
+    const frame = this.frames.at(-1);
+    if (frame?.kind !== kind) this.isLost ||= !this.isBlind;
+    else if (this.moves !== frame.moves) this.dir = null;
+    this.list = newList(this);
+  }
+
+  close(kind, after) {
+    if (this.isBlind) return;
+    const frame = this.frames.at(-1);
+    if (frame?.kind !== kind) {
+      this.isLost = true;
+      return;
+    }
+    this.frames.pop();
+    this.endList();
+    const isMoved = this.moves !== frame.moves;
+    if (kind === "loop" && isMoved) this.moving.add(frame.loop);
+    this.dir = folderAfterFrame(frame, { dir: this.dir, isMoved, after });
+    if (kind === "shell") this.moves = frame.moves;
+    if (kind !== "shell" && isMoved) this.markChange(frame.list);
+    this.list = { ...frame.list, isOnlyCd: false };
+  }
+}
+
+const isPipe = (op) => op === "|" || op === "|&";
+const isInList = (op) => isPipe(op) || op === "&&" || op === "||";
+
+/** The folder after a closed frame; null when its steps can have changed it or not. */
+function folderAfterFrame({ kind, isFunction, dir, list }, { dir: last, isMoved, after }) {
+  if (kind === "shell" || !isMoved) return dir;
+  const isSure = kind === "group" && !isFunction && !isPipe(after) && !isPipe(list.before) && list.before !== "||";
+  return isSure ? last : null;
+}
+
+/** Walks the tokens until the loops that change the folder are known: two times at most. */
+function walkAll(tokens, cwd, moving = new Set()) {
+  const known = moving.size;
+  const walker = new Walker(cwd, moving);
+  walker.walk(tokens);
+  return moving.size === known ? walker : walkAll(tokens, cwd, moving);
+}
+
+/**
+ * Splits a shell command into its steps, and gives the folder of each step.
+ *
+ * @param {string} command The command as typed.
+ * @param {string} cwd The absolute folder where the command starts.
+ * @returns {{ words: (string|null)[], env: Record<string, string|null>, raw: string, dir: string|null }[]} `words`: the
+ *   words without quotes, null for a word that the shell fills in. `env`: the assignments before them. `raw`: the
+ *   assignments and the words as typed. `dir`: the folder, null when it is not known.
+ * @example
+ * stepsOf('cd /B && git commit -m "a b"', "/A")[1]
+ * // { words: ["git", "commit", "-m", "a b"], env: {}, raw: 'git commit -m "a b"', dir: "/B" }
+ * stepsOf('cd "$X" && make', "/A")[1].dir // null
+ */
+export function stepsOf(command, cwd) {
+  const reader = new Reader(command);
+  const { steps, isLost } = walkAll(reader.tokens(), cwd);
+  return reader.isLost || isLost ? steps.map((step) => ({ ...step, dir: null })) : steps;
+}
+
+/** The command without the bodies of its heredocs, where a word is text and the shell expands no glob. */
+export function withoutHeredocs(command) {
+  const reader = new Reader(command);
+  reader.tokens();
+  let text = "";
+  let at = 0;
+  for (const [start, end] of reader.bodies) {
+    text += command.slice(at, start);
+    at = end;
+  }
+  const isBodyLast = at === command.length && !command.endsWith("\n");
+  return isBodyLast && at > 0 ? text.replace(/\n$/, "") : text + command.slice(at);
 }

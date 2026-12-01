@@ -1,0 +1,251 @@
+import assert from "node:assert/strict";
+import { homedir } from "node:os";
+import { join } from "node:path";
+import { describe, test } from "node:test";
+import { folderAfter, stepsOf, withoutHeredocs } from "./shell.mjs";
+
+const CWD = "/A/work";
+const read = (command) => stepsOf(command, CWD);
+const isGit = (words, sub) => words[0] === "git" && words.includes(sub);
+const gitSteps = (command, sub = "commit") => read(command).filter((s) => isGit(s.words, sub));
+const commitDir = (command) => {
+  const found = gitSteps(command);
+  assert.equal(found.length, 1, `one commit step in ${JSON.stringify(command)}`);
+  return found[0].dir;
+};
+const assertDirs = (table) => {
+  for (const [command, dir] of table) assert.equal(commitDir(command), dir, command);
+};
+const wordsIn = (command) => read(command).map((s) => s.words);
+
+// Round 2, rows R1 to R9 of section 2.2 of the architecture report (lane 1 F2, F3, O3, O5, Q2). A later round may not
+// change one of these expectations without a decision id.
+describe("stepsOf, the rows of the contract", () => {
+  test("R1: a cd on its own line sets the folder", () => {
+    assertDirs([
+      ["cd /B\ngit commit -m x", "/B"],
+      ['set -e\ncd "/B"\ngit add -A\ngit commit -m x', "/B"],
+      ["echo start\ncd /B\ngit commit -m x", "/B"],
+    ]);
+  });
+  test("R2: a quoted value with a space is one word", () => {
+    const [first] = read('git -c user.name="A B" -c user.email=a@b commit -m x');
+    assert.deepEqual([first.words, first.dir], [["git", "-c", "user.name=A B", "-c", "user.email=a@b", "commit", "-m", "x"], CWD]);
+    const [dated] = read('GIT_AUTHOR_DATE="2026-01-01 10:00" git commit -m x');
+    assert.deepEqual([dated.words, dated.env, dated.dir], [["git", "commit", "-m", "x"], { GIT_AUTHOR_DATE: "2026-01-01 10:00" }, CWD]);
+    assert.deepEqual(read("git -c user.name='A B' push")[0].words.at(-1), "push");
+    assert.deepEqual(read('GIT_SSH_COMMAND="ssh -i k" git push')[0].words, ["git", "push"]);
+  });
+  test("R3: a shift in arithmetic is no heredoc", () => {
+    const steps = read("echo $((1<<k))\ngit commit -m x");
+    assert.deepEqual(steps.map((s) => s.words), [["echo", null], ["git", "commit", "-m", "x"]]);
+    assert.equal(commitDir("((n = 1<<k))\ngit commit -m x"), CWD);
+    const shift = "echo $((1<<k))\ngit commit -m x";
+    assert.equal(withoutHeredocs(shift), shift);
+  });
+  test("R4: a heredoc body holds no step", () => {
+    assertDirs([["cat > n.md <<'EOF'\ngit commit -m x\nEOF\ncd /B && git commit -m x", "/B"]]);
+  });
+  test("R5: quoted text holds no step and no cd", () => {
+    const steps = read('git commit -m "docs: run (cd ~/x && make)" && git push');
+    assert.deepEqual(steps.map((s) => [s.words[1], s.dir]), [["commit", CWD], ["push", CWD]]);
+  });
+  test("R6: cd -- and ~ are literal folders", () => {
+    assertDirs([["cd -- /B && git commit", "/B"]]);
+    assert.equal(gitSteps("cd ~/x && git push", "push")[0].dir, join(homedir(), "x"));
+    assert.equal(gitSteps("cd ~ && git push", "push")[0].dir, homedir());
+  });
+  test("R7: a folder that the text does not give is null", () => {
+    assertDirs([
+      ["pushd /B && git commit", null],
+      ['cd "$WT" && git commit', null],
+      ["cd - && git commit", null],
+      ["cd && git commit", null],
+      ["popd; git commit", null],
+      ["cd ~bob/x && git commit", null],
+      ["cd `pwd` && git commit", null],
+    ]);
+    const [step] = read('git -C "$(git rev-parse --show-toplevel)" commit');
+    assert.deepEqual(step.words, ["git", "-C", null, "commit"]);
+    assert.equal(folderAfter(step.dir, step.words[2]), null);
+  });
+  test("R8: a cd in parentheses ends with them", () => {
+    assertDirs([["(cd /B && make) && git commit -m x", CWD], ["((cd /B && make) && make x) && git commit", CWD]]);
+  });
+  test("R9: an absolute cd after an unknown folder is known again", () => {
+    assertDirs([['cd "$WT"\ncd /B\ngit commit', "/B"], ['cd "$WT"\ncd sub\ngit commit', null]]);
+  });
+});
+
+describe("stepsOf, the words of a step", () => {
+  test("a word is a run of quoted and bare parts", () => {
+    assert.deepEqual(wordsIn(`git commit -m 'a'"b"c\\ d "x\\"y" ''`), [["git", "commit", "-m", "abc d", 'x"y', ""]]);
+    assert.deepEqual(wordsIn("git commit \\\n  -m x"), [["git", "commit", "-m", "x"]]);
+    assert.deepEqual(wordsIn("git commit -m 'two\nlines; git push'"), [["git", "commit", "-m", "two\nlines; git push"]]);
+    assert.deepEqual(wordsIn("git commit -m $'a b'"), [["git", "commit", "-m", "a b"]]);
+  });
+  test("a word that the shell fills in is null; quotes and a backslash keep it literal", () => {
+    assert.deepEqual(wordsIn('echo $A "x $B" ${C:-"}"} `d` $(e) ~bob $\'\\t\' \'$F\' \\$G "~/x" $'), [
+      ["e"],
+      ["echo", null, null, null, null, null, null, null, "$F", "$G", "~/x", "$"],
+    ]);
+  });
+  test("redirections are no words, and their & and | end no step", () => {
+    for (const c of ["make x >log 2>&1", "make x &> log", "make x >| log", "make x >>log </dev/null", 'make x <<< "git commit"', "make x 2>&-"]) assert.deepEqual(wordsIn(c), [["make", "x"]], c);
+  });
+  test("leading shell words and assignments are not in words", () => {
+    assert.deepEqual(wordsIn("if ! A=1 make x; then time make y; else { make z; }; fi"), [["make", "x"], ["make", "y"], ["make", "z"]]);
+    assert.deepEqual(wordsIn("while make x; do make y; done"), [["make", "x"], ["make", "y"]]);
+  });
+  test("an assignment is in env, also without a command; a value that the shell fills in is null", () => {
+    const [own, step] = read('P=/x Q="$P/y"; R=~/z git commit');
+    assert.deepEqual([own.words, own.env], [[], { P: "/x", Q: null }]);
+    assert.deepEqual([step.words, step.env], [["git", "commit"], { R: join(homedir(), "z") }]);
+    assert.deepEqual(wordsIn("git commit A=1"), [["git", "commit", "A=1"]]);
+  });
+  test("raw is the step as typed: quotes kept, one space between words, no redirection and no leading shell word", () => {
+    assert.deepEqual(read("if CI=1  pytest -k 'a > b'   \"$X\" 2>&1 | tail -3; then :; fi").map((s) => s.raw), ["CI=1 pytest -k 'a > b' \"$X\"", "tail -3", ":"]);
+  });
+  test("a comment is no step, and its quote hides no step", () => {
+    assert.deepEqual(wordsIn("# don't git push\ngit commit # it's done\ngit log a#b"), [["git", "commit"], ["git", "log", "a#b"]]);
+  });
+  test("a wildcard stays in its word", () => assert.deepEqual(wordsIn("git add *.py '*.py' {a,b}"), [["git", "add", "*.py", "*.py", "{a,b}"]]));
+  test("steps split at each separator outside quotes", () => {
+    assert.deepEqual(wordsIn("a && b || c; d\ne | f |& g & h"), ["a", "b", "c", "d", "e", "f", "g", "h"].map((w) => [w]));
+  });
+});
+
+describe("stepsOf, heredocs and substitutions", () => {
+  test("a heredoc in a quoted substitution holds no step, also with quotes in its body", () => {
+    const steps = read("git commit -m \"$(cat <<'EOF'\nfix: it's \"x\" (cd /B; git push)\nEOF\n)\" && git push");
+    assert.deepEqual(steps.map((s) => s.words), [["git", "commit", "-m", null], ["git", "push"]]);
+  });
+  test("a heredoc operator in quotes or in a comment starts no heredoc", () => {
+    for (const c of ['echo "a <<EOF"\ngit commit', "echo 'a <<EOF'\ngit commit", "# cat <<EOF\ngit commit", "cat <<<EOF\ngit commit"]) {
+      assert.equal(commitDir(c), CWD, c);
+      assert.equal(withoutHeredocs(c), c);
+    }
+  });
+  test("each heredoc form ends at its own line", () => {
+    for (const c of ["cat <<EOF\nx\nEOF\ngit commit", "cat <<-EOF\n\tx\n\tEOF\ngit commit", "cat <<\\E-1\ny\nE-1\ngit commit", "cat <<A <<'B C'\nA1\nA\nb\nB C\ngit commit"]) assert.equal(commitDir(c), CWD, c);
+    assert.deepEqual(wordsIn("cat <<EOF\ngit commit"), [["cat"]]);
+  });
+  test("a heredoc keeps the rest of its own line", () => {
+    assert.deepEqual(wordsIn("cat <<EOF | tee f && git commit\nx\nEOF"), [["cat"], ["tee", "f"], ["git", "commit"]]);
+  });
+  test("withoutHeredocs removes the body and its end line only", () => {
+    assert.equal(withoutHeredocs("cat <<EOF\nx\nEOF\ngit push\n"), "cat <<EOF\ngit push\n");
+    assert.equal(withoutHeredocs("cat <<EOF\nx\nEOF"), "cat <<EOF");
+    assert.equal(withoutHeredocs("cat <<EOF\nx"), "cat <<EOF");
+    assert.equal(withoutHeredocs(""), "");
+  });
+  test("a step in a bare substitution is a step, and its cd ends with it", () => {
+    assertDirs([["out=$(git commit -m x)", CWD], ["x=$(cd /B && pwd); git commit", CWD], ["out=$(cd /B && git commit)", "/B"], ["diff <(cd /B && ls) f; git commit", CWD]]);
+    assert.deepEqual(wordsIn("git -C $(git rev-parse --show-toplevel) commit").at(-1), ["git", "-C", null, "commit"]);
+  });
+  test("a nested substitution is one word", () => {
+    assert.deepEqual(wordsIn('echo "$(a "$(b ")")" ")")" && git commit'), [["echo", null], ["git", "commit"]]);
+  });
+});
+
+// Each of these has more than one possible folder, so the answer is null.
+describe("stepsOf, a cd that the shell can skip or repeat", () => {
+  test("a cd after || or in an if, and what follows it", () => {
+    assertDirs([
+      ["test -d /B || cd /C; git commit", null],
+      ["cd /B || exit 1; git commit", "/B"],
+      ["cd /B || { echo no; exit 1; }\ngit commit", "/B"],
+      ["cd /B || git commit", null],
+      ["cd /B || if make; then cd /C; fi; git commit", null],
+      ["cd /B || cd /C; git commit", null],
+      ["cd /B || { cd /C; git commit; }", "/C"],
+      ["cd /B && make || git commit", "/B"],
+      ["if test x; then cd /B; fi; git commit", null],
+      ["if test x; then cd /B; git commit; fi", "/B"],
+      ["if test x; then cd /B; else git commit; fi", null],
+      ["if test x; then (cd /B && make); fi; git commit", CWD],
+      ["if test x; then make; fi; git commit", CWD],
+      ["test x || { cd /B; }; git commit", null],
+    ]);
+  });
+  test("a cd after && holds in its chain only", () => {
+    assertDirs([
+      ["make && cd /B && git commit", "/B"],
+      ["make && cd /B; git commit", null],
+      ["make && { cd /B; }; git commit", null],
+      ["cd /B && cd sub\ngit commit", "/B/sub"],
+      ["cd /B && make; git commit", "/B"],
+    ]);
+  });
+  test("a loop that moves can start anywhere", () => {
+    assertDirs([
+      ["for d in a b; do git commit; cd sub; done", null],
+      ["for d in a b; do cd sub && git commit; done", null],
+      ["for d in a b; do cd /B && git commit; cd sub; done", "/B"],
+      ["for d in a b; do (cd sub && git commit); done", "/A/work/sub"],
+      ["while read d; do cd /B; done; git commit", null],
+      ["for ((i = 0; i < 3; i++)); do git commit; done", CWD],
+    ]);
+  });
+  test("a cd in a pipe or in the background", () => {
+    assertDirs([
+      ["cd /B | cat; git commit", CWD],
+      ["echo x | cd /B; git commit", null],
+      ["cd /B & git commit", null],
+      ["cd /B && make & git commit", null],
+      ["make & git commit", CWD],
+      ["{ cd /B; make; } | tail; git commit", null],
+      ["{ cd /B; make; }; git commit", "/B"],
+      ["cd /B &&\n git commit", "/B"],
+    ]);
+  });
+  test("a function body runs in an unknown folder", () => {
+    assertDirs([
+      ["go() { cd /B; }; go; git commit", null],
+      ['go() { cd "$1"; }\ngo /B\ngit commit', null],
+      ["f() { git commit; }; f", null],
+      ["f() { make; }; git commit", CWD],
+      ["list=(); (git commit)", CWD],
+    ]);
+  });
+  test("a target with a wildcard, more than one word or an option is not known", () => {
+    for (const cd of ["cd /B*", "cd /{B,C}", "cd /B /C", "cd -P /B", "cd --", "cd -- -"]) assert.equal(commitDir(`${cd}; git commit`), null, cd);
+  });
+  test("a text that the reader cannot follow has no known folder", () => {
+    assertDirs([
+      ["case $x in a) cd /B;; esac; git commit", null],
+      ["(cd /B; case $x in a) git commit;; esac)", null],
+      ["git commit; case $x in a) cd /B;; esac", CWD],
+      ["for d in a b; do git commit; case $d in a) cd /B;; esac; done", null],
+      ["x=$(case $y in a) echo;; esac); git commit", null],
+      ["make); git commit", null],
+      ["git commit; fi", null],
+      ["git commit -m 'open", null],
+      ['git commit -m "$(open', null],
+    ]);
+  });
+});
+
+describe("folderAfter", () => {
+  test("an absolute path, a relative one, the root, and a folder that is already the target", () => {
+    assert.equal(folderAfter(CWD, "/B/"), "/B");
+    assert.equal(folderAfter(CWD, "../x"), "/A/x");
+    assert.equal(folderAfter(CWD, "/"), "/");
+    assert.equal(folderAfter("/A/work", "work"), "/A/work");
+  });
+  test("null: the folder or the target is not known", () => {
+    for (const [dir, target] of [[null, "sub"], [CWD, null], [CWD, "a*"]]) assert.equal(folderAfter(dir, target), null);
+    assert.equal(folderAfter(null, "/B"), "/B");
+  });
+});
+
+describe("cost", () => {
+  test("a long command is read in linear time", () => {
+    for (const c of ["(".repeat(5000), "$(".repeat(2000), "((".repeat(3000), "cat <<E\n".repeat(3000), "`".repeat(9999), "if ".repeat(9999), "for x in a; do cd b; ".repeat(2000), "a ".repeat(50000)]) {
+      const start = Date.now();
+      read(c);
+      withoutHeredocs(c);
+      assert.ok(Date.now() - start < 1000, c.slice(0, 20));
+    }
+  });
+});
