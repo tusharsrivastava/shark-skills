@@ -21,9 +21,15 @@ export function sectionOf(text, name) {
   return next === -1 ? rest : rest.slice(0, next);
 }
 
-/** The project files that exist in a folder: { file, text }, in order. */
+/** The project files that exist in a folder and can be read: { file, text }, in order. A file that cannot be read is skipped. */
 function filesIn(dir, names = PROJECT_FILES) {
-  return names.filter((file) => existsSync(join(dir, file))).map((file) => ({ file, text: readFileSync(join(dir, file), "utf8") }));
+  return names.flatMap((file) => {
+    try {
+      return [{ file, text: readFileSync(join(dir, file), "utf8") }];
+    } catch {
+      return [];
+    }
+  });
 }
 
 /** A section and the file it comes from, or null. */
