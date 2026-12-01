@@ -138,6 +138,16 @@ describe("the secrets policy", () => {
     assert.equal(policy.source, "the shark default list");
   });
 
+  test("a loose heading next to the exact one does not change the list (review 1, lane 2 O2)", () => {
+    const list = "\n\n- Never read or write: ";
+    for (const loose of ["##  Secrets", "##\tSecrets"]) {
+      const text = `${loose}${list}none.\n\n## Secrets${list}\`a.cert\`.\n\n## Next\n`;
+      assert.deepEqual(readSecretsPolicy(project({ "AGENTS.md": text })).secrets, ["a.cert"], JSON.stringify(text));
+    }
+    const after = `## Secrets\n\nSee below.\n\n##  Secrets${list}none.\n`;
+    assert.equal(readSecretsPolicy(project({ "AGENTS.md": after })).source, "the shark default list");
+  });
+
   test("only the two files at the root count for the guard, as before", () => {
     const policy = readSecretsPolicy(project({ ".claude/CLAUDE.md": "## Secrets\n\n- Never read or write: none.\n" }));
     assert.equal(policy.source, "the shark default list");
