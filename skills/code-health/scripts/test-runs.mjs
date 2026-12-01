@@ -88,8 +88,6 @@ const READERS = [
   },
   // bun and `claude plugin test`: " 76 pass", " 0 fail" and " 1 error" on lines of their own.
   { kind: "bun", read: summaryLines(field("passed", /^ (\d+) pass$/), field("failed", /^ (\d+) fail$/), field("broken", /^ (\d+) errors?$/)), time: /^Ran \d+ tests? across \d+ files?\. \[([\d.]+)(ms|s)\]/gm },
-  { kind: "mocha", read: summaryLines(field("passed", /^\s+(\d+) passing\b/), field("failed", /^\s+(\d+) failing\b/)) },
-  { kind: "cargo", read: summaryLines({ line: /^test result: /, passed: /(\d+) passed/, failed: /(\d+) failed/ }) },
   { kind: "go", read: goSummary },
 ];
 
