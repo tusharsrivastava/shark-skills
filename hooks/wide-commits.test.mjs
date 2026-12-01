@@ -70,16 +70,29 @@ describe("decide", () => {
     assert.equal(decide(bash(ws, "gh pr create --fill"), {}), null, "no cd: the workspace itself");
   });
 
-  test("a folder from a variable, ~ or a substitution is not the session folder: the user is asked", () => {
+  // Changed expectation (D-20261201-beb8, row W1): the session branch decides for a folder that is not known.
+  test("W1: an unknown folder asks only when the session branch has a wide commit", () => {
     const api = repo(6);
-    const clean = repo(1); // the session repository: nothing wide there
-    for (const cd of ['cd "$WT"', "cd ~/api", "cd $(pwd)/api", "cd `pwd`", "cd -", "cd"]) {
-      const reason = decide(bash(clean, `WT=${api}; ${cd} && gh pr create --fill`), {});
-      assert.match(reason ?? "", /folder of this command.*variable/, cd);
-      assert.doesNotMatch(reason, /f0\.js|everything at once/, cd);
+    const clean = repo(1);
+    for (const cd of ['cd "$WT"', "cd $(pwd)/api", "cd `pwd`", "cd -", "cd", `pushd ${api}`]) {
+      for (const join of [" && ", "\n"]) {
+        assert.equal(decide(bash(clean, `WT=${api}; ${cd}${join}gh pr create --fill`), {}), null, cd);
+        const reason = decide(bash(api, `${cd}${join}gh pr create --fill`), {});
+        assert.match(reason ?? "", /everything at once.*folder of this command is not known/, cd);
+      }
     }
     assert.notEqual(decide(bash(clean, `cd "$WT"; cd "${api}" && gh pr create --fill`), {}), null, "a literal path after it is known");
     assert.match(decide(bash(clean, `cd "${api}" && gh pr create --fill`), {}), /everything at once/, "a quoted path is a path");
+  });
+
+  test("W1: a cd on its own line, quoted text and a heredoc are read as the shell reads them", () => {
+    const api = repo(6);
+    const clean = repo(1);
+    assert.match(decide(bash(clean, `set -e\ncd "${api}"\ngh pr create --fill`), {}) ?? "", /everything at once/);
+    assert.equal(decide(bash(api, 'git commit -m "then gh pr create --fill"'), {}), null);
+    assert.equal(decide(bash(api, "cat > n.md <<'EOF'\ngh pr create --fill\nEOF"), {}), null);
+    assert.notEqual(decide(bash(api, 'gh pr create --base "main" --fill'), {}), null);
+    assert.equal(decide(bash(api, "gh pr create --base=work --fill"), {}), null, "the base is this branch: no commit of its own");
   });
 
   test("an unknown folder is silent where the hook would not check: no git, or the hook is off", () => {

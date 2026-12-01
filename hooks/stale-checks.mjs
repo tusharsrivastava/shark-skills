@@ -9,72 +9,70 @@
  *   same state again asks the user, so a check that cannot run never locks a commit. A push or a pull request asks.
  * - A commit of a part: the tests must have passed on the staged source itself (skills/commit-blocks verify-staged.mjs),
  *   not only on the working folder, which still holds the rest.
+ * - A folder that the command does not give (`cd "$WT"`): each repository that the command can mean is checked, and the
+ *   first one with a reason answers (D-20261201-beb8, D-20261201-f4f3). It is silent when all are clean, and when
+ *   LIMIT_MS is over. With more than MAX_CANDIDATES the user is asked.
+ *
+ * Not seen: a commit in `sh -c "..."`, `eval`, an alias, a function of a file, or `"$(...)"` in double quotes; a commit
+ * that another program starts (`env git commit`, `command git commit`); and a folder that `command cd` changes.
  */
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { withoutHeredocs } from "../skills/code-health/scripts/shell.mjs";
-import { baseOf, dirOf, stepDir } from "./wide-commits.mjs";
-import { fileList, isReviewed, reviewCommand } from "./health-review.mjs";
+import { findRoot } from "../skills/code-health/scripts/project.mjs";
+import { stepsOf } from "../skills/code-health/scripts/shell.mjs";
+import { gitStepsOf } from "./git-steps.mjs";
+import { baseOf } from "./wide-commits.mjs";
+import { fileList, isReviewed, reviewCommand, workspaceRepos } from "./health-review.mjs";
 import { isMain } from "../skills/code-health/scripts/main.mjs";
 
-// At the start of a command step: `git [options] commit|push`, or `gh pr create`. Env assignments may come first.
-const STEP = String.raw`(?:^|[;&|(\n]\s*)\s*(?:\w+=\S*\s+)*`;
-const ARG = String.raw`(?:"[^"]*"|'[^']*'|\S+)`;
-const GIT = String.raw`git\s+(?:-[Cc]\s+${ARG}\s+)*`;
-const REST = String.raw`(?=[\s;&|)]|$)(?![^;&|\n]*--dry-run)`;
-const KINDS = {
-  commit: new RegExp(`${STEP}${GIT}commit${REST}`),
-  push: new RegExp(`${STEP}${GIT}push${REST}`),
-  pr: new RegExp(`${STEP}gh\\s+pr\\s+create${REST}`),
-};
+const KINDS = ["commit", "push", "pr"];
+const MAX_CANDIDATES = 5;
+const LIMIT_MS = 4000;
 
-/** The command without heredoc bodies and quoted text, where the words are not commands. */
-const bare = (command) =>
-  withoutHeredocs(command).replace(/'[^']*'|"(?:\\.|[^"\\])*"/g, "Q");
+/** The steps that this hook checks: one for each kind and folder, in the order of KINDS. */
+function checkedSteps(steps) {
+  const real = steps.filter(({ args }) => !args.includes("--dry-run"));
+  const isFirst = ({ kind, dir }, i, all) => all.findIndex((s) => s.kind === kind && s.dir === dir) === i;
+  return KINDS.flatMap((kind) => real.filter((step) => step.kind === kind)).filter(isFirst);
+}
 
 /** What the command does that this hook checks: "commit", "push", "pr". */
-export const kindsOf = (command) => Object.keys(KINDS).filter((kind) => KINDS[kind].test(bare(command)));
+export const kindsOf = (command) => [...new Set(checkedSteps(gitStepsOf(stepsOf(command, "/"))).map(({ kind }) => kind))];
 
-function git(cwd, args) {
+function gitOutput(cwd, args) {
   const r = spawnSync("git", args, { cwd, encoding: "utf8" });
-  return r.status === 0 ? r.stdout.trim() : "";
+  return r.status === 0 ? r.stdout : "";
 }
 
-/** A word of the command without its quotes. */
-const unquote = (word) => word.replace(/^(["'])(.*)\1$/, "$2");
+const git = (cwd, args) => gitOutput(cwd, args).trim();
 
-/**
- * The folder of a checked command: its `cd` steps, then each `git -C`, read from the command as typed (a quoted path is
- * a path). Null when a folder comes from a variable, `~` or a substitution: it cannot be known, and the gate must not
- * decide on the session repository then.
- */
-function folderOf(command, cwd, kind) {
-  const dir = dirOf(command, cwd, KINDS[kind]);
-  const step = KINDS[kind].exec(command)?.[0];
-  if (dir === null || step === undefined) return null;
-  return [...step.matchAll(new RegExp(`-C\\s+(${ARG})`, "g"))].reduce((d, m) => stepDir(d, unquote(m[1])), dir);
-}
+/** The paths that a git list gives. */
+const paths = (root, [name, ...args]) => gitOutput(root, [name, "-z", ...args]).split("\0").filter(Boolean);
+const untrackedPaths = (root) => paths(root, ["ls-files", "--others", "--exclude-standard"]);
+const changedPaths = (root, ...args) => paths(root, ["diff", "--name-only", "--no-renames", ...args]);
 
 /** The commit that the pushed work starts from: the upstream of the branch, else the main branch. */
-function pushBase(command, dir, kind) {
+function pushBase(steps, dir, kind) {
   const upstream = kind === "pr" ? "" : git(dir, ["merge-base", "HEAD", "@{upstream}"]);
-  return upstream || baseOf(command, dir);
+  return upstream || baseOf(steps.filter((step) => step.dir === dir), dir);
 }
 
-const lines = (text) => text.split("\n").filter(Boolean);
+const isAdd = ({ kind }) => kind === "add";
+const COMMITS_ALL = /^(-[a-ln-z]*a[a-z]*|--all)$/;
+const isCommitOfAll = ({ kind, args }) => kind === "commit" && args.some((word) => COMMITS_ALL.test(word ?? ""));
 
-const COMMITS_ALL = /\bcommit\b[^;&|\n]*\s(-[a-z]*a[a-z]*|--all)(\s|$)/;
-
-/** Whether the command stages files itself. */
-const addsFiles = (text) => /\bgit\s+[^;&|\n]*\badd\b/.test(text) || COMMITS_ALL.test(text);
+/** The steps that stage files in a repository. */
+function stagingSteps(steps, { dir, root }) {
+  const isHere = (step) => step.dir === dir || git(step.dir, ["rev-parse", "--show-toplevel"]) === root;
+  return steps.filter((step) => (isAdd(step) || isCommitOfAll(step)) && isHere(step));
+}
 
 /** The files that a commit can hold: the staged ones, or every change when the command adds files itself. */
-function commitFiles(command, root) {
-  if (!addsFiles(bare(command))) return lines(git(root, ["diff", "--cached", "--name-only", "--no-renames"]));
-  return [...lines(git(root, ["diff", "--name-only", "--no-renames", "HEAD"])), ...lines(git(root, ["ls-files", "--others", "--exclude-standard"]))];
+function commitFiles(staging, root) {
+  return staging.length ? [...changedPaths(root, "HEAD"), ...untrackedPaths(root)] : changedPaths(root, "--cached");
 }
 
 /** What the review says about some files: what is not done, and what is open. */
@@ -107,28 +105,29 @@ function testParts(h, project, staging) {
 }
 
 /** Whether a path is one of the paths that the command adds, or in one of its folders. */
-const isAdded = (path, added) => added.some((p) => path === p || path.startsWith(`${p}/`));
+const isAdded = (path, added) => added.some((p) => p === "" || path === p || path.startsWith(`${p}/`));
 
-/** The paths that `git add` steps name, relative to the root; null when a step chooses hunks or a path has a wildcard. */
-function addedPaths(text, dir, root) {
-  const words = [...text.matchAll(/\bgit\s+(?:-C\s+\S+\s+)?add\s+([^;&|\n]*)/g)].flatMap((m) => m[1].trim().split(/\s+/));
-  if (words.some((w) => /^(-p|--patch|-i|--interactive|-e|--edit|-N|--intent-to-add|Q)$|[*?$[`]/.test(w))) return null;
+const CHOOSES_PARTS = /^(-p|--patch|-i|--interactive|-e|--edit|-N|--intent-to-add)$/;
+const isUnknownPath = (word) => word === null || CHOOSES_PARTS.test(word) || /[*?[]/.test(word);
+
+/** The paths that a `git add` step names, relative to the root; null when it chooses hunks or a path is not known. */
+function addedPaths({ args, dir }, root) {
+  if (args.some(isUnknownPath)) return null;
   const here = existsSync(dir) ? realpathSync(dir) : dir; // git gives the root without symbolic links
-  if (words.some((w) => /^(-A|--all)$/.test(w)) && words.every((w) => w.startsWith("-"))) return [""];
-  return words.filter((w) => !w.startsWith("-")).map((w) => relative(root, resolve(here, w)));
+  const named = args.filter((word) => !word.startsWith("-"));
+  if (!named.length && args.some((word) => /^(-A|--all)$/.test(word))) return [""];
+  return named.map((word) => relative(root, resolve(here, word)));
 }
 
 /** What a commit command stages: "staged" (the index as it is), "all" (every changed source file) or "part" (not known). */
-function stagingOf(command, { dir, root, isSource }) {
-  const text = bare(command);
-  if (!addsFiles(text)) return "staged";
-  const untracked = lines(git(root, ["ls-files", "--others", "--exclude-standard"])).filter(isSource);
-  const changed = [...lines(git(root, ["diff", "--name-only", "--no-renames"])).filter(isSource), ...untracked];
-  const added = /\bgit\s+[^;&|\n]*\badd\b/.test(text) ? addedPaths(text, dir, root) : [];
-  if (added === null) return "part";
-  const isAll = (path) => added.includes("") || isAdded(path, added);
-  const rest = changed.filter((path) => !isAll(path));
-  const left = COMMITS_ALL.test(text) ? rest.filter((path) => untracked.includes(path)) : rest;
+function stagingOf(staging, root, isSource) {
+  if (!staging.length) return "staged";
+  const untracked = untrackedPaths(root).filter(isSource);
+  const changed = [...changedPaths(root).filter(isSource), ...untracked];
+  const added = staging.filter(isAdd).map((step) => addedPaths(step, root));
+  if (added.includes(null)) return "part";
+  const rest = changed.filter((path) => !isAdded(path, added.flat()));
+  const left = staging.some(isCommitOfAll) ? rest.filter((path) => untracked.includes(path)) : rest;
   return left.length ? "part" : "all";
 }
 
@@ -147,11 +146,12 @@ function isNewState(project, text) {
 }
 
 /** The answer before a commit, or null. */
-function commitAnswer(h, project, command, dir) {
-  const files = commitFiles(command, project.root).filter(h.isSource);
+function commitAnswer(h, project, steps, dir) {
+  const staging = stagingSteps(steps, { dir, root: project.root });
+  const files = commitFiles(staging, project.root).filter(h.isSource);
   if (!files.length) return null;
   const review = reviewParts(h, project, "HEAD", new Set(files));
-  const tests = testParts(h, project, stagingOf(command, { dir, root: project.root, isSource: h.isSource }));
+  const tests = testParts(h, project, stagingOf(staging, project.root, h.isSource));
   const open = [...tests.open, ...review.open];
   const todo = [...review.todo, ...tests.todo];
   if (!open.length && !todo.length) return null;
@@ -162,43 +162,102 @@ function commitAnswer(h, project, command, dir) {
 }
 
 /** The answer before a push or a pull request, or null. */
-function pushAnswer(h, project, command, { dir, kind }) {
-  const base = pushBase(command, dir, kind);
+function pushAnswer(h, project, steps, { dir, kind }) {
+  const base = pushBase(steps, dir, kind);
   if (!base) return null;
-  const pushed = new Set(lines(git(project.root, ["diff", "--name-only", "--no-renames", base, "HEAD"])));
+  const pushed = new Set(changedPaths(project.root, base, "HEAD"));
   const { todo, open } = reviewParts(h, project, base, pushed);
   const reason = [...open, ...todo].join("; ");
   return reason ? { decision: "ask", reason } : null;
 }
 
-const UNKNOWN_FOLDER =
-  "the folder of this command comes from a variable, `~` or a substitution, so the gate cannot tell which repository it is for. Run it with a literal path, or approve";
+const isChecked = (h, project) => isReviewed(h, project) && Boolean(project.gitDir);
 
-/** The question for a command whose folder is not known; null where shark checks nothing (the session project is not opted in). */
-function unknownFolderAnswer(h, cwd) {
-  const project = h.loadProject(cwd);
-  return isReviewed(h, project) && project.gitDir ? { decision: "ask", reason: UNKNOWN_FOLDER } : null;
+/** The answer for a checked step in a folder, or null. A step with a folder that is not known counts for this folder. */
+function answerIn({ h, steps }, kind, dir) {
+  const project = h.loadProject(dir);
+  if (!isChecked(h, project)) return null;
+  const here = steps.map((step) => (step.dir === null ? { ...step, dir } : step));
+  return kind === "commit" ? commitAnswer(h, project, here, dir) : pushAnswer(h, project, here, { dir, kind });
 }
 
-/** The decision for a call and its reason, or null. */
-export async function decide(input) {
-  const command = input?.tool_input?.command;
-  if (input?.tool_name !== "Bash" || typeof command !== "string") return null;
-  const kinds = kindsOf(command);
-  if (!kinds.length) return null;
-  const h = await import("../skills/code-health/scripts/health.mjs");
-  for (const kind of kinds) {
-    const dir = folderOf(command, input.cwd || process.cwd(), kind);
-    const answer = dir === null ? unknownFolderAnswer(h, input.cwd || process.cwd()) : answerFor(h, command, { kind, dir });
-    if (answer) return { ...answer, reason: `shark code-health, before this ${kind === "pr" ? "pull request" : kind}: ${answer.reason}.` };
+const UNKNOWN_FOLDER =
+  "the folder of this command comes from a variable, `~` or a substitution, so the gate cannot tell which repository it is for. Run it with a literal path, or approve";
+const LITERAL_PATH = "The folder of this command is not known, so this repository can be another one. If it is, run it with a literal path";
+
+function isFolder(path) {
+  try {
+    return statSync(path).isDirectory();
+  } catch {
+    return false;
+  }
+}
+
+/** The folders that a command names in its words and assignments. */
+function namedFolders(shellSteps, cwd) {
+  const named = shellSteps.flatMap(({ words, env, dir }) => {
+    const texts = [...Object.values(env), ...words].filter((text) => text !== null);
+    return texts.flatMap((text) => [text, text.slice(text.indexOf("=") + 1)]).map((text) => resolve(dir ?? cwd, text));
+  });
+  return [...new Set(named)].filter(isFolder);
+}
+
+/** The repository of a folder, or null. */
+function repositoryOf(dir) {
+  const root = findRoot(dir);
+  return existsSync(join(root, ".git")) ? realpathSync(root) : null;
+}
+
+/** The repositories that a command with an unknown folder can mean: of the session, of the folders that it names, of the workspace. */
+function candidates({ h, shellSteps, cwd }) {
+  const folders = [cwd, ...namedFolders(shellSteps, cwd), ...workspaceRepos(h.loadProject(cwd))];
+  return [...new Set(folders.map(repositoryOf))].filter((root) => root !== null);
+}
+
+/** The answer for a step with an unknown folder: of the first candidate repository with a reason, or null. */
+function unknownFolderAnswer(gate, kind) {
+  const { h } = gate;
+  const roots = candidates(gate);
+  if (roots.length > MAX_CANDIDATES) return roots.some((root) => isChecked(h, h.loadProject(root))) ? { decision: "ask", reason: UNKNOWN_FOLDER } : null;
+  for (const root of roots) {
+    if (gate.isLate()) return null;
+    const answer = answerIn(gate, kind, root);
+    if (answer) return { ...answer, reason: `${root}: ${answer.reason}. ${LITERAL_PATH}` };
   }
   return null;
 }
 
-function answerFor(h, command, { kind, dir }) {
-  const project = h.loadProject(dir);
-  if (!isReviewed(h, project) || !project.gitDir) return null;
-  return kind === "commit" ? commitAnswer(h, project, command, dir) : pushAnswer(h, project, command, { dir, kind });
+const NAMES = { commit: "commit", push: "push", pr: "pull request" };
+
+/** The answer for a checked step, or null. */
+function answerFor(gate, { kind, dir }) {
+  const answer = dir === null ? unknownFolderAnswer(gate, kind) : answerIn(gate, kind, dir);
+  return answer && { ...answer, reason: `shark code-health, before this ${NAMES[kind]}: ${answer.reason}.` };
+}
+
+/** Whether the time of the candidate check is over; the first candidate is always checked. */
+function timeLimit(now) {
+  const end = now() + LIMIT_MS;
+  let checked = 0;
+  return () => checked++ > 0 && now() >= end;
+}
+
+/** The decision for a call and its reason, or null. `now` gives the time in milliseconds. */
+export async function decide(input, { now = () => performance.now() } = {}) {
+  const command = input?.tool_input?.command;
+  if (input?.tool_name !== "Bash" || typeof command !== "string") return null;
+  const isLate = timeLimit(now);
+  const cwd = input.cwd || process.cwd();
+  const shellSteps = stepsOf(command, cwd);
+  const steps = gitStepsOf(shellSteps);
+  const checked = checkedSteps(steps);
+  if (!checked.length) return null;
+  const gate = { h: await import("../skills/code-health/scripts/health.mjs"), shellSteps, steps, cwd, isLate };
+  for (const step of checked) {
+    const answer = answerFor(gate, step);
+    if (answer) return answer;
+  }
+  return null;
 }
 
 function main() {
