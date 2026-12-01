@@ -42,7 +42,7 @@ import { scanMarkers } from "./markers.mjs";
 import { cells, findRoot, projectFile, projectText, readCommands, repositories, sectionOf, unquote } from "./project.mjs";
 import { readReviewed, recordReviewed, reviewState, signatures } from "./reviewed.mjs";
 import { isOnlyStep, readTestSteps, rowsOf } from "./test-runs.mjs";
-import { fold, isCounted, isRed, isTestRun, stateOf } from "./test-record.mjs";
+import { foldAll, isCounted, isRed, isTestRun, stateOf } from "./test-record.mjs";
 // Other skills reach languages.mjs through this shared file (.dependency-cruiser.cjs, SHARED): doctor uses them.
 export { readCommands, repositories } from "./project.mjs";
 export { coveredLanguages, isSource, LANGS, mainLanguages, SECURITY_TOOLS, securityProgram, STARTER_RULES } from "./languages.mjs";
@@ -1037,6 +1037,21 @@ const failedRun = (run) => ({ ...run, exit: "failed", failing: true, ...(run.pas
 /** The text of the command of a run key. */
 const commandOfKey = (key) => key.split("|").slice(1).join("|");
 
+/** The runs of a staged command, with the folder of each relative to the worktree; a failed command with no red run makes each run red. */
+function stagedRuns(found, { dir, exit }) {
+  const isFailed = exit !== 0 && !found.some(isRed);
+  const at = Date.now();
+  return found.map((run) => ({ ...inWorktree(isFailed ? failedRun(run) : run, dir), at }));
+}
+
+/** The entry of a staged part: its state ("green", "red" or "partial"), the coverage or ranNoTest that goes with it, and its runs. */
+function stagedEntry(project, runs, { command, at }) {
+  const own = stateOf([...runs.values()], gateKeysOf(project));
+  const state = own.state === "stale" ? "partial" : own.state;
+  const facts = state === "green" ? { coverage: own.coverage } : own.ranNoTest ? { ranNoTest: true } : {};
+  return { state, ...facts, command, at, runs: Object.fromEntries(runs) };
+}
+
 /**
  * Records the tests of a staged part that ran alone (skills/commit-blocks verify-staged.mjs). The run folds into the runs
  * of the same staged part, as a run of the working record does (test-record.mjs). Returns "green" (with its `coverage`),
@@ -1045,24 +1060,14 @@ const commandOfKey = (key) => key.split("|").slice(1).join("|");
  */
 export function recordStagedRun(project, { code, command, output, exit, dir }) {
   const found = readTestSteps(command, output, testRows(project), dir, exit === 0 ? "ok" : "failed");
-  if (!found.length) return null;
-  const isFailed = exit !== 0 && !found.some(isRed);
-  const at = Date.now();
-  const fresh = found.map((run) => ({ ...inWorktree(isFailed ? failedRun(run) : run, dir), at }));
-  let runs = new Map(Object.entries(readStagedRuns(project)[code]?.runs ?? {}));
-  let cleared = 0;
-  for (const run of fresh) {
-    const next = fold(runs, run);
-    runs = next.runs;
-    cleared += next.cleared.length;
-  }
-  if (!fresh.some(isTestRun) && !cleared) return null;
-  const own = stateOf([...runs.values()], gateKeysOf(project));
-  const state = own.state === "stale" ? "partial" : own.state;
-  const facts = state === "green" ? { coverage: own.coverage } : own.ranNoTest ? { ranNoTest: true } : {};
+  const fresh = stagedRuns(found, { dir, exit });
+  const before = new Map(Object.entries(readStagedRuns(project)[code]?.runs ?? {}));
+  const { runs, cleared } = foldAll(before, fresh);
+  if (!fresh.some(isTestRun) && !cleared.length) return null;
+  const entry = stagedEntry(project, runs, { command, at: Date.now() });
   const kept = Object.entries(readStagedRuns(project)).filter(([old]) => old !== code).slice(1 - STAGED_KEPT);
-  writeJson(stagedRunFile(project), Object.fromEntries([...kept, [code, { state, ...facts, command, at, runs: Object.fromEntries(runs) }]]));
-  return state;
+  writeJson(stagedRunFile(project), Object.fromEntries([...kept, [code, entry]]));
+  return entry.state;
 }
 
 /** The command of a red run of a staged part, or null when none is red. */
@@ -1128,12 +1133,8 @@ function recordRuns(project, found, ms) {
   if (!found.length) return null;
   const code = sourceFingerprint(project);
   const fresh = found.map(({ root: _root, ...run }) => ({ ms, ...run, at: Date.now(), code }));
-  let runs = new Map(Object.entries(readRecord(project)?.runs ?? {}).filter(([, old]) => old.code === code && old.key));
-  const cleared = fresh.flatMap((run) => {
-    const next = fold(runs, run);
-    runs = next.runs;
-    return next.cleared;
-  });
+  const before = new Map(Object.entries(readRecord(project)?.runs ?? {}).filter(([, old]) => old.code === code && old.key));
+  const { runs, cleared } = foldAll(before, fresh);
   const tests = fresh.filter(isTestRun);
   if (!tests.length) return cleared.length ? showAfter(project, runs) : null;
   return saveRecord(project, shownRun(tests), runs);

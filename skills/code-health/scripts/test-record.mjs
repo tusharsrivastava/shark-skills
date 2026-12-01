@@ -60,6 +60,17 @@ export function fold(runs, run) {
   return { runs: next, cleared };
 }
 
+/** Folds a list of runs, in order, into the runs of a record. Returns the new runs and the keys that the runs cleared. */
+export function foldAll(runs, list) {
+  return list.reduce(
+    (acc, run) => {
+      const next = fold(acc.runs, run);
+      return { runs: next.runs, cleared: [...acc.cleared, ...next.cleared] };
+    },
+    { runs, cleared: [] },
+  );
+}
+
 const coverageOf = (runs) => (runs.some((run) => run.scope === "whole") ? "whole" : "partial");
 
 /** The runs of a `gate:*` row when the project has one, else all; never a part that is no test. */
