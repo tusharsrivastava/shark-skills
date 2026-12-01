@@ -2,11 +2,11 @@
 /**
  * shark hook (SessionStart): the kit, not the model, starts the operator (owner decision D-20261129-2fae).
  *
- * When the project's `## Session harness` (AGENTS.md, else CLAUDE.md, in the session folder) names `/shark:operator`,
- * it prints the operator skill as session context, for each source (startup, resume, clear, compact), so a compaction
+ * When the project's `## Session harness` (AGENTS.md, else CLAUDE.md, in the session folder) has the line
+ * `shark-operator-start: on` (owner decision D-20261201-6162), it prints the operator skill as session context, for each source (startup, resume, clear, compact), so a compaction
  * loads it again. It also records `{ session_id, source, at }` in `.git/shark-health/operator/<session>.json`, one for each session: the shark-overdrive
  * pane reads that marker to show "operator on". It only observes: it exits 0 on every error and prints nothing when
- * the harness does not name the operator.
+ * the harness does not start the operator.
  */
 import { readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
@@ -17,22 +17,24 @@ import { isMain } from "../skills/code-health/scripts/main.mjs";
 const PLUGIN_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const HEALTH = join(PLUGIN_ROOT, "skills/code-health/scripts/health.mjs");
 const SKILL = process.env.SHARK_OPERATOR_SKILL || join(PLUGIN_ROOT, "skills/operator/SKILL.md");
-const OPERATOR = "/shark:operator";
 
-/** A sentence that names the operator but holds it back: a ban, or a call only on a condition ("on call"). */
-const HOLDS_BACK = /\b(never|not|don't|only (when|if|while)|unless|on call|if the user|when the user|when asked)\b/i;
+const MARKER = /^[ \t]*(?:[-*][ \t]+)?shark-operator-start:[ \t]*(on|off)[ \t]*$/im;
+const TEMPLATE_START = "Invoke `/shark:operator` first";
 
-/** True when one sentence of the section tells the session to use the operator, with no ban and no condition. */
+/**
+ * True when the section starts the operator. The marker line `shark-operator-start: on|off` decides. Without one,
+ * only the kit's own sentence start does (white space collapsed, so a wrapped line still counts).
+ */
 function startsOperator(text) {
-  return text
-    .split(/(?<=[.!?])\s+|\n+/)
-    .some((sentence) => sentence.includes(OPERATOR) && !HOLDS_BACK.test(sentence));
+  const marker = MARKER.exec(text);
+  if (marker !== null) return marker[1].toLowerCase() === "on";
+  return text.replace(/\s+/g, " ").includes(TEMPLATE_START);
 }
 
 /**
  * True when the `## Session harness` section of the project (this folder, else its repository) tells the session to
- * use `/shark:operator` at the start. A mention that only bans it or calls it on a condition ("Theirs leads, shark on
- * call", "Never load ...") does not start it.
+ * use `/shark:operator` at the start: the marker line `shark-operator-start: on`, or with no marker the kit's template
+ * sentence. Any other text ("Theirs leads, shark on call", "Never load ...") does not start it.
  */
 export function harnessNamesOperator(cwd) {
   try {
@@ -58,7 +60,7 @@ export const MAX_CONTEXT = 9500;
 const TOO_LONG = "Invoke the Skill tool with skill `shark:operator` now, before your first answer; the full text is too long for the start hook.";
 
 /**
- * Returns the context text of one session start, or null when the harness does not name the operator.
+ * Returns the context text of one session start, or null when the harness does not start the operator.
  * The text is the lead line and the skill body, or the lead line and an ask to load the skill when it is over `limit`.
  */
 export function startContext(cwd, source, skillText, limit = MAX_CONTEXT) {

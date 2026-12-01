@@ -127,16 +127,19 @@ starts each session. Look for:
 | A skill or agent whose job is to run the session (names such as `orchestrat*`, `conductor`, `loop`, `operator`, `workflow`) | `.claude/skills/`, `.claude/agents/`. Read its description. |
 
 If you find none, the `## Session harness` section gets the template default: "Invoke `/shark:operator` first,
-before the first answer."
+before the first answer.", with the marker line `shark-operator-start: on`.
 
 If you find one, ask the user which one leads. Put the question in the message of step 7. Name the orchestrator and
 quote the rule or file where you found it. Give these choices:
 
-| Choice | `## Session harness` text | The existing start rule |
-| --- | --- | --- |
-| **Theirs leads, shark on call** (recommended: it keeps the workflow that the team has) | "This project's session harness is `/x`. Use `/shark:operator` only when the user asks, or when `/x` hands work to it. The shark agents and skills stay available. Working rules §1 (How a session runs) apply only while `/shark:operator` runs; the other Working rules apply to all work." | Stays as it is. |
-| **shark leads** | "Invoke `/shark:operator` first, before the first answer. The operator may hand a task to `/x` when the task fits it." | Must change, so that there is one start rule. Show the exact old line and the new line, and change it only after a yes. |
-| **Split by mode** | "Use `/x` for <the work the user names>. Use `/shark:operator` for <the rest>. Ask the user when a request fits both." | Stays, if it does not say "always first". If it does, handle it as in "shark leads". |
+| Choice | `## Session harness` text | Marker line | The existing start rule |
+| --- | --- | --- | --- |
+| **Theirs leads, shark on call** (recommended: it keeps the workflow that the team has) | "This project's session harness is `/x`. Use `/shark:operator` only when the user asks, or when `/x` hands work to it. The shark agents and skills stay available. Working rules §1 (How a session runs) apply only while `/shark:operator` runs; the other Working rules apply to all work." | `shark-operator-start: off` | Stays as it is. |
+| **shark leads** | "Invoke `/shark:operator` first, before the first answer. The operator may hand a task to `/x` when the task fits it." | `shark-operator-start: on` | Must change, so that there is one start rule. Show the exact old line and the new line, and change it only after a yes. |
+| **Split by mode** | "Use `/x` for <the work the user names>. Use `/shark:operator` for <the rest>. Ask the user when a request fits both." | `shark-operator-start: off` | Stays, if it does not say "always first". If it does, handle it as in "shark leads". |
+
+Write the marker line on its own line, after the text, in the `## Session harness` section. The hook reads only this
+line: `on` loads the operator at each session start, `off` does not.
 
 When an existing `## Session harness` section names a harness, keep it. Do not ask again.
 
@@ -238,7 +241,9 @@ If the target already has a `## Working rules` section with no markers, do not a
 difference against `working-rules.sh print`, and ask the user how to merge.
 
 The first Working rule says that the session harness runs first. The `## Session harness` section names it. When it
-names `/shark:operator`, the kit hook `hooks/operator-start.mjs` loads the operator at each session start.
+has the line `shark-operator-start: on`, the kit hook `hooks/operator-start.mjs` loads the operator at each session start.
+The line `shark-operator-start: off` stops it. A section with no marker line starts it only when it holds the sentence
+"Invoke `/shark:operator` first" of the kit template.
 
 ### 9. Write, set up the tools, and check
 

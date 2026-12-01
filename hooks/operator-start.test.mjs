@@ -3,7 +3,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, utimesSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { after, test } from "node:test";
+import { after, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { MAX_CONTEXT, skillBody, startContext } from "./operator-start.mjs";
 
@@ -146,20 +146,67 @@ test("a session id never leaves the marker folder", () => {
 // Each text that `/shark:init` can write for `## Session harness` (skills/init/SKILL.md, "Session harness" table).
 const initTexts = () => {
   const init = readFileSync(fileURLToPath(new URL("../skills/init/SKILL.md", import.meta.url)), "utf8");
-  const row = (name) => new RegExp(`\\*\\*${name}\\*\\*[^|]*\\| "([^"]*)"`).exec(init)[1];
+  const row = (name) => new RegExp(`\\*\\*${name}\\*\\*[^|]*\\| "([^"]*)" \\| \`(shark-operator-start: (?:on|off))\``).exec(init);
+  const dflt = /template default: "([^"]*)", with the marker line `(shark-operator-start: (?:on|off))`/.exec(init.replace(/\n(?!\n)/g, " "));
   return {
     onCall: row("Theirs leads, shark on call"),
     leads: row("shark leads"),
     split: row("Split by mode"),
-    dflt: /template default: "([^"]*)"/.exec(init.replace(/\n(?!\n)/g, " "))[1],
+    dflt,
   };
 };
+const harness = (text) => project({ "AGENTS.md": `## Session harness\n\n${text}\n` });
+const starts = (text) => startContext(harness(text), "startup", "BODY") !== null;
+const wrap = (text, width) => {
+  const lines = [];
+  let line = "";
+  for (const word of text.split(" ")) {
+    if (line && `${line} ${word}`.length > width) {
+      lines.push(line);
+      line = word;
+    } else line = line ? `${line} ${word}` : word;
+  }
+  return [...lines, line].join("\n");
+};
 
-test("the text that init writes for 'Theirs leads, shark on call' does not start the operator; the others do", () => {
+test("the text and the marker that init writes for each choice agree with the hook (O7)", () => {
   const t = initTexts();
-  const starts = (text) => startContext(project({ "AGENTS.md": `## Session harness\n\n${text}\n` }), "startup", "BODY");
-  assert.equal(starts(t.onCall), null);
-  for (const text of [t.leads, t.split, t.dflt]) assert.match(starts(text), /operator is on/, text);
+  for (const [name, expected] of [["onCall", false], ["leads", true], ["split", false], ["dflt", true]]) {
+    assert.ok(t[name], `init/SKILL.md has no text and marker for ${name}`);
+    const [, text, marker] = t[name];
+    assert.equal(starts(`${text}\n\n${marker}`), expected, name);
+  }
+  assert.deepEqual([t.onCall[2], t.leads[2], t.split[2], t.dflt[2]], ["shark-operator-start: off", "shark-operator-start: on", "shark-operator-start: off", "shark-operator-start: on"]);
+});
+
+describe("the operator start with and without a marker", () => {
+  test("the marker starts the operator (O1)", () => {
+    assert.equal(starts("Use `/x` for all work.\nshark-operator-start: on"), true);
+  });
+
+  test("the marker wins over the text (O2)", () => {
+    assert.equal(starts("Invoke `/shark:operator` first, before the first answer.\nshark-operator-start: off"), false);
+  });
+
+  test("a wrapped on-call text does not start the operator (O3)", () => {
+    const text = initTexts().onCall[1];
+    for (const name of ["/x", "/orchestrate", "/conductor", "/acme:conductor", "/delivery:session-conductor"])
+      for (const width of [72, 80, 120]) assert.equal(starts(wrap(text.replaceAll("/x", name), width)), false, `${name} at ${width}`);
+  });
+
+  test("the template sentence starts the operator (O4)", () => {
+    assert.equal(starts("Invoke `/shark:operator` first, before the first answer."), true);
+    assert.equal(starts("Invoke `/shark:operator` first,\nbefore the first answer."), true);
+    assert.equal(starts("Invoke `/shark:operator`\nfirst, before the first answer."), true);
+  });
+
+  test("a ban across a line break does not start it (O5)", () => {
+    assert.equal(starts("Never load\n`/shark:operator`."), false);
+  });
+
+  test("free text needs the marker (O6)", () => {
+    assert.equal(starts("Do not answer before you invoke `/shark:operator`."), false);
+  });
 });
 
 test("a harness that bans or conditions the operator does not start it", () => {
@@ -168,5 +215,5 @@ test("a harness that bans or conditions the operator does not start it", () => {
     "Do not invoke `/shark:operator`.",
     "Use `/shark:operator` only when the user asks.",
     "Use `/x`. Use `/shark:operator` unless `/x` is on.",
-  ]) assert.equal(startContext(project({ "AGENTS.md": `## Session harness\n\n${text}\n` }), "startup", "BODY"), null, text);
+  ]) assert.equal(starts(text), false, text);
 });
