@@ -235,16 +235,22 @@ const isRowOf = (text, { command, open }) => text === command || text.startsWith
 /** Whether a command has every command of the row of a key: the whole row. */
 const hasWholeRow = (steps, rows, key) => rows.filter((r) => r.key === key).every((r) => steps.some((s) => isRowOf(s.text, r)));
 
-/** The test run of one step, or null: its name, the kind of its summary, what it covers, and `part`: not the whole row. */
+/** The name of a run, and the command it starts with: the one of its row, else its runner. `part`: not the whole row. */
+function nameOf(row, runner, isWhole) {
+  if (!row) return { name: runner, base: runner };
+  return { name: row.key, base: row.command, ...(runner || isWhole ? {} : { part: true }) };
+}
+
+/** The test run of one step, or null: its name (nameOf), the kind of its summary, and what it covers. */
 function testOf({ text, dir }, rows, steps) {
   if (/\bverify-staged\.mjs\b/.test(text)) return null; // it runs tests on the staged part, and records them itself
-  const keyed = rows.find((r) => isRowOf(text, r));
+  const row = rows.find((r) => isRowOf(text, r));
   const { runner, kind, call } = runnerOf(text);
-  if (!keyed && !runner) return null;
-  const { prints, ...flags } = flagsOf(runner, text, text.slice(keyed?.command.length ?? 0));
+  if (!row && !runner) return null;
+  const { prints, ...flags } = flagsOf(runner, text, text.slice(row?.command.length ?? 0));
   if (prints) return null;
-  const part = keyed && !runner && !hasWholeRow(steps, rows, keyed.key) ? { part: true } : {};
-  return { name: keyed?.key ?? runner, base: keyed?.command ?? runner, ...part, kind, key: `${dir}|${text}`, dir, args: pathsOf(runner, text.slice((call || keyed.command).length)), ...flags };
+  const name = nameOf(row, runner, row && hasWholeRow(steps, rows, row.key));
+  return { ...name, kind, key: `${dir}|${text}`, dir, args: pathsOf(runner, text.slice((call || row.command).length)), ...flags };
 }
 
 const testsOf = (command, rows, cwd) => stepsOf(command, cwd).map((step, _, steps) => testOf(step, rows, steps)).filter(Boolean);
@@ -339,7 +345,13 @@ export const isRowPart = (run) => run.part === true && run.passed === null;
  */
 export function covers(wide, small) {
   if (wide.key === small.key) return true;
-  if (wide.narrow || wide.idle || wide.unknown || small.unknown || wide.dir !== small.dir || wide.name !== small.name || wide.base !== small.base) return false;
-  if (!wide.args.length) return true;
-  return small.args.length > 0 && small.args.every((a) => wide.args.some((w) => w === a || globOf(w).test(a)));
+  const isSure = ![wide.narrow, wide.idle, wide.unknown, small.unknown].some(Boolean);
+  const isSame = ["dir", "name", "base"].every((k) => wide[k] === small[k]);
+  return isSure && isSame && coversPaths(wide.args, small.args);
+}
+
+/** Whether the paths of a run hold all paths of another run; no path means everything. */
+function coversPaths(wide, small) {
+  if (!wide.length) return true;
+  return small.length > 0 && small.every((a) => wide.some((w) => w === a || globOf(w).test(a)));
 }
