@@ -131,7 +131,7 @@ Show, in this order, and nothing else:
    record each one in the decisions store, before you show it, with
    `node ${CLAUDE_PLUGIN_ROOT}/skills/handoff/scripts/decisions.mjs ask --scope review --question "<the decision>" --recommend "<the recommendation, and why>"`
    (add `--option` for each choice). Say its id. An intent that you take without the owner is recorded with
-   `ask --default`. The board of shark-overdrive shows the open entries in its Waiting block. When the owner answers,
+   `ask --default`. The board of shark-overdrive shows the open entries in its PROJECT block. When the owner answers,
    run `decisions.mjs answer <id> --answer "<the answer>"`, and then change the review file.
 4. One line with the counts of the Questions, Nits, Optionals, FYIs and Keeps, and the review file path. The owner
    opens the file for the rest (`/shark-read <file>` in shark-overdrive; `c` on a section starts a reply).
