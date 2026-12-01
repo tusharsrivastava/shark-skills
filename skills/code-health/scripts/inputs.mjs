@@ -46,7 +46,17 @@ const isInside = (path, root) => path === root || path.startsWith(`${root}/`);
 function stampOf(path) {
   const s = statOf(path);
   if (!s) return `${path}:gone`;
-  return s.isFile() && s.size <= MAX_HASHED ? `${path}:${hash(readFileSync(path))}` : `${path}:${s.size}:${s.mtimeMs}`;
+  const isHashed = s.isFile() && s.size <= MAX_HASHED;
+  return isHashed ? `${path}:${hash(readable(() => readFileSync(path), "unreadable"))}` : `${path}:${s.size}:${s.mtimeMs}`;
+}
+
+/** What `read` gives, or `none` for a file or folder that this user may not read: the analyzer reads as the same user. */
+function readable(read, none) {
+  try {
+    return read();
+  } catch {
+    return none;
+  }
 }
 
 /** An input file in the list of a walk; null when there are too many to read. */
@@ -71,7 +81,7 @@ function filesUnder(path, walk = { seen: new Set(), count: 0 }, isNamed = true) 
 /** The inputs in a folder (filesUnder). */
 function filesIn(path, walk) {
   const out = [];
-  for (const name of readdirSync(path).filter((n) => !SKIPPED.has(n))) {
+  for (const name of readable(() => readdirSync(path), []).filter((n) => !SKIPPED.has(n))) {
     const files = filesUnder(join(path, name), walk, false);
     if (files === null) return null;
     out.push(...files);

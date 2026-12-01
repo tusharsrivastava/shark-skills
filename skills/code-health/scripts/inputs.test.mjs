@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, describe, test } from "node:test";
@@ -137,5 +137,25 @@ describe("analysisInputs: what the stamp reads", () => {
     write(root, { "tool.json": "changed\n" });
     assert.equal(analysisInputs(root, [DEPCRUISE], run).stamp, first, "the same run keeps its value");
     assert.notEqual(analysisInputs(root, [DEPCRUISE], {}).stamp, first, "another run reads again");
+  });
+});
+
+// Seen 2026-12-01: a folder of an eval run that only its sandbox may read made the grade of this repository fail (EACCES).
+describe("what this user may not read", { skip: process.getuid?.() === 0 && "root reads every file" }, () => {
+  test("it is no input: no error, and a change of the permission changes the stamp", () => {
+    const root = folder({ "conf/a.yaml": "a\n", "conf/sealed/b.yaml": "b\n", "conf/secretless.yaml": "c\n" });
+    const cmd = "opengrep scan -f conf {file}";
+    const all = analysisInputs(root, [cmd]).stamp;
+    chmodSync(join(root, "conf/sealed"), 0o000);
+    chmodSync(join(root, "conf/secretless.yaml"), 0o000);
+    try {
+      const inputs = analysisInputs(root, [cmd]);
+      assert.equal(inputs.isListed, true);
+      assert.notEqual(inputs.stamp, all);
+    } finally {
+      chmodSync(join(root, "conf/sealed"), 0o755);
+      chmodSync(join(root, "conf/secretless.yaml"), 0o644);
+    }
+    assert.equal(analysisInputs(root, [cmd]).stamp, all);
   });
 });
