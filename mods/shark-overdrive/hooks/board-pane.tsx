@@ -65,13 +65,17 @@ const DECISIONS = 'skills/handoff/scripts/decisions.mjs'
 export const touchesStore = (command: string) => /\bdecisions\.mjs\b/.test(command)
 const HEALTH_SCRIPT = 'skills/code-health/scripts/health.mjs'
 
+// The id the kit's `decisions.mjs` makes (`D-<date>-<4 hex>`). An id goes into a prompt that the pane submits for the
+// person (the `e` key), so a line of the repository's store with another id is not a question (decision 10ef).
+const STORE_ID = /^D-\d{8}-[0-9a-f]{4}$/
+
 /** The questions in `decisions.mjs list --open --json` output; none for output that is not that list. */
 export function storeQuestions(json: string): Question[] {
   try {
     const list: unknown = JSON.parse(json)
     if (!Array.isArray(list)) return []
     return list
-      .filter((d): d is { id: string; question: string; status: string; recommend?: string } => typeof d?.id === 'string' && typeof d?.question === 'string')
+      .filter((d): d is { id: string; question: string; status: string; recommend?: string } => typeof d?.id === 'string' && STORE_ID.test(d.id) && typeof d?.question === 'string')
       .map(d => ({ id: d.id, text: d.question, isDefault: d.status === 'default', ...(d.recommend ? { recommend: d.recommend } : {}) }))
   } catch {
     return []
