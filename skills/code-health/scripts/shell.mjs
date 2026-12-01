@@ -364,6 +364,8 @@ class Walker {
     this.isLost = false;
     this.isBlind = false;
     this.steps = [];
+    this.named = new Set();
+    this.namedSteps = 0;
   }
 
   walk(tokens) {
@@ -444,7 +446,13 @@ class Walker {
 
   /** Whether an earlier step of the command, that is no `cd`, names the folder: the command makes it. */
   isMade(dir) {
-    return this.steps.some((s) => !CHANGES.has(s.words[0]) && s.dir !== null && s.words.some((w) => w !== null && resolve(s.dir, w) === dir));
+    for (; this.namedSteps < this.steps.length; this.namedSteps++) this.addNamed(this.steps[this.namedSteps]);
+    return this.named.has(dir);
+  }
+
+  addNamed({ words, dir }) {
+    if (CHANGES.has(words[0]) || dir === null) return;
+    for (const word of words) if (word !== null) this.named.add(resolve(dir, word));
   }
 
   /** Notes in a list that a step of it changed the folder. */

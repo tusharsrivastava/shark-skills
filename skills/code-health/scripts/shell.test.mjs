@@ -280,16 +280,23 @@ const SHAPES = {
   quoted: '"$(a)"'.repeat(LONG / 6),
   groups: "{ a; ".repeat(LONG / 5),
   loops: "for x in a; do cd b; ".repeat(LONG / 20),
+  missing: "cd /nope && git add a;".repeat(LONG / 22),
+  made: "mkdir " + "a ".repeat(LONG / 4) + ";" + "cd /nope;".repeat(LONG / 18),
 };
 
 describe("the reader takes linear time", () => {
   for (const [name, command] of Object.entries(SHAPES)) {
-    test(`${name}: ${LONG} characters in under 1 s`, () => {
+    const takes = (run) => {
       const start = Date.now();
-      read(command);
-      withoutHeredocs(command);
+      run();
       assert.ok(Date.now() - start < 1000, `${name} took ${Date.now() - start} ms`);
-    });
+    };
+    test(`${name}: ${LONG} characters in under 1 s`, () =>
+      takes(() => {
+        read(command);
+        withoutHeredocs(command);
+      }));
+    test(`${name}: ${LONG} characters in under 1 s, with folders that are not there`, () => takes(() => stepsOf(command, CWD, () => false)));
   }
 });
 
