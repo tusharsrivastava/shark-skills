@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, describe, test } from "node:test";
 import { loadProject, recordStagedRun, recordTestRun, stagedFingerprint } from "./health.mjs";
+import { fold, stateOf } from "./test-record.mjs";
 
 const dirs = [];
 after(() => dirs.forEach((d) => rmSync(d, { recursive: true, force: true })));
@@ -96,17 +97,82 @@ const classOf = (run) => {
 
 const keyText = (key) => key.split("|").slice(1).join("|");
 
-/** The two records: where each one is stored, how a run goes in, and the runs that it holds. The staged exit code is always known, so it has no `cut` run. */
+const RUN = { dir: "/", name: "g", base: "t", args: [], scope: "whole", narrow: false, idle: false, unknown: false, passed: 3, failed: 0 };
+const CLASS_FIELDS = {
+  red: { failed: 1 },
+  redExit: { passed: null, failed: null, cut: true, failing: true, exitOnly: true, exit: "failed" },
+  green: {},
+  none: { passed: 0 },
+  cut: { passed: null, failed: null, cut: true },
+};
+const OLD_FIELDS = { known: { scope: "part", args: ["a/b"] }, unknown: { scope: "unknown", unknown: true, args: ["a/b"] } };
+const RELATION_FIELDS = {
+  same: { key: "K" },
+  whole: { key: "W" },
+  cover: { key: "P", scope: "part", args: ["a"] },
+  narrow: { key: "N", scope: "part", narrow: true },
+  unknown: { key: "U", scope: "unknown", unknown: true },
+  otherRow: { key: "O", name: "h", base: "h" },
+};
+
+/** The cell of the table, from the runs that `fold` leaves. */
+function foldCell(kind, oldClass, newClass, relation) {
+  const old = { ...RUN, ...OLD_FIELDS[kind], ...CLASS_FIELDS[oldClass], key: "K" };
+  const sameFlags = relation === "same" ? OLD_FIELDS[kind] : {};
+  const run = { ...RUN, ...sameFlags, ...RELATION_FIELDS[relation], ...CLASS_FIELDS[newClass] };
+  const { runs } = fold(new Map([["K", old]]), run);
+  const token = (key) => (runs.has(key) ? classOf(runs.get(key)) : "-");
+  return relation === "same" ? token("K") : `${token("K")}+${token(run.key)}`;
+}
+
+describe("R0 fold table: every old entry, relation and new run, through fold", () => {
+  for (const [entry, rows] of Object.entries(TABLE)) {
+    const [oldClass, kind] = entry.split(" ");
+    test(entry, () => {
+      for (const [newClass, expected] of Object.entries(rows)) {
+        const cells = COLUMNS.map((relation) => foldCell(kind, oldClass, newClass, relation));
+        assert.deepEqual(cells, expected, `${entry} then ${newClass}: ${COLUMNS.join(", ")}`);
+      }
+    });
+  }
+
+  test("a run that only lists tests removes the red run of its own text and clears no other", () => {
+    const idle = { ...RUN, idle: true, scope: "part" };
+    const red = { ...idle, key: "I", ...CLASS_FIELDS.redExit };
+    assert.deepEqual([...fold(new Map([["I", red]]), { ...idle, key: "I" }).runs.keys()], []);
+    const other = { ...RUN, key: "K", ...CLASS_FIELDS.red };
+    assert.deepEqual([...fold(new Map([["K", other]]), { ...idle, key: "I" }).runs.keys()], ["K"]);
+  });
+});
+
+describe("the state of a list of runs", () => {
+  const run = (fields) => ({ ...RUN, key: "k", ...fields });
+  test("red wins, then a counted run of the gate, else stale", () => {
+    assert.deepEqual(stateOf([], ["g"]), { state: "stale", coverage: null });
+    assert.deepEqual(stateOf([run(CLASS_FIELDS.red), run({})], ["g"]), { state: "red", coverage: null });
+    assert.deepEqual(stateOf([run(CLASS_FIELDS.redExit)], ["g"]), { state: "red", coverage: null });
+    assert.deepEqual(stateOf([run({})], ["g"]), { state: "green", coverage: "whole" });
+    assert.deepEqual(stateOf([run({ scope: "part" })], ["g"]), { state: "green", coverage: "partial" });
+    assert.deepEqual(stateOf([run({ scope: "part" }), run({ key: "k2" })], ["g"]), { state: "green", coverage: "whole" });
+  });
+  test("a run that is no run of the gate, a part of a row and a run of no test are not green", () => {
+    assert.deepEqual(stateOf([run({ name: "h" })], ["g"]), { state: "stale", coverage: null });
+    assert.deepEqual(stateOf([run({ name: "h" })], []), { state: "green", coverage: "whole" });
+    assert.deepEqual(stateOf([run({ part: true, passed: null, cut: true, exit: "ok" })], ["g"]), { state: "stale", coverage: null });
+    assert.deepEqual(stateOf([run(CLASS_FIELDS.none)], ["g"]), { state: "stale", coverage: null, ranNoTest: true });
+    assert.deepEqual(stateOf([run(CLASS_FIELDS.cut)], ["g"]), { state: "stale", coverage: null });
+  });
+});
+
+/** One real cell for each relation, through each record: the wiring of recordTestRun and recordStagedRun. */
 const RECORDS = {
   working: {
     file: ".git/shark-health/tests.json",
-    classes: Object.keys(OUTPUTS),
     record: (dir, command, [output, exit]) => recordTestRun(dir, command, output, { exit }),
     runsOf: (text) => JSON.parse(text).runs,
   },
   staged: {
     file: ".git/shark-health/staged-tests.json",
-    classes: ["red", "redExit", "green", "none"],
     record: (dir, command, [output, exit]) => {
       const project = loadProject(dir);
       return recordStagedRun(project, { code: stagedFingerprint(project), command, output, exit: exit === "ok" ? 0 : 1, dir });
@@ -115,36 +181,30 @@ const RECORDS = {
   },
 };
 
-describe("R0 fold table: every old entry, relation and new run", () => {
-  for (const [name, { file, classes, record, runsOf }] of Object.entries(RECORDS)) {
+describe("R0 the record of each kind runs the same fold", () => {
+  for (const [name, { file, record, runsOf }] of Object.entries(RECORDS)) {
     describe(`the ${name} record`, () => {
       const dir = repo();
       const path = join(dir, file);
       const runs = () => (existsSync(path) ? runsOf(readFileSync(path, "utf8")) : {});
-
-      const cellOf = (snapshot, oldCommand, newCommand, newClass) => {
-        writeFileSync(path, snapshot);
-        record(dir, newCommand, OUTPUTS[newClass]);
-        const held = Object.entries(runs());
-        const token = (command) => {
-          const run = held.find(([key]) => keyText(key) === command)?.[1];
-          return run ? classOf(run) : "-";
-        };
-        return newCommand === oldCommand ? token(oldCommand) : `${token(oldCommand)}+${token(newCommand)}`;
+      const token = (command) => {
+        const run = Object.entries(runs()).find(([key]) => keyText(key) === command)?.[1];
+        return run ? classOf(run) : "-";
       };
 
-      for (const [entry, rows] of Object.entries(TABLE)) {
-        const [oldClass, kind] = entry.split(" ");
-        if (!classes.includes(oldClass)) continue;
-        test(entry, () => {
-          const old = OLD_COMMAND[kind];
+      for (const [oldClass, newClass] of [["red", "green"], ["redExit", "green"], ["green", "red"]]) {
+        test(`${oldClass} known, then ${newClass}: a cell for each relation`, () => {
+          const old = OLD_COMMAND.known;
           rmSync(path, { force: true });
           record(dir, old, OUTPUTS[oldClass]);
           const snapshot = readFileSync(path, "utf8");
-          for (const [newClass, expected] of Object.entries(rows).filter(([newClass]) => classes.includes(newClass))) {
-            const cells = COLUMNS.map((relation) => cellOf(snapshot, old, RELATIONS[relation](old), newClass));
-            assert.deepEqual(cells, expected, `${entry} then ${newClass}: ${COLUMNS.join(", ")}`);
-          }
+          const cells = COLUMNS.map((relation) => {
+            writeFileSync(path, snapshot);
+            const command = RELATIONS[relation](old);
+            record(dir, command, OUTPUTS[newClass]);
+            return command === old ? token(old) : `${token(old)}+${token(command)}`;
+          });
+          assert.deepEqual(cells, TABLE[`${oldClass} known`][newClass]);
         });
       }
 
