@@ -54,7 +54,7 @@ describe('the PROJECT block', () => {
     for (const [i, open] of TABS.entries()) {
       const next = TABS[(i + 1) % TABS.length] ?? 'questions'
       expect((await ui.find({ type: 'Text', text: /PROJECT/ }))?.text).toContain('1 open')
-      expect((await ui.find({ key: 'project-tabs' }))?.text.replace(/\s+/g, '')).toBe('Questions·1Todo·1Backlog·2')
+      expect((await ui.find({ key: 'project-tabs' }))?.text.replace(/\s+/g, '')).toBe('Questions·1│Todo·1│Backlog·2')
       const keys = (await ui.findAll({ type: 'Button' })).filter(b => b.props.hotkey === 'w').map(b => b.key)
       expect([open, keys]).toEqual([open, [`tab-${next}`]])
       await ui.press({ key: `tab-${next}` })
@@ -66,13 +66,14 @@ describe('the PROJECT block', () => {
   })
 
   // Seen 2026-12-02: "Todo · 4 Backlog · 2" read as "4 Backlog", and the list had no line above it.
-  test('three cells between the tabs, and an empty line under them where the block has the room', async ($, on) => {
+  test('a bar between the tabs, and an empty line under them where the block has the room', async ($, on) => {
     board = { ...baseBoard, questions: [], next: ['n'], backlog: ['b'] }
     setup(on)
     for (const [columns, label] of [[60, 'Todo · 1'], [46, 'Todo·1']] as const) {
       const ui = await $.ui.mount(pane(60, columns))
       await openTab(ui, 'questions')
-      expect((await ui.find({ key: 'project-tabs' }))?.props.gap).toBe(3)
+      expect((await ui.findAll({ type: 'Text', text: /^│$/ })).length).toBe(2)
+      expect((await ui.find({ key: 'project-tabs' }))?.text).toBe(` Questions${label.includes(' ') ? ' · ' : '·'}0 │${label}│${label.replace('Todo', 'Backlog')}`)
       expect((await ui.find({ key: 'tab-todo' }))?.props.label).toBe(label)
       expect((await ui.find({ key: 'project-list' }))?.props.marginTop).toBe(1)
       expect(await ui.find({ type: 'Text', text: /No open questions$/ })).toBeDefined()
@@ -92,8 +93,8 @@ describe('the PROJECT block', () => {
         await openTab(ui, open)
         const text = (await ui.find({ key: 'project-tabs' }))?.text ?? ''
         const labels = (await ui.findAll({ type: 'Button' })).filter(b => String(b.key).startsWith('tab-')).map(b => String(b.props.label))
-        const cells = [...text].length + 'w: '.length + 3 * (TABS.length - 1)
-        expect([open, labels.length, cells <= 42, text.replace(/\s+/g, '')]).toEqual([open, 2, true, `Questions·${n}Todo·${n}Backlog·${n}`])
+        const cells = [...text].length + 'w: '.length + 2 * (TABS.length - 1) // the gaps beside each bar
+        expect([open, labels.length, cells <= 42, text.replace(/\s+/g, '')]).toEqual([open, 2, true, `Questions·${n}│Todo·${n}│Backlog·${n}`])
       }
       await ui.unmount()
     }
@@ -145,7 +146,7 @@ describe('the PROJECT block', () => {
     board = { ...baseBoard, questions: [] }
     setup(on)
     const ui = await $.ui.mount(pane(60))
-    for (const [tab, words] of [['todo', /Nothing is planned/], ['backlog', /The Backlog is empty/]] as const) {
+    for (const [tab, words] of [['todo', /No todo items$/], ['backlog', /No backlog items$/]] as const) {
       await openTab(ui, tab)
       expect((await ui.find({ type: 'Text', text: words }))?.props.dimColor).toBe(true)
       expect(await ui.find({ type: 'Text', text: /1-9 start one/ })).toBeDefined()

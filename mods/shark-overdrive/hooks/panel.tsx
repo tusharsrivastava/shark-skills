@@ -46,21 +46,29 @@ export function rule(el: El, key: string, columns: number): RenderChildren {
 /** A tab of a strip. A tab with `press` that is not open is a button, drawn unpadded because the engine adds the hotkey before it; any other tab is text. Keys follow the id, not the label. */
 export type Tab = { id: string; label: string; press?: { hotkey?: string; onPress: () => void } }
 
-/** Draws a row of tabs, `gap` cells apart: the open one in inverse text, the others dim. */
-export function tabStrip(el: El, key: string, tabs: Tab[], open: string, gap = 1): RenderChildren {
-  const { Box, Text, Button } = el
+const BAR = '│'
+
+/** Draws one tab: the open one in inverse text, the others dim. */
+function tabOf(el: El, t: Tab, isOpen: boolean): RenderChildren {
+  const { Text, Button } = el
+  return t.press !== undefined && !isOpen ? (
+    <Button key={`tab-${t.id}`} plain dimColor hotkey={t.press.hotkey} label={t.label} onPress={t.press.onPress} />
+  ) : (
+    <Text key={`tab-${t.id}`} inverse={isOpen} color={isOpen ? ACCENT : undefined} dimColor={!isOpen}>
+      {` ${t.label} `}
+    </Text>
+  )
+}
+
+/** Draws a row of tabs; with `hasBars`, a bar stands between two tabs. */
+export function tabStrip(el: El, key: string, tabs: Tab[], open: string, hasBars = false): RenderChildren {
+  const { Box, Text } = el
   return (
-    <Box key={key} flexDirection="row" gap={gap}>
-      {tabs.map(t => {
-        const isOpen = t.id === open
-        return t.press !== undefined && !isOpen ? (
-          <Button key={`tab-${t.id}`} plain dimColor hotkey={t.press.hotkey} label={t.label} onPress={t.press.onPress} />
-        ) : (
-          <Text key={`tab-${t.id}`} inverse={isOpen} color={isOpen ? ACCENT : undefined} dimColor={!isOpen}>
-            {` ${t.label} `}
-          </Text>
-        )
-      })}
+    <Box key={key} flexDirection="row" gap={1}>
+      {tabs.flatMap((t, i) => [
+        hasBars && i > 0 ? <Text key={`bar-${t.id}`} color={SEPARATOR}>{BAR}</Text> : null,
+        tabOf(el, t, t.id === open),
+      ])}
     </Box>
   )
 }
