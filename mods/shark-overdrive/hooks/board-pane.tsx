@@ -216,7 +216,7 @@ let I: Icons = iconSet('nerd')
 
 export async function openBoard($: Engine) {
   await refreshBoard($)
-  if (sections.includes('health')) void refreshGrades($, false)
+  if (sections.includes('health')) void refreshAndFollow($)
   // Transparent: the terminal's own background shows through, light or dark.
   const columns = LAYOUT_COLUMNS[layout]
   await $.ui.open({ id: PANE, title: 'shark', ...(columns !== undefined ? { columns } : {}), backgroundColor: 'transparent' })
@@ -522,7 +522,7 @@ export const registerBoard = (on: On, chosen: Layout, openAtStart: boolean, orde
   })
 }
 
-// After a main turn: refresh only while the board is open.
+// After a main turn, and at a start: refresh only while the board is open.
 export async function refreshBoardIfOpen($: Engine) {
   try {
     const panes = await $.ui.panes()

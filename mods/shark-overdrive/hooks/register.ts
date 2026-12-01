@@ -204,6 +204,8 @@ export const register: Register = (on, options) => {
     // A reload, a resume or a new session (/clear) reads the marker again; a manual /shark:operator holds for its session.
     facts.operatorOn = facts.manualOperator === await $.session.id() || await operatorMarked($)
     watchMarker($)
+    // A reload keeps the stored state but not the timers: an open pane reads the grade again, or "grading…" would stay.
+    void refreshBoardIfOpen($)
     $.ui.invalidate('ui.render')
     return next(e)
   })
