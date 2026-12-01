@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'claude-code/testing'
 
-import type { Grades, RepoGrade } from '../types'
+import type { Grades, Health, RepoGrade } from '../types'
 import { AMBER } from '../hooks/palette'
 import { EMPTY_HEALTH } from '../hooks/health'
 import { iconSet } from '../hooks/icons'
@@ -147,6 +147,32 @@ describe('the header and the footer of the Health block', () => {
   test('a workspace keeps its tab keys in the header', async () => {
     const g = grades({ '/w/app': graded('C'), '/w/api': graded('A') }, [{ name: 'app', path: '/w/app' }, { name: 'api', path: '/w/api' }])
     for (const key of ['"tab"', '"all"']) expect(text(at(g, 20).keys)).toContain(key)
+  })
+})
+
+// D-20261201-9585: "no new issues" over a list of open issues read as a contradiction.
+describe('the green line', () => {
+  const m = healthModel(grades({ '/w/app': graded('C') }))
+  const clean = { ...EMPTY_HEALTH, status: 'clean' as const }
+  const noop = () => {}
+  const el = { Box: 'Box', Text: 'Text', Button: 'Button' }
+  const area = (health: Health, issues: string[]) =>
+    JSON.stringify(
+      healthPanel(el as never, iconSet('plain'), {
+        model: m, grades: grades({ '/w/app': graded('C') }), health, width: 60, issues, height: 30,
+        onFix: () => noop, onFixIssue: () => noop, onDetails: noop, onSetUp: noop, onRescan: noop, onScope: noop, onTab: noop, onOverview: noop,
+      }).area ?? null,
+    )
+  test('it is hidden while something is queued, and its row goes to the list', async () => {
+    expect(area(clean, [])).toContain('no new issues')
+    expect(area(clean, ['a slow scan'])).not.toContain('no new issues')
+    expect(area(clean, ['a slow scan'])).toContain('open issues · 1')
+    expect(spareRows(m, clean, 60, 20, 1)).toBe(spareRows(m, clean, 60, 20, 0) + 1)
+  })
+  test('a line that warns stays, with a queue too', async () => {
+    const f = { ruleId: 'r', level: 'warning' as const, file: 'a.ts', line: 1, message: 'm' }
+    expect(area({ ...EMPTY_HEALTH, status: 'stale', stale: 1, files: 1 }, ['a slow scan'])).toContain('not reviewed')
+    expect(area({ ...EMPTY_HEALTH, status: 'findings', findings: [f] }, ['a slow scan'])).toContain('1 new')
   })
 })
 

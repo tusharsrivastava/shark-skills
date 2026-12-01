@@ -164,6 +164,9 @@ export function liveText(health: Health, I: Pick<Icons, 'ok' | 'warn' | 'error'>
   }[health.status]
 }
 
+/** Whether the line is only "no new issues" above a list of queued ones: it reads as a contradiction (D-20261201-9585). */
+const isHidden = (health: Health, queued: number) => health.status === 'clean' && queued > 0
+
 /** The live line: new issues in the reviewed range, and up to 3 of them as buttons. */
 export function liveLines(el: El, I: Icons, health: Health, width: number, onFix: (f: Finding) => () => void): RenderChildren {
   const { Box, Text, Button } = el
@@ -237,13 +240,18 @@ const FRAME_ROWS = 4 // the frame, the header, the rule
 const FOOTER_ROWS = 2 // a rule, the footer
 const MAX_FINDINGS = 3 // new findings under the live line
 
+/** The rows of the live line and its findings. */
+const liveRows = (health: Health, queued: number) => (isHidden(health, queued) ? 0 : 1 + Math.min(MAX_FINDINGS, health.findings.length))
+
+/** Words wrap, so a warning can take one row more than its length says. */
+const warningRowsOf = (warning: string | null, width: number) =>
+  warning === null ? 0 : warning.length + 2 <= width ? 1 : Math.ceil((warning.length + 2) / width) + 1
+
 /** The rows that the area of a docked block of this height has left; none without a fixed height, or a graded repository. */
-export function spareRows(m: HealthModel, health: Health, width: number, height: number | undefined): number {
+export function spareRows(m: HealthModel, health: Health, width: number, height: number | undefined, queued = 0): number {
   if (height === undefined || m.current === null || m.notSetUp || !m.isRootTab) return 0
-  const warning = unverifiedLine(m.current)
-  // Words wrap, so a warning can take one row more than its length says.
-  const warningRows = warning === null ? 0 : warning.length + 2 <= width ? 1 : Math.ceil((warning.length + 2) / width) + 1
-  const live = 1 + Math.min(MAX_FINDINGS, health.findings.length)
+  const warningRows = warningRowsOf(unverifiedLine(m.current), width)
+  const live = liveRows(health, queued)
   const used = (m.isMulti ? 1 : 0) + m.current.dimensions.length + 1 + warningRows + live
   return Math.max(0, height - FRAME_ROWS - (hasRoomForFooter(height) ? FOOTER_ROWS : 0) - used)
 }
@@ -260,7 +268,7 @@ export const fixIssueLine = (text: string, file: string) => `Fix this known issu
 /** The open known issues (the handoff Queue) in the rows that are left; each one is a button. */
 export function issueLines(el: El, d: HealthData): RenderChildren {
   const { Box, Text, Button } = el
-  const { shown, more } = issueRows(d.issues, spareRows(d.model, d.health, d.width, d.height))
+  const { shown, more } = issueRows(d.issues, spareRows(d.model, d.health, d.width, d.height, d.issues.length))
   if (shown.length === 0) return null
   return (
     <Box key="issues" flexDirection="column">
@@ -323,7 +331,7 @@ function healthArea(el: El, I: Icons, d: HealthData): RenderChildren {
     <Box flexDirection="column">
       {m.isMulti ? tabRow(el, d.grades, m.tab) : null}
       {m.isOverview ? overviewTable(el, d.grades) : repoBody(el, I, m, d.grades, barCells)}
-      {m.isRootTab ? liveLines(el, I, d.health, d.width, d.onFix) : null}
+      {m.isRootTab && !isHidden(d.health, d.issues.length) ? liveLines(el, I, d.health, d.width, d.onFix) : null}
       {issueLines(el, d)}
     </Box>
   )
