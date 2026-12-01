@@ -217,8 +217,10 @@ export const explainAllLine = (qs: readonly Question[]) => {
 }
 /** The Todo key: a line that asks Claude to start an item of the handoff file. */
 export const startLine = (text: string) => `Start this item: ${text}`
-/** The Todo items: the handoff Next first, then the Backlog; a board stored without a backlog has none. */
-export const todoOf = (b: Board): TodoItem[] => [...b.next.map(text => ({ text, kind: 'next' as const })), ...(b.backlog ?? []).map(text => ({ text, kind: 'backlog' as const }))]
+/** The Todo items: the handoff Next; its first item is the current one. */
+export const todoOf = (b: Board): TodoItem[] => b.next.map((text, i) => ({ text, kind: i === 0 ? 'current' : 'next' }))
+/** The Backlog items; a board stored without a backlog has none. */
+export const backlogOf = (b: Board): TodoItem[] => (b.backlog ?? []).map(text => ({ text, kind: 'backlog' }))
 export const answerLine = (q: Question) => `Answer to decision ${q.id} (${q.text}): `
 /** `line` as it is added to a box that holds `box`: on a new line when the box has text. */
 export const appended = (box: string, line: string) => (box.trim() === '' || box.endsWith('\n') ? line : `\n${line}`)
@@ -476,11 +478,12 @@ export const registerBoard = (on: On, chosen: Layout, openAtStart: boolean, orde
         projectPanel(el, I, {
           questions: qs,
           todo: todoOf(board),
+          backlog: backlogOf(board),
           tab: projectTab,
           width,
           selected: selectedQuestion,
-          onTab: () => {
-            projectTab = projectTab === 'questions' ? 'todo' : 'questions'
+          onTab: tab => () => {
+            projectTab = tab
             $.ui.invalidate('ui.render')
           },
           onExplain,

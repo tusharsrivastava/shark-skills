@@ -13,23 +13,25 @@ import { BUCKET_MS, chartCells, samplesOf, sparkText } from './sonar'
 // One function per block: each returns the block's PanelSpec from plain data
 // and callbacks. No `$` here; the board gathers the data.
 
-// ---- Project: Questions and Todo ---------------------------------------------
+// ---- Project: Questions, Todo and Backlog --------------------------------------
 
-export type ProjectTab = 'questions' | 'todo'
-/** An item of the Todo tab: a handoff Next item, or a Backlog item. */
-export type TodoItem = { text: string; kind: 'next' | 'backlog' }
+export const PROJECT_TABS = ['questions', 'todo', 'backlog'] as const
+export type ProjectTab = (typeof PROJECT_TABS)[number]
+/** An item of the handoff file: the current one (the first of Next), one that comes next, or one of the Backlog. */
+export type TodoItem = { text: string; kind: 'current' | 'next' | 'backlog' }
 
 export type ProjectData = {
   questions: Question[]
   todo: TodoItem[]
+  backlog: TodoItem[]
   tab: ProjectTab
   width: number
   selected: number // the row that `a` answers
-  onTab: () => void // `w`: the other tab
+  onTab: (tab: ProjectTab) => () => void // a click, or `w` for the next tab
   onExplain: (i: number, q: Question) => () => void // a click or its number
   onExplainAll: () => void // `e`
   onAnswer: () => void // `a`
-  onStart: (text: string) => () => void // a click or its number on Todo: adds a line, never sends
+  onStart: (text: string) => () => void // a click or its number on Todo and Backlog: adds a line, never sends
 }
 
 // The KIND column: a question for the owner, or a default taken for the owner to
@@ -38,7 +40,7 @@ const KIND_W = 11
 const kindOf = (q: Question) =>
   q.isDefault ? { icon: 'ok', word: 'default', colour: MUTED } as const
   : { icon: 'waiting', word: 'decide', colour: AMBER } as const
-const TODO_KIND = { next: { icon: 'next', word: 'next', colour: ACCENT }, backlog: { icon: 'clock', word: 'backlog', colour: MUTED } } as const
+const TODO_KIND = { current: { icon: 'running', word: 'current', colour: ACCENT }, next: { icon: 'next', word: 'next', colour: MUTED }, backlog: { icon: 'clock', word: 'backlog', colour: MUTED } } as const
 const MAX_ROWS = 9 // the number keys `1-9`
 
 function questionTable(el: El, I: Icons, d: ProjectData): RenderChildren {
@@ -67,10 +69,10 @@ function questionTable(el: El, I: Icons, d: ProjectData): RenderChildren {
   ]
 }
 
-function todoTable(el: El, I: Icons, d: ProjectData): RenderChildren {
+function todoTable(el: El, I: Icons, d: ProjectData, items: TodoItem[], title: string): RenderChildren {
   const { Button, Text } = el
-  const shown = d.todo.slice(0, MAX_ROWS)
-  const more = d.todo.length - shown.length
+  const shown = items.slice(0, MAX_ROWS)
+  const more = items.length - shown.length
   const rows = shown.map((item, i) => {
     const kind = TODO_KIND[item.kind]
     return [
@@ -86,7 +88,7 @@ function todoTable(el: El, I: Icons, d: ProjectData): RenderChildren {
     ]
   })
   return [
-    table(el, 'todo', [{ title: '#  TODO' }, { title: 'KIND', width: KIND_W }], rows, { colour: ACCENT, width: d.width }),
+    table(el, 'todo', [{ title: `#  ${title}` }, { title: 'KIND', width: KIND_W }], rows, { colour: ACCENT, width: d.width }),
     more > 0 ? <Text key="more" dimColor>{`+${more} more`}</Text> : null,
   ]
 }
@@ -105,27 +107,43 @@ function questionsFooter(el: El, d: ProjectData): RenderChildren {
   )
 }
 
-/** The PROJECT block: a tab strip, then the questions of the decisions store or the todo items of the handoff file. */
+/** The list of a tab: its items, its title and the line of an empty one. */
+function tabList(d: ProjectData, tab: 'todo' | 'backlog') {
+  return tab === 'todo' ? { items: d.todo, title: 'TODO', empty: 'Nothing is planned in the handoff file.' } : { items: d.backlog, title: 'BACKLOG', empty: 'The Backlog is empty.' }
+}
+
+function tabArea(el: El, I: Icons, d: ProjectData): RenderChildren {
+  const { Text } = el
+  if (d.tab === 'questions') return d.questions.length > 0 ? questionTable(el, I, d) : <Text dimColor>{`${I.ok} No questions wait for you.`}</Text>
+  const { items, title, empty } = tabList(d, d.tab)
+  return items.length > 0 ? todoTable(el, I, d, items, title) : <Text dimColor>{`${I.ok} ${empty}`}</Text>
+}
+
+/** The tab strip; `w` is on the tab after the open one. */
+function projectTabs(el: El, d: ProjectData): RenderChildren {
+  const counts = { questions: `Questions · ${d.questions.length}`, todo: `Todo · ${d.todo.length}`, backlog: `Backlog · ${d.backlog.length}` }
+  const next = PROJECT_TABS[(PROJECT_TABS.indexOf(d.tab) + 1) % PROJECT_TABS.length]
+  const tabs = PROJECT_TABS.map(id => ({ id, label: counts[id], press: { ...(id === next ? { hotkey: 'w' } : {}), onPress: d.onTab(id) } }))
+  return tabStrip(el, 'project-tabs', tabs, d.tab)
+}
+
+/** The PROJECT block: a tab strip, then the questions of the decisions store, or the items of the handoff file. */
 export function projectPanel(el: El, I: Icons, d: ProjectData): PanelSpec {
   const { Box, Text } = el
   const open = d.questions.length
-  const isTodo = d.tab === 'todo'
-  const press = { hotkey: 'w', onPress: d.onTab }
-  const strip = tabStrip(el, 'project-tabs', [{ id: 'questions', label: `Questions · ${open}`, press }, { id: 'todo', label: `Todo · ${d.todo.length}`, press }], d.tab)
-  const questionsArea = open > 0 ? questionTable(el, I, d) : <Text dimColor>{`${I.ok} No questions wait for you.`}</Text>
-  const todoArea = d.todo.length > 0 ? todoTable(el, I, d) : <Text dimColor>{`${I.ok} Nothing is planned in the handoff file.`}</Text>
+  const rows = d.tab === 'questions' ? d.questions : d[d.tab]
   return {
     key: 'waiting',
     icon: I.waiting,
     title: 'PROJECT',
     status: { text: open > 0 ? `${open} open` : 'nothing open' },
     colour: AMBER,
-    hasContent: isTodo ? d.todo.length > 0 : open > 0,
-    footer: isTodo ? <Text key="footer" dimColor>1-9 start one</Text> : questionsFooter(el, d),
+    hasContent: rows.length > 0,
+    footer: d.tab === 'questions' ? questionsFooter(el, d) : <Text key="footer" dimColor>1-9 start one</Text>,
     area: (
       <Box flexDirection="column">
-        {strip}
-        {isTodo ? todoArea : questionsArea}
+        {projectTabs(el, d)}
+        {tabArea(el, I, d)}
       </Box>
     ),
   }

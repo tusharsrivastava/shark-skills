@@ -222,7 +222,7 @@ describe('explain all', () => {
 
 describe('the PROJECT block, Questions tab', () => {
   const el = { Box: 'Box', Text: 'Text', Button: 'Button' }
-  const data = (n: number) => ({ questions: Array.from({ length: n }, (_, i) => ({ id: `D-${i}`, text: 't', isDefault: false })), tab: 'questions' as const, todo: [], width: 50, selected: 0, onTab: () => {}, onStart: () => () => {}, onExplain: () => () => {}, onExplainAll: () => {}, onAnswer: () => {} })
+  const data = (n: number) => ({ questions: Array.from({ length: n }, (_, i) => ({ id: `D-${i}`, text: 't', isDefault: false })), tab: 'questions' as const, todo: [], backlog: [], width: 50, selected: 0, onTab: () => () => {}, onStart: () => () => {}, onExplain: () => () => {}, onExplainAll: () => {}, onAnswer: () => {} })
 
   test('the keys are in the footer, as in the other blocks', async () => {
     const spec = projectPanel(el as never, iconSet('plain'), data(2))

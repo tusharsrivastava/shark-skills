@@ -1,7 +1,7 @@
 import type { On } from 'claude-code'
 import { describe, expect, test, type Mounted } from 'claude-code/testing'
 
-// Owner request 2026-12-01: the PROJECT block has two tabs, Questions and Todo (the handoff Next, then the Backlog).
+// Owner request 2026-12-01: the PROJECT block has three tabs: Questions, Todo (the handoff Next) and Backlog (D-20261201-d74f).
 const QUESTION = { id: 'D-20261201-aaaa', text: 'Cap the grade?', isDefault: false }
 const baseBoard = { questions: [QUESTION], next: [], queue: 0, handoffPath: 'HANDOFF.md', branch: 'next', changed: 0 }
 let board: Record<string, unknown> = baseBoard
@@ -24,9 +24,11 @@ const setup = (on: On, box = '') => {
   on('prompt.submit', (_, e) => { calls.push(['submit', e.text]); return { isSubmitted: true } as never })
   return calls
 }
-const todoTab = async (ui: Mounted<'terminal', 'Pane'>) => {
-  if (await ui.find({ key: 'tab-todo' })) await ui.press({ key: 'tab-todo' })
+const openTab = async (ui: Mounted<'terminal', 'Pane'>, id: 'questions' | 'todo' | 'backlog') => {
+  if (await ui.find({ key: `tab-${id}` })) await ui.press({ key: `tab-${id}` })
 }
+const todoTab = (ui: Mounted<'terminal', 'Pane'>) => openTab(ui, 'todo')
+const TABS = ['questions', 'todo', 'backlog'] as const
 
 describe('the PROJECT block', () => {
   test('a board stored without a backlog shows Next only on Todo, and nothing throws', async ($, on) => {
@@ -40,49 +42,53 @@ describe('the PROJECT block', () => {
     await ui.unmount()
   })
 
-  test('w switches the tabs and the count stays', async ($, on) => {
+  // Owner, 2026-12-02: three tabs; `w` is on the next one, a click opens any.
+  test('w steps through the three tabs and the count stays', async ($, on) => {
     board = { ...baseBoard, next: ['Ship A'], backlog: ['Add B', 'Add C'] }
     setup(on)
     const ui = await $.ui.mount(pane(60, 46))
-    const strip = async () => (await ui.find({ key: 'project-tabs' }))?.text.replace(/\s+/g, ' ').trim()
-    expect((await ui.find({ type: 'Text', text: /PROJECT/ }))?.text).toContain('1 open')
-    expect(await strip()).toBe('Questions · 1 Todo · 3')
-    const todo = await ui.find({ key: 'tab-todo' })
-    expect([todo?.props.hotkey, todo?.props.label]).toEqual(['w', 'Todo · 3'])
-    await ui.press({ key: 'tab-todo' })
-    expect((await ui.find({ type: 'Text', text: /PROJECT/ }))?.text).toContain('1 open')
-    expect(await strip()).toBe('Questions · 1 Todo · 3')
-    const questions = await ui.find({ key: 'tab-questions' })
-    expect([questions?.props.hotkey, questions?.props.label]).toEqual(['w', 'Questions · 1'])
-    expect(await ui.find({ key: 'tab-todo' })).toBeUndefined()
-    await ui.press({ key: 'tab-questions' })
+    await openTab(ui, 'questions')
+    for (const [i, open] of TABS.entries()) {
+      const next = TABS[(i + 1) % TABS.length] ?? 'questions'
+      expect((await ui.find({ type: 'Text', text: /PROJECT/ }))?.text).toContain('1 open')
+      expect((await ui.find({ key: 'project-tabs' }))?.text.replace(/\s+/g, '')).toBe('Questions·1Todo·1Backlog·2')
+      const keys = (await ui.findAll({ type: 'Button' })).filter(b => b.props.hotkey === 'w').map(b => b.key)
+      expect([open, keys]).toEqual([open, [`tab-${next}`]])
+      await ui.press({ key: `tab-${next}` })
+    }
     expect(await ui.find({ key: 'explain-0' })).toBeDefined()
+    await openTab(ui, 'backlog')
+    expect(await ui.find({ key: 'todo-1' })).toBeDefined()
     await ui.unmount()
   })
 
-  test('the tabs fit the width at 46 columns on both tabs, and an empty list says 0', async ($, on) => {
-    board = { ...baseBoard, questions: [] }
+  test('the tabs fit the width at 46 columns on each tab, with counts of two digits; an empty list says 0', async ($, on) => {
+    const many = (n: number) => Array.from({ length: n }, (_, i) => `x${i}`)
     setup(on)
-    const ui = await $.ui.mount(pane(60, 46))
-    for (const open of ['questions', 'todo']) {
-      const strip = await ui.find({ key: 'project-tabs' })
-      const other = open === 'todo' ? 'tab-questions' : 'tab-todo'
-      const label = String((await ui.find({ key: other }))?.props.label)
-      const cells = [...(strip?.text.replace(label, `w: ${label}`) ?? '')].length + 1
-      expect([open, cells <= 42, strip?.text.replace(/\s+/g, ' ').trim()]).toEqual([open, true, 'Questions · 0 Todo · 0'])
-      await ui.press({ key: other })
+    for (const n of [0, 12]) {
+      board = { ...baseBoard, questions: many(n).map(id => ({ ...QUESTION, id })), next: many(n), backlog: many(n) }
+      const ui = await $.ui.mount(pane(60, 46))
+      for (const open of TABS) {
+        await openTab(ui, open)
+        const text = (await ui.find({ key: 'project-tabs' }))?.text ?? ''
+        const labels = (await ui.findAll({ type: 'Button' })).filter(b => String(b.key).startsWith('tab-')).map(b => String(b.props.label))
+        const cells = [...text].length + 'w: '.length + (TABS.length - 1)
+        expect([open, labels.length, cells <= 42, text.replace(/\s+/g, '')]).toEqual([open, 2, true, `Questions·${n}Todo·${n}Backlog·${n}`])
+      }
+      await ui.unmount()
     }
-    await ui.unmount()
   })
 
   test('a todo key fills and does not send', async ($, on) => {
-    board = { ...baseBoard, next: ['Ship A'], backlog: ['Add B'] }
+    board = { ...baseBoard, next: ['Ship A', 'Ship B'], backlog: ['Add C'] }
     const calls = setup(on, 'Also')
     const ui = await $.ui.mount(pane(60))
     await todoTab(ui)
     expect((await ui.find({ key: 'todo-1' }))?.props.hotkey).toBe('2')
     await ui.press({ key: 'todo-1' })
-    expect(calls).toEqual([['fill', '\nStart this item: Add B', 'append']])
+    await openTab(ui, 'backlog')
+    await ui.press({ key: 'todo-0' })
+    expect(calls).toEqual([['fill', '\nStart this item: Ship B', 'append'], ['fill', '\nStart this item: Add C', 'append']])
     await ui.unmount()
   })
 
@@ -90,45 +96,53 @@ describe('the PROJECT block', () => {
     board = { ...baseBoard, next: ['Ship A'] }
     setup(on)
     const ui = await $.ui.mount(pane(60))
+    await openTab(ui, 'questions')
     expect((await ui.findAll({ type: 'Button' })).map(b => b.props.hotkey)).toEqual(expect.arrayContaining(['e', 'a']))
-    await todoTab(ui)
-    const hotkeys = (await ui.findAll({ type: 'Button' })).map(b => b.props.hotkey)
-    expect([hotkeys.includes('e'), hotkeys.includes('a')]).toEqual([false, false])
+    for (const tab of ['todo', 'backlog'] as const) {
+      await openTab(ui, tab)
+      const hotkeys = (await ui.findAll({ type: 'Button' })).map(b => b.props.hotkey)
+      expect([tab, hotkeys.includes('e'), hotkeys.includes('a')]).toEqual([tab, false, false])
+    }
     await ui.unmount()
   })
 
-  test('Todo lists Next, then Backlog, nine at most, and says how many more', async ($, on) => {
-    board = { ...baseBoard, next: ['n1', 'n2', 'n3', 'n4', 'n5', 'n6', 'n7'], backlog: ['b1', 'b2', 'b3', 'b4', 'b5'] }
+  test('Todo is the current item, then the next ones; Backlog is its own list; nine at most, and how many more', async ($, on) => {
+    const many = (c: string, n: number) => Array.from({ length: n }, (_, i) => `${c}${i + 1}`)
+    board = { ...baseBoard, next: many('n', 3), backlog: many('b', 12) }
     setup(on)
     const ui = await $.ui.mount(pane(60))
+    const labels = async () => (await ui.findAll({ type: 'Button' })).filter(b => String(b.key).startsWith('todo-')).map(b => String(b.props.label).trim())
+    const kinds = async () => (await ui.findAll({ type: 'Text', text: /current|next|backlog/ })).map(t => t.text.replace(/^\S+ /, '')).filter(t => /^(current|next|backlog)$/.test(t))
     await todoTab(ui)
-    const labels = (await ui.findAll({ type: 'Button' })).filter(b => String(b.key).startsWith('todo-')).map(b => String(b.props.label).trim())
-    expect(labels).toEqual(['n1', 'n2', 'n3', 'n4', 'n5', 'n6', 'n7', 'b1', 'b2'].map(t => expect.stringContaining(t)))
+    expect([await labels(), await kinds()]).toEqual([many('n', 3), ['current', 'next', 'next']])
+    await openTab(ui, 'backlog')
+    expect([await labels(), await kinds()]).toEqual([many('b', 9), many('', 9).map(() => 'backlog')])
     expect((await ui.find({ type: 'Text', text: /more/ }))?.text).toBe('+3 more')
-    expect((await ui.find({ key: 'tab-questions' }))?.props.label).toBe('Questions · 1')
-    expect((await ui.find({ key: 'project-tabs' }))?.text).toContain('Todo · 12')
-    expect((await ui.findAll({ type: 'Text', text: /next|backlog/ })).map(t => t.text.replace(/^\S+ /, '')).filter(t => /^(next|backlog)$/.test(t))).toEqual(['next', 'next', 'next', 'next', 'next', 'next', 'next', 'backlog', 'backlog'])
     await ui.unmount()
   })
 
-  test('an empty Todo is one dim line, and the footer stays', async ($, on) => {
+  test('an empty Todo or Backlog is one dim line, and the footer stays', async ($, on) => {
     board = { ...baseBoard, questions: [] }
     setup(on)
     const ui = await $.ui.mount(pane(60))
-    await todoTab(ui)
-    expect((await ui.find({ type: 'Text', text: /Nothing is planned/ }))?.props.dimColor).toBe(true)
-    expect(await ui.find({ type: 'Text', text: /1-9 start one/ })).toBeDefined()
+    for (const [tab, words] of [['todo', /Nothing is planned/], ['backlog', /The Backlog is empty/]] as const) {
+      await openTab(ui, tab)
+      expect((await ui.find({ type: 'Text', text: words }))?.props.dimColor).toBe(true)
+      expect(await ui.find({ type: 'Text', text: /1-9 start one/ })).toBeDefined()
+    }
     await ui.unmount()
   })
 
-  test('a short block keeps its header and draws on both tabs, at any pane height', async ($, on) => {
+  test('a short block keeps its header and draws on each tab, at any pane height', async ($, on) => {
     board = { ...baseBoard, next: ['Ship A'], backlog: ['Add B'] }
     setup(on)
     for (const rows of [8, 12, 14, 20, 24, 30, 40]) {
       const again = await $.ui.mount(pane(rows))
       expect([rows, (await again.find({ type: 'Text', text: /PROJECT/ })) !== undefined]).toEqual([rows, true])
-      await todoTab(again)
-      expect([rows, (await again.find({ type: 'Text', text: /PROJECT/ })) !== undefined]).toEqual([rows, true])
+      for (const tab of TABS) {
+        await openTab(again, tab)
+        expect([rows, tab, (await again.find({ type: 'Text', text: /PROJECT/ })) !== undefined]).toEqual([rows, tab, true])
+      }
       await again.unmount()
     }
   })
