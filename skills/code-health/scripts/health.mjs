@@ -41,7 +41,7 @@ import { COMPLEXITY_DEFAULTS, isBlocking, isWorse, metricsOf } from "./limits.mj
 import { scanMarkers } from "./markers.mjs";
 import { cells, findRoot, projectFile, projectText, readCommands, repositories, sectionOf, unquote } from "./project.mjs";
 import { readReviewed, recordReviewed, reviewState, signatures } from "./reviewed.mjs";
-import { covers, isOnlyStep, isRowPart, readTestRuns, rowsOf } from "./test-runs.mjs";
+import { covers, isOnlyStep, isRowPart, isTestRun, readTestRuns, readTestSteps, rowsOf } from "./test-runs.mjs";
 // Other skills reach languages.mjs through this shared file (.dependency-cruiser.cjs, SHARED): doctor uses them.
 export { readCommands, repositories } from "./project.mjs";
 export { coveredLanguages, isSource, LANGS, mainLanguages, SECURITY_TOOLS, securityProgram, STARTER_RULES } from "./languages.mjs";
@@ -988,7 +988,7 @@ function readRecord(project) {
   }
 }
 
-/** The red runs that a green run clears: the ones it covers, whatever the text of their command was. */
+/** The red runs that a green run clears: the ones it covers, whatever the text of their command was; for a run of no test its own. */
 function clearedBy(run, runs) {
   if (!hasRun(run) || isRed(run)) return [];
   return [...runs].filter(([, old]) => isRed(old) && covers(run, old)).map(([key]) => key);
@@ -1072,7 +1072,7 @@ export function stagedTestState(project) {
  */
 export function recordTestRun(cwd, command, output, { exit = null, ms } = {}) {
   const here = loadProject(cwd);
-  const read = (project) => readTestRuns(command, output, testRows(project), cwd, exit).map((run) => ({ ...run, root: rootOf(run.dir) }));
+  const read = (project) => readTestSteps(command, output, testRows(project), cwd, exit).map((run) => ({ ...run, root: rootOf(run.dir) }));
   let mine = null;
   for (const root of new Set(read(here).map((run) => run.root))) {
     if (root === null) continue;
@@ -1093,18 +1093,36 @@ const realRoot = (dir) => (existsSync(dir) ? realpathSync(dir) : dir);
 /** The repository root of a run's folder, or null when the folder is not known or gone. */
 const rootOf = (dir) => (dir === null || !existsSync(dir) ? null : realRoot(findRoot(dir)));
 
-/** Adds the runs of one repository to its record. */
+/** Adds the runs of one repository to its record. A step that ran no test clears only its own red run. */
 function recordRuns(project, found, ms) {
   if (!found.length) return null;
   const code = sourceFingerprint(project);
   const fresh = found.map(({ root: _root, ...run }) => ({ ms, ...run, at: Date.now(), code }));
   const runs = new Map(Object.entries(readRecord(project)?.runs ?? {}).filter(([, old]) => old.code === code && old.key));
-  for (const run of fresh) {
-    for (const key of clearedBy(run, runs)) runs.delete(key);
-    const isKept = isRed(run) || hasRun(run) || !runs.has(run.key) || !isRed(runs.get(run.key));
-    if (isKept) runs.set(run.key, run);
-  }
-  const last = publicRun(shownRun(fresh));
+  const cleared = fresh.flatMap((run) => addRun(runs, run));
+  const tests = fresh.filter(isTestRun);
+  if (!tests.length) return cleared.length ? showAfter(project, runs) : null;
+  return saveRecord(project, shownRun(tests), runs);
+}
+
+/** Adds a run to the runs of a record; the keys of the red runs that it clears. */
+function addRun(runs, run) {
+  const cleared = clearedBy(run, runs);
+  for (const key of cleared) runs.delete(key);
+  const isKept = isRed(run) || hasRun(run) || !runs.has(run.key) || !isRed(runs.get(run.key));
+  if (isKept && isTestRun(run)) runs.set(run.key, run);
+  return cleared;
+}
+
+/** Saves the runs that are left when a step without a test cleared a red one; the record shows one of them, or nothing. */
+function showAfter(project, runs) {
+  if (runs.size) saveRecord(project, shownRun([...runs.values()]), runs);
+  else rmSync(testRunFile(project), { force: true });
+  return null;
+}
+
+function saveRecord(project, shown, runs) {
+  const last = publicRun(shown);
   writeJson(testRunFile(project), { ...last, runs: Object.fromEntries(runs) });
   return last;
 }

@@ -276,6 +276,15 @@ describe("the scope of a run", () => {
     assert.equal(covers(runOf("pytest"), runOf('pytest "$A"')), true, "the whole run");
   });
 
+  test("T4: exitOnly is a failed exit with no summary and no failure line", () => {
+    const failed = (output, exit = "failed") => runOf("pytest --timeout=60", [], output, exit).exitOnly;
+    assert.equal(failed("error: unrecognized arguments\n"), true);
+    assert.equal(failed("==== 2 failed in 0.1s ====\n"), undefined);
+    assert.equal(failed("==== 2 passed in 0.1s ====\n"), undefined);
+    assert.equal(failed("FAILED tests/a.py::t\n"), undefined);
+    assert.equal(failed("", "ok"), undefined);
+  });
+
   test("R2, R6: the steps and the folders come from the one step reader", () => {
     const runs = (command) => readTestRuns(command, "", [], "/work", "ok").map((r) => [r.name, r.dir]);
     assert.deepEqual(runs('FOO="a b" pytest'), [["pytest", "/work"]]);

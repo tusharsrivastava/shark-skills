@@ -334,10 +334,14 @@ function exitFor(command, { tests, isLast }, cwd, exit) {
   return tests.length === 1 && isLast ? "failed" : null;
 }
 
-/** The counts of a run with its exit code: a failed exit is a failing run, also when the counts are green. */
+/**
+ * The counts of a run with its exit code: a failed exit is a failing run, also when the counts are green. `exitOnly`: the
+ * exit code is the only sign of the failure (D-20261201-afc1).
+ */
 function withExit(counts, exit) {
-  if (exit === "failed" && !(counts.failed > 0)) return { ...counts, exit, failing: true };
-  return exit === null ? counts : { ...counts, exit };
+  if (exit !== "failed" || counts.failed > 0) return exit === null ? counts : { ...counts, exit };
+  const isExitOnly = counts.passed === null && !counts.failing;
+  return { ...counts, exit, failing: true, ...(isExitOnly ? { exitOnly: true } : {}) };
 }
 
 /** The counts of one step, or `cut` without counts. Green counts that the output makes doubtful are `cut` too. */
@@ -370,12 +374,12 @@ export const isOnlyStep = (command) => mainSteps(command).length === 1;
 
 /**
  * The test runs of a command, one for each different step (the last run of a step wins): what the step is (testOf)
- * and its counts. A step that only lists or builds tests is a run only when it fails. A run whose summary was cut (`| tail`, `| grep`) is recorded too, as `cut`, so that an older green run
+ * and its counts. A run whose summary was cut (`| tail`, `| grep`) is recorded too, as `cut`, so that an older green run
  * never stands for it; it is `failing` when a failure marker is still in the output (D-20261129-29e5). Green counts are
  * `cut` too when the output shows an error or a part of the summary only, and the exit code is not the test's. `exit` ("ok",
  * "failed" or null) counts as far as it belongs to the tests (exitFor).
  */
-export function readTestRuns(command, output, rows = [], cwd = "/", exit = null) {
+export function readTestSteps(command, output, rows = [], cwd = "/", exit = null) {
   const found = testsOf(command, rows, cwd);
   const steps = found.tests;
   const own = exitFor(command, found, cwd, exit);
@@ -390,8 +394,14 @@ export function readTestRuns(command, output, rows = [], cwd = "/", exit = null)
     const counts = countsFor(mine, summaries.filter((x) => (kind === "any" ? !direct.has(x.kind) : x.kind === kind)));
     mine.forEach((s, i) => runs.set(s.key, { ...s, ...withExit(readCounts(counts[i], { isFailing, isTrouble, exit: own }), own) }));
   }
-  return [...runs.values()].filter((run) => !run.idle || run.failed > 0 || run.failing);
+  return [...runs.values()];
 }
+
+/** Whether a step ran tests; a step that only lists or builds tests is a run only when it fails. */
+export const isTestRun = (run) => !run.idle || run.failed > 0 || run.failing === true;
+
+/** The steps of readTestSteps that are test runs. */
+export const readTestRuns = (...args) => readTestSteps(...args).filter(isTestRun);
 
 const globOf = (arg) => new RegExp(`^${arg.replace(/[.+^$(){}|[\]\\]/g, "\\$&").replace(/\*\*/g, "\u0000").replace(/\*/g, "[^/]*").replace(/\u0000/g, ".*")}((/|::).*)?$`);
 
@@ -400,13 +410,15 @@ export const isRowPart = (run) => run.part === true && run.passed === null;
 
 /**
  * Whether a run tested at least what another run tested: the same runner and folder, and all of its paths. A run with a
- * flag that is not known covers only a run with the same text (D-20261201-4745).
+ * flag that is not known covers only a run with the same text (D-20261201-4745). A run of everything covers a failure
+ * with no test result (D-20261201-afc1).
  */
 export function covers(wide, small) {
   if (wide.key === small.key) return true;
-  const isSure = ![wide.narrow, wide.idle, wide.unknown, small.unknown].some(Boolean);
+  const isSure = ![wide.narrow, wide.idle, wide.unknown].some(Boolean);
   const isSame = ["dir", "name", "base"].every((k) => wide[k] === small[k]);
-  return isSure && isSame && coversPaths(wide.args, small.args);
+  if (!isSure || !isSame) return false;
+  return (small.exitOnly && wide.scope === "whole") || (!small.unknown && coversPaths(wide.args, small.args));
 }
 
 /** Whether the paths of a run hold all paths of another run; no path means everything. A path that is not known (null) holds nothing. */

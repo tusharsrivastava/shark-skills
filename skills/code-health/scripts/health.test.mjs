@@ -1652,6 +1652,27 @@ describe("what a test run covers", () => {
     }
   });
 
+  test("T4: a failure with no test result is cleared by the whole gate (D-20261201-afc1)", () => {
+    for (const [row, bad, output, good] of [
+      ["npm test", "npm test -- --watchAll=false", "CACError: Unknown option `--watchAll`\n", VITEST],
+      ["pytest", "pytest --timeout=60", "error: unrecognized arguments: --timeout=60\n", PY],
+      ["npx vitest run", "npx vitest run --threads=false", "CACError: Unknown option `--threads`\n", VITEST],
+    ]) {
+      const dir = gate(row);
+      fail(dir, bad, output);
+      assert.equal(state(dir), "red", bad);
+      ok(dir, row, good);
+      assert.equal(state(dir), "green", bad);
+    }
+  });
+
+  test("T4: a run of a part does not clear a failure with no test result", () => {
+    const dir = gate("pytest");
+    fail(dir, "pytest --timeout=60", "error: unrecognized arguments\n");
+    ok(dir, "pytest tests/a.py");
+    assert.equal(state(dir), "red");
+  });
+
   test("T5: a red run with counts and an unknown flag needs the same text (D-20261201-4745)", () => {
     const dir = gate("pytest");
     fail(dir, "pytest --runslow");
@@ -1661,6 +1682,26 @@ describe("what a test run covers", () => {
     assert.equal(state(dir), "green");
   });
 
+  test("T6: the same idle command clears its own red run", () => {
+    const dir = project();
+    const build = "go test -c -o /tmp/x ./pkg";
+    fail(dir, build, "boom\n");
+    assert.equal(state(dir), "red");
+    ok(dir, build, "");
+    assert.notEqual(state(dir), "red");
+    assert.equal(lastTestRun(loadProject(dir)), null, "the grade shows no failing run");
+  });
+
+  test("T6: an idle run clears no other red run, and the grade still shows that one", () => {
+    const dir = project();
+    fail(dir, "pytest");
+    fail(dir, "go test -c ./pkg", "boom\n");
+    ok(dir, "go test -c ./pkg", "");
+    assert.equal(state(dir), "red");
+    assert.equal(lastTestRun(loadProject(dir)).command, "pytest");
+  });
+
+  // D-20261201-dfbb: green stays green for a narrowed run; only the coverage says that it is partial.
   test("T7: a narrowed green run without a path clears no red run of the rest", () => {
     const dir = gate("pytest");
     fail(dir, "pytest tests/a.py");
