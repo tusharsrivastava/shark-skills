@@ -1,10 +1,10 @@
 import { describe, expect, test } from 'claude-code/testing'
 
 import type { Grades, Health, RepoGrade } from '../types'
-import { AMBER } from '../hooks/palette'
+import { ACCENT, AMBER } from '../hooks/palette'
 import { EMPTY_HEALTH } from '../hooks/health'
 import { iconSet } from '../hooks/icons'
-import { barCellsFor, fixIssueLine, healthModel, healthPanel, issueRows, LABEL_W, notPerformedLine, spareRows } from '../hooks/health-view'
+import { barCellsFor, fixIssueLine, healthModel, healthPanel, issueRows, LABEL_W, notPerformedLine, spareRows, tabRow } from '../hooks/health-view'
 
 const dim = (name: string, grade: string | null, score: number | null, missing = false) => ({ name, grade, score, reason: '', ...(missing ? { missing } : {}) })
 const graded = (overall: string | null, dims = [dim('quality', 'C', 75), dim('architecture', null, null, true), dim('security', 'C', 75), dim('known issues', 'A-', 90)]): RepoGrade => ({
@@ -202,5 +202,14 @@ describe('the known defects in the empty rows', () => {
   })
   test('a click adds a fix line that names the file', async () => {
     expect(fixIssueLine('A slow scan', 'HANDOFF.md')).toBe('Fix this known defect (HANDOFF.md, Queue): A slow scan')
+  })
+})
+
+describe('the tab row of a workspace', () => {
+  test('the tab row of a workspace is unchanged', async () => {
+    const two = grades({}, [{ name: 'app', path: '/w/app' }, { name: 'lib', path: '/w/lib' }], '/w/lib')
+    const row = tabRow({ Box: 'Box', Text: 'Text' } as never, two, '/w/lib')
+    const text = (label: string, open: boolean) => ({ type: 'Text', props: open ? { inverse: true, color: ACCENT, dimColor: false } : { inverse: false, dimColor: true }, children: [` ${label} `] })
+    expect(JSON.parse(JSON.stringify(row))).toEqual({ type: 'Box', props: { key: 'tabs', flexDirection: 'row', gap: 1 }, children: [text('overview', false), text('app', false), text('lib', true)] })
   })
 })

@@ -1,6 +1,6 @@
 import type { RenderChildren } from 'claude-code'
 
-import { SEPARATOR } from './palette'
+import { ACCENT, SEPARATOR } from './palette'
 
 // The one pane pattern of the side panel. Every block is a PanelSpec: a header
 // (icon, TITLE, a status word; keys and a stat on the right), an area, and an
@@ -40,6 +40,28 @@ export function rule(el: El, key: string, columns: number): RenderChildren {
     <Text key={key} color={SEPARATOR} wrap="truncate-end">
       {'─'.repeat(Math.max(1, columns))}
     </Text>
+  )
+}
+
+/** A tab of a strip. A tab with `press` that is not open is a button; any other tab is text. */
+export type Tab = { id: string; label: string; press?: { hotkey?: string; onPress: () => void } }
+
+/** Draws a row of tabs: the open one in inverse text, the others dim. */
+export function tabStrip(el: El, key: string, tabs: Tab[], open: string): RenderChildren {
+  const { Box, Text, Button } = el
+  return (
+    <Box key={key} flexDirection="row" gap={1}>
+      {tabs.map(t => {
+        const isOpen = t.id === open
+        return t.press !== undefined && !isOpen ? (
+          <Button key={`tab-${t.label}`} plain dimColor hotkey={t.press.hotkey} label={` ${t.label} `} onPress={t.press.onPress} />
+        ) : (
+          <Text key={`tab-${t.label}`} inverse={isOpen} color={isOpen ? ACCENT : undefined} dimColor={!isOpen}>
+            {` ${t.label} `}
+          </Text>
+        )
+      })}
+    </Box>
   )
 }
 

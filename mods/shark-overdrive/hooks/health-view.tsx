@@ -8,7 +8,7 @@ export { reviewedScope }
 import { ago, fit } from './format'
 import type { Icons } from './icons'
 import { ACCENT, AMBER, CORAL, GREEN, MUTED, SEPARATOR } from './palette'
-import { hasRoomForFooter, type El, type PanelSpec } from './panel'
+import { hasRoomForFooter, tabStrip, type El, type PanelSpec } from './panel'
 
 // The Health block's drawing, one small function per part. No `$` here: the
 // board passes the data and the callbacks (keys that send prompts, tabs).
@@ -209,17 +209,8 @@ export function liveLines(el: El, I: Icons, health: Health, width: number, onFix
 
 /** The workspace tab row: overview, then each repository; the open one inverse. */
 export function tabRow(el: El, grades: Grades, tab: string): RenderChildren {
-  const { Box, Text } = el
-  const tabs = [{ path: 'overview', label: 'overview' }, ...grades.repos.map(r => ({ path: r.path, label: r.name }))]
-  return (
-    <Box key="tabs" flexDirection="row" gap={1}>
-      {tabs.map(t => (
-        <Text key={`tab-${t.label}`} inverse={t.path === tab} color={t.path === tab ? ACCENT : undefined} dimColor={t.path !== tab}>
-          {` ${t.label} `}
-        </Text>
-      ))}
-    </Box>
-  )
+  const tabs = [{ id: 'overview', label: 'overview' }, ...grades.repos.map(r => ({ id: r.path, label: r.name }))]
+  return tabStrip(el, 'tabs', tabs, tab)
 }
 
 /** Overview: one row of grades for each repository. */
