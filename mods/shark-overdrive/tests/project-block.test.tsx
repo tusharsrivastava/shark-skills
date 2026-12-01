@@ -84,6 +84,8 @@ describe('the PROJECT block', () => {
     }
     const short = projectPanel({ Box: 'Box', Text: 'Text', Button: 'Button' } as never, iconSet('plain'), { questions: [], todo: [], backlog: [], tab: 'todo', width: 50, height: 11, selected: 0, onTab: () => () => {}, onStart: () => () => {}, onExplain: () => () => {}, onExplainAll: () => {}, onAnswer: () => {} })
     expect(JSON.stringify(short.area)).toContain('"marginTop":0')
+    // The terminal inverts a button under the pointer: the swapped colours then draw as the quiet look (seen in a real session).
+    expect(JSON.stringify(short.area)).toContain(`"hover":${JSON.stringify({ color: BASELINE, backgroundColor: ACCENT })}`)
   })
 
   test('the tabs fit the width at 46 columns on each tab, with counts of two digits; an empty list says 0', async ($, on) => {

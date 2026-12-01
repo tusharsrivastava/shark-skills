@@ -47,12 +47,16 @@ export function rule(el: El, key: string, columns: number): RenderChildren {
 export type Tab = { id: string; label: string; press?: { hotkey?: string; onPress: () => void } }
 
 const BAR = '│'
+// The terminal inverts a button under the pointer, so the two colours are swapped here: quiet background, teal text.
+const QUIET_HOVER = { color: BASELINE, backgroundColor: ACCENT } as const
 
 /** Draws one tab: the open one in inverse text, or on a quiet background; the others dim. */
 function tabOf(el: El, t: Tab, isOpen: boolean, isQuiet: boolean): RenderChildren {
-  const { Text, Button } = el
+  const { Box, Text, Button } = el
   return t.press !== undefined && !isOpen ? (
-    <Button key={`tab-${t.id}`} plain dimColor hotkey={t.press.hotkey} label={t.label} onPress={t.press.onPress} />
+    <Box key={`tab-box-${t.id}`}>
+      <Button key={`tab-${t.id}`} plain dimColor hotkey={t.press.hotkey} label={t.label} hover={QUIET_HOVER} onPress={t.press.onPress} />
+    </Box>
   ) : (
     <Text key={`tab-${t.id}`} {...(isQuiet ? { backgroundColor: BASELINE } : { inverse: isOpen })} color={isOpen ? ACCENT : undefined} dimColor={!isOpen}>
       {` ${t.label} `}
