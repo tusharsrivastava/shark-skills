@@ -2051,6 +2051,24 @@ describe("what a test run covers", () => {
     });
   });
 
+  test("a passing run with a line that starts with a count of failing things is green", () => {
+    for (const [command, output] of [
+      ["npx mocha", "  retry\n    2 failing requests\n      ✔ are retried\n\n  1 passing (10ms)\n"],
+      ["npm test", "1 failing health check, retried\n  3 passing (10ms)\n"],
+      ["make test", "3 failing tests are in quarantine\nok\n"],
+    ]) {
+      const dir = gate(command);
+      ok(dir, command, output);
+      assert.equal(state(dir), "green", command);
+    }
+    for (const end of ["", "  ", "\r"]) {
+      const dir = gate("npx mocha");
+      fail(dir, "npx mocha --config slow.json", `  3 passing\n  1 failing${end}\n`);
+      ok(dir, "npx mocha", "  3 passing\n");
+      assert.equal(state(dir), "red", JSON.stringify(end));
+    }
+  });
+
   describe("a suffixed script name", () => {
     for (const command of ["npm run test:types", "make check-x"])
       for (const rows of [[], [["test", "pytest"]]])
