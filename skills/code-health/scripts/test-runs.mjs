@@ -108,8 +108,9 @@ function total(list) {
 }
 
 // The lines that mark one failed test in the common runners: Node's spec (✖, but not the header of its failing
-// list), TAP (not ok), pytest's short summary (FAILED), go test -v (--- FAIL:), vitest and jest (FAIL).
-const FAILURE = /^\s*(✖ (?!failing tests:)|not ok \d+|FAILED |--- FAIL: |FAIL\s)/m;
+// list), TAP (not ok), pytest's short summary (FAILED), go test -v (--- FAIL:), vitest and jest (FAIL), cargo's
+// "test result: FAILED" and mocha's "1 failing".
+const FAILURE = /^\s*(✖ (?!failing tests:)|not ok \d+|FAILED |--- FAIL: |FAIL\s|test result: FAILED\.|\d+ failing\b)/m;
 
 /** The output lines of a run that stopped or had errors. */
 const TROUBLE = /^\s*(ERROR\b|npm (ERR!|error)|make(\[\d+\])?: \*\*\* |[Ee]rror(\[\w+\])?: |INTERNALERROR>|!{3,} |Bail out!|panic: |Traceback )|coverage threshold|coverage does not meet/m;

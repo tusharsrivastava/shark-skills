@@ -331,3 +331,25 @@ describe("the row of a step", () => {
     assert.equal(nameIn("pytest tests", rows), "gate:fast");
   });
 });
+
+describe("cargo and mocha failures are failures with a result", () => {
+  const CARGO = "running 2 tests\ntest a ... ok\ntest b ... FAILED\n\ntest result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n";
+  const MOCHA = "  3 passing (12ms)\n  1 failing\n\n  1) suite\n       test:\n     Error: x\n";
+  const run = (command, output, exit) => readTestRuns(command, output, [], "/", exit)[0];
+
+  test("a failed run is failing, not exitOnly, and has no counts", () => {
+    for (const [command, output] of [["cargo test --all-features", CARGO], ["mocha --config slow.json", MOCHA]]) {
+      const { failing, exitOnly, passed } = run(command, output, "failed");
+      assert.deepEqual([failing, exitOnly, passed], [true, undefined, null], command);
+    }
+  });
+
+  test("a filtered summary of a passing run stays cut", () => {
+    const CARGO_OK = "test result: ok. 4 passed; 0 failed; 0 ignored\n";
+    const MOCHA_OK = "  3 passing (10ms)\n";
+    for (const [command, output] of [["npx mocha | grep passing", MOCHA_OK], ["npx mocha | head -5", `  \u2714 a\n${MOCHA_OK}`], ["cargo test | grep 'test result: ok'", CARGO_OK], ["cargo test | head -5", CARGO_OK]]) {
+      const { passed, failed, cut } = run(command, output, "ok");
+      assert.deepEqual([passed, failed, cut], [null, null, true], command);
+    }
+  });
+});

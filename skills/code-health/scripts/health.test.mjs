@@ -1954,6 +1954,19 @@ describe("what a test run covers", () => {
     });
   });
 
+  describe("a red cargo or mocha run with a result is not cleared by the whole row", () => {
+    for (const [row, red, output, green] of [
+      ["cargo test", "cargo test --all-features", "test result: FAILED. 1 passed; 1 failed; 0 ignored\n", "test result: ok. 2 passed; 0 failed; 0 ignored\n"],
+      ["mocha", "mocha --config slow.json", "  3 passing (12ms)\n  1 failing\n", "  4 passing (3ms)\n"],
+    ])
+      test(red, () => {
+        const dir = gate(row);
+        fail(dir, red, output);
+        ok(dir, row, green);
+        assert.equal(state(dir), "red");
+      });
+  });
+
   describe("a whole row clears no other row, folder, environment or narrowed run", () => {
     const stays = (red, redOutput, green, row = "pytest") => {
       const dir = gate(row);
