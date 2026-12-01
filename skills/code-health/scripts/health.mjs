@@ -366,9 +366,10 @@ const EMPTY = { findings: [], functions: [], errors: [], failed: false };
  * the commands can read other files too (inputs.mjs): the result is then not cached.
  */
 function cacheFileOf(project, relPath, content, cmds) {
-  const inputs = analysisInputs(project.root, cmds);
+  const inputs = analysisInputs(project.root, cmds, project);
+  if (!inputs.isListed) return null;
   const key = [CACHE_FORMAT, content, relPath, cmds.join("\n"), inputs.stamp, JSON.stringify(project.budgets)].join("|");
-  return inputs.isListed ? join(cacheDir(project), "cache", `${hash(key)}.json`) : null;
+  return join(cacheDir(project), "cache", `${hash(key)}.json`);
 }
 
 /** The cached result in `cacheFile`, or null. */
@@ -659,7 +660,7 @@ const reviewedFile = (project) => join(cacheDir(project), "reviewed.json");
 function reviewInputs(project) {
   const rows = ["analyze:file", "analyze:diff", "arch:check"].flatMap((key) => project.commands[key] ?? []);
   const accepted = loadBaseline(project.root).allow.map((a) => a.id).sort();
-  return hash(JSON.stringify([rows, project.budgets, analysisInputs(project.root, rows).stamp, accepted]));
+  return hash(JSON.stringify([rows, project.budgets, analysisInputs(project.root, rows, project).stamp, accepted]));
 }
 
 /** Appends one line to `.git/shark-health/events.log`: what the review or its hook did (never in a diff). */

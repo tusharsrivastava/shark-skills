@@ -6,7 +6,7 @@
 import { spawnSync } from "node:child_process";
 import { readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
-import { rulePaths, RULE_TOOLS } from "./languages.mjs";
+import { isSource, rulePaths, RULE_TOOLS } from "./languages.mjs";
 import { allPrograms, programsOf, simpleCommands } from "./programs.mjs";
 import { hash } from "./sarif.mjs";
 
@@ -42,29 +42,27 @@ function realOf(path) {
 
 const isInside = (path, root) => path === root || path.startsWith(`${root}/`);
 
-/** One line for a named file: its path, size and time. */
-function namedStamp(path) {
+/** One line for a file: its path and content. A file too large to hash keeps its size and time. */
+function stampOf(path) {
   const s = statOf(path);
-  return s ? `${path}:${s.size}:${s.mtimeMs}` : `${path}:gone`;
+  if (!s) return `${path}:gone`;
+  return s.isFile() && s.size <= MAX_HASHED ? `${path}:${hash(readFileSync(path))}` : `${path}:${s.size}:${s.mtimeMs}`;
 }
 
-/** One line for a configuration file: its content, because a tool can write the same file again on each run. */
-function configStamp(path) {
-  const s = statOf(path);
-  return s?.isFile() && s.size <= MAX_HASHED ? `${path}:${hash(readFileSync(path))}` : namedStamp(path);
-}
-
-/** The files at or below a path, links followed; null when there are too many to read. */
-function filesUnder(path, seen = new Set()) {
+/**
+ * The inputs at or below a path, links followed: a file that the path names, and the files of a folder that are not
+ * source code. Null when there are too many to read.
+ */
+function filesUnder(path, walk = { seen: new Set(), count: 0 }, isNamed = true) {
   const s = statOf(path);
   const real = realOf(path);
-  if (!s || seen.has(real)) return [];
-  seen.add(real);
-  if (seen.size > MAX_FILES) return null;
-  if (!s.isDirectory()) return s.isFile() ? [path] : [];
+  if (!s || walk.seen.has(real)) return [];
+  walk.seen.add(real);
+  if (s.isFile()) return isNamed || !isSource(path) ? (++walk.count > MAX_FILES ? null : [path]) : [];
+  if (!s.isDirectory()) return [];
   const out = [];
   for (const name of readdirSync(path).filter((n) => !SKIPPED.has(n))) {
-    const files = filesUnder(join(path, name), seen);
+    const files = filesUnder(join(path, name), walk, false);
     if (files === null) return null;
     out.push(...files);
   }
@@ -109,18 +107,41 @@ function isListedCommand(root, cmd) {
   return !EXPANSION.test(cmd) && programs.length > 0 && programs.every((p) => isListedProgram(root, p));
 }
 
+/** The inputs of the commands of one run, by project: the stamp is computed one time for each run. */
+const RUNS = new WeakMap();
+
+function computeInputs(root, cmds) {
+  const folders = [join(root, ".shark", "rules"), ...TOOL_CONFIGS.map((f) => join(root, f)), ...cmds.flatMap((c) => namedPaths(root, c))];
+  const lists = folders.map((p) => filesUnder(p));
+  const isListed = lists.every((list) => list !== null) && cmds.every((c) => isListedCommand(root, c));
+  let stamp = null;
+  return {
+    isListed,
+    get stamp() {
+      if (stamp === null) {
+        const configs = cmds.flatMap(allPrograms).every(isKnownTool) ? [] : projectConfigs(root);
+        const named = [...new Set(lists.flatMap((list) => list ?? []))].sort();
+        stamp = hash([...named, ...configs.sort()].map(stampOf).join("\n"));
+      }
+      return stamp;
+    },
+  };
+}
+
 /**
  * The inputs of the commands of a row.
  *
  * @param {string} root The root folder of the project.
  * @param {string[]} cmds The commands.
- * @returns {{ stamp: string, isListed: boolean }} `stamp` changes with a rule or a configuration file. `isListed` is
- *   false when the commands can read other files too.
+ * @param {object} [run] The project of the run. The inputs of the same commands are then computed one time.
+ * @returns {{ stamp: string, isListed: boolean }} `stamp` changes with the content of a rule or a configuration
+ *   file, and is read only on demand. `isListed` is false when the commands can read other files too.
  */
-export function analysisInputs(root, cmds) {
-  const folders = [join(root, ".shark", "rules"), ...TOOL_CONFIGS.map((f) => join(root, f)), ...cmds.flatMap((c) => namedPaths(root, c))];
-  const lists = folders.map((p) => filesUnder(p));
-  const configs = cmds.flatMap(allPrograms).every(isKnownTool) ? [] : projectConfigs(root);
-  const named = [...new Set(lists.flatMap((list) => list ?? []))].sort();
-  return { stamp: hash([...named.map(namedStamp), ...configs.sort().map(configStamp)].join("\n")), isListed: lists.every((list) => list !== null) && cmds.every((c) => isListedCommand(root, c)) };
+export function analysisInputs(root, cmds, run = null) {
+  if (!run) return computeInputs(root, cmds);
+  const runs = RUNS.get(run) ?? new Map();
+  RUNS.set(run, runs);
+  const key = JSON.stringify([root, cmds]);
+  if (!runs.has(key)) runs.set(key, computeInputs(root, cmds));
+  return runs.get(key);
 }
