@@ -9,43 +9,85 @@ import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { withoutHeredocs } from "./shell.mjs";
 
-const numbers = (text, re) => [...text.matchAll(re)].map((m) => Number(m[1]));
 const sum = (list) => list.reduce((a, b) => a + b, 0);
 const count = (text, re) => (text.match(re) ?? []).length;
 
-/** The summaries of a runner that prints the pass and the fail count on two lines: one for each run, in order. */
-const pairs = (pass, fail) => (t) => {
-  const passed = numbers(t, pass);
-  const failed = numbers(t, fail);
-  return Array.from({ length: Math.max(passed.length, failed.length) }, (_, i) => ({ passed: passed[i] ?? 0, failed: failed[i] ?? 0 }));
+const numberIn = (line, re) => Number(re?.exec(line)?.[1] ?? 0);
+
+/** One summary, also without a counted failed test: files that did not load or errors are failures too. */
+const summaryOf = ({ passed, failed, broken, seen }, fields) => ({
+  passed,
+  failed: failed || broken,
+  ...(fields.some((f) => f.required && !seen.has(f)) ? { partial: true } : {}),
+});
+
+/**
+ * The summaries of a runner, read from its lines. The fields have the order of one summary, so a field that does not
+ * come after the last one starts the next summary. A summary without a `required` field is partial.
+ */
+const summaryLines = (...fields) => (t) => {
+  const found = [];
+  let last = fields.length;
+  for (const line of t.split("\n")) {
+    const at = fields.findIndex((f) => f.line.test(line));
+    if (at === -1) continue;
+    if (at <= last) found.push({ passed: 0, failed: 0, broken: 0, seen: new Set() });
+    const summary = found.at(-1);
+    for (const key of ["passed", "failed", "broken"]) summary[key] += numberIn(line, fields[at][key]);
+    summary.seen.add(fields[at]);
+    last = at;
+  }
+  const isSummary = (s) => s.broken > 0 || [...s.seen].some((f) => f.passed || f.failed);
+  return found.filter(isSummary).map((s) => summaryOf(s, fields));
 };
 
-/** The summaries of a runner that prints both counts on one line. */
-const oneLine = (line, pass, fail) => (t) =>
-  t.split("\n").filter((l) => line.test(l)).map((l) => ({ passed: Number(pass.exec(l)?.[1] ?? 0), failed: Number(fail.exec(l)?.[1] ?? 0) }));
+/** A field of a summary that is one number on a line of its own. */
+const field = (key, line) => ({ line, [key]: line });
+
+/** go test -v has no summary: one line for each test, and one for each package that failed or did not build. */
+function goSummary(t) {
+  const passed = count(t, /^\s*--- PASS: /gm);
+  const failed = count(t, /^\s*--- FAIL: /gm) || count(t, /^FAIL\t\S+/gm) || (passed > 0 ? count(t, /^FAIL$/gm) : 0);
+  return passed + failed > 0 ? [{ passed, failed, ...(/^ok\s/m.test(t) ? {} : { partial: true }) }] : [];
+}
 
 /** The times that a runner prints, in milliseconds and in order: the number, then its unit when it has one. */
 const times = (t, re) => (re ? [...t.matchAll(re)].map((m) => Math.round(Number(m[1]) * (m[2] === "s" ? 1000 : 1))) : []);
 
 // One reader for each kind of summary: every summary in the output, in order, and the line with the runner's own time.
 const READERS = [
-  // node --test: "ℹ pass 5" and "ℹ fail 0".
-  { kind: "node", read: pairs(/^ℹ pass (\d+)$/gm, /^ℹ fail (\d+)$/gm), time: /^ℹ duration_ms ([\d.]+)$/gm },
+  // node --test: "ℹ pass 5", "ℹ fail 0" and "ℹ cancelled 0".
+  { kind: "node", read: summaryLines(field("passed", /^ℹ pass (\d+)$/), field("failed", /^ℹ fail (\d+)$/), field("broken", /^ℹ cancelled (\d+)$/)), time: /^ℹ duration_ms ([\d.]+)$/gm },
   // TAP (node --test-reporter=tap, tap, many runners): "# pass 4" and "# fail 2", last in the output.
-  { kind: "node", read: pairs(/^# pass (\d+)$/gm, /^# fail (\d+)$/gm), time: /^# duration_ms ([\d.]+)$/gm },
-  // vitest: "Tests  2 failed | 118 passed (120)".
-  { kind: "vitest", read: oneLine(/^\s*Tests\s+(\d+ failed( \| )?)?(\d+ passed)?/, /(\d+) passed/, /(\d+) failed/), time: /^\s*Duration\s+([\d.]+)(ms|s)\b/gm },
-  // jest: "Tests:       2 failed, 118 passed, 120 total".
-  { kind: "jest", read: oneLine(/^Tests:\s+/, /(\d+) passed/, /(\d+) failed/), time: /^Time:\s+([\d.]+) ?(ms|s)\b/gm },
-  // pytest: "==== 3 failed, 120 passed in 1.20s ====".
-  { kind: "pytest", read: oneLine(/^=+ .*\d+ (passed|failed).* in [\d.]+s/, /(\d+) passed/, /(\d+) failed/), time: /^=+ .*\d+ (?:passed|failed).* in ([\d.]+)(s)/gm },
-  // bun and `claude plugin test`: " 76 pass" and " 0 fail" on lines of their own.
-  { kind: "bun", read: pairs(/^ (\d+) pass$/gm, /^ (\d+) fail$/gm), time: /^Ran \d+ tests? across \d+ files?\. \[([\d.]+)(ms|s)\]/gm },
-  // go test -v: one "--- PASS:" or "--- FAIL:" line for each test.
+  { kind: "node", read: summaryLines(field("passed", /^# pass (\d+)$/), field("failed", /^# fail (\d+)$/), field("broken", /^# cancelled (\d+)$/)), time: /^# duration_ms ([\d.]+)$/gm },
+  // vitest: "Test Files  1 failed | 9 passed (10)", "Tests  2 failed | 118 passed (120)" and "Errors  1 error".
   {
-    kind: "go",
-    read: (t) => (/^\s*--- (PASS|FAIL): /m.test(t) ? [{ passed: count(t, /^\s*--- PASS: /gm), failed: count(t, /^\s*--- FAIL: /gm) }] : []),
+    kind: "vitest",
+    read: summaryLines(
+      { line: /^\s*Test Files\s+\d+ /, broken: /(\d+) failed/, required: true },
+      { line: /^\s*Tests\s+\d+ /, passed: /(\d+) passed/, failed: /(\d+) failed/ },
+      { line: /^\s*(Type )?Errors\s+\d+ error/, broken: /(\d+) error/ },
+    ),
+    time: /^\s*Duration\s+([\d.]+)(ms|s)\b/gm,
   },
+  // jest: "Test Suites: 1 failed, 9 passed, 10 total" and "Tests:       2 failed, 118 passed, 120 total".
+  {
+    kind: "jest",
+    read: summaryLines(
+      { line: /^Test Suites:\s+/, broken: /(\d+) failed/, required: true },
+      { line: /^Tests:\s+/, passed: /(\d+) passed/, failed: /(\d+) failed/ },
+    ),
+    time: /^Time:\s+([\d.]+) ?(ms|s)\b/gm,
+  },
+  // pytest: "==== 3 failed, 120 passed, 1 error in 1.20s ====".
+  {
+    kind: "pytest",
+    read: summaryLines({ line: /^=+ .*\d+ (passed|failed|errors?)\b.* in [\d.]+s/, passed: /(\d+) passed/, failed: /(\d+) failed/, broken: /(\d+) errors?\b/ }),
+    time: /^=+ .*\d+ (?:passed|failed|errors?)\b.* in ([\d.]+)(s)/gm,
+  },
+  // bun and `claude plugin test`: " 76 pass", " 0 fail" and " 1 error" on lines of their own.
+  { kind: "bun", read: summaryLines(field("passed", /^ (\d+) pass$/), field("failed", /^ (\d+) fail$/), field("broken", /^ (\d+) errors?$/)), time: /^Ran \d+ tests? across \d+ files?\. \[([\d.]+)(ms|s)\]/gm },
+  { kind: "go", read: goSummary },
 ];
 
 /** The summaries of one reader; each has its time when the output has one time for each summary. */
@@ -60,12 +102,17 @@ const summariesIn = (output) => READERS.flatMap((r) => summariesOf(r, output));
 
 function total(list) {
   const ms = list.every((x) => x.ms !== undefined) ? { ms: sum(list.map((x) => x.ms)) } : {};
-  return { passed: sum(list.map((x) => x.passed)), failed: sum(list.map((x) => x.failed)), ...ms };
+  const partial = list.some((x) => x.partial) ? { partial: true } : {};
+  return { passed: sum(list.map((x) => x.passed)), failed: sum(list.map((x) => x.failed)), ...partial, ...ms };
 }
 
 // The lines that mark one failed test in the common runners: Node's spec (✖, but not the header of its failing
 // list), TAP (not ok), pytest's short summary (FAILED), go test -v (--- FAIL:), vitest and jest (FAIL).
 const FAILURE = /^\s*(✖ (?!failing tests:)|not ok \d+|FAILED |--- FAIL: |FAIL\s)/m;
+
+// The lines of a run that stopped or had errors: npm, make, cargo, bun and Node errors, pytest's ERROR, INTERNALERROR
+// and "!!!! Interrupted" lines, a TAP bail out, a Go panic, a Python traceback, a coverage limit.
+const TROUBLE = /^\s*(ERROR\b|npm (ERR!|error)|make(\[\d+\])?: \*\*\* |[Ee]rror(\[\w+\])?: |INTERNALERROR>|!{3,} |Bail out!|panic: |Traceback )|coverage threshold|coverage does not meet/m;
 
 // Test runners, matched at the start of one command step, with the kind of their summary ("any": it depends).
 const RUNNERS = [
@@ -177,6 +224,14 @@ function withExit(counts, exit) {
   return exit === null ? counts : { ...counts, exit };
 }
 
+/** The counts of one step, or `cut` without counts. Green counts that the output makes doubtful are `cut` too. */
+function readCounts(counts, { isFailing, isTrouble, exit }) {
+  if (!counts) return { passed: null, failed: null, cut: true, failing: isFailing };
+  const { partial, ...plain } = counts;
+  const isDoubtful = plain.failed === 0 && exit !== "ok" && (partial || isTrouble || plain.passed === 0);
+  return isDoubtful ? { ...plain, cut: true, failing: false } : plain;
+}
+
 /** A step that only reads the output of the step before it. */
 const isFilter = (text) => /^(tail|head|grep|tee|cat|sed|awk)\b/.test(text);
 
@@ -186,7 +241,8 @@ export const isOnlyStep = (command) => stepsOf(command, "/").filter((s) => /\w/.
 /**
  * The test runs of a command, one for each different step (the last run of a step wins): what the step is (testOf)
  * and its counts. A run whose summary was cut (`| tail`, `| grep`) is recorded too, as `cut`, so that an older green run
- * never stands for it; it is `failing` when a failure marker is still in the output (D-20261129-29e5). `exit` ("ok",
+ * never stands for it; it is `failing` when a failure marker is still in the output (D-20261129-29e5). Green counts are
+ * `cut` too when the output shows an error or a part of the summary only, and the exit code is not the test's. `exit` ("ok",
  * "failed" or null) counts as far as it belongs to the tests (exitFor).
  */
 export function readTestRuns(command, output, rows = [], cwd = "/", exit = null) {
@@ -194,12 +250,14 @@ export function readTestRuns(command, output, rows = [], cwd = "/", exit = null)
   const own = exitFor(command, steps, cwd, exit);
   const summaries = summariesIn(output);
   const direct = new Set(steps.map((s) => s.kind).filter((k) => k !== "any"));
-  const isFailing = FAILURE.test(output) && !summaries.some((x) => x.failed > 0);
+  const isRed = summaries.some((x) => x.failed > 0);
+  const isFailing = !isRed && FAILURE.test(output);
+  const isTrouble = isFailing || (!isRed && TROUBLE.test(output));
   const runs = new Map();
   for (const kind of new Set(steps.map((s) => s.kind))) {
     const mine = steps.filter((s) => s.kind === kind);
     const counts = countsFor(mine, summaries.filter((x) => (kind === "any" ? !direct.has(x.kind) : x.kind === kind)));
-    mine.forEach((s, i) => runs.set(s.key, { ...s, ...withExit(counts[i] ?? { passed: null, failed: null, cut: true, failing: isFailing }, own) }));
+    mine.forEach((s, i) => runs.set(s.key, { ...s, ...withExit(readCounts(counts[i], { isFailing, isTrouble, exit: own }), own) }));
   }
   return [...runs.values()];
 }

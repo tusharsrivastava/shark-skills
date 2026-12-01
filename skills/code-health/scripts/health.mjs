@@ -1018,13 +1018,13 @@ function readStagedRuns(project) {
 
 /**
  * Records the tests of a staged part that ran alone (skills/commit-blocks verify-staged.mjs): "green", "red", or
- * "partial" when no gate row ran. `run`: { code (stagedFingerprint), command, output, exit, dir }. Null when the command
+ * "partial" when no counted run of a gate row is in it. `run`: { code (stagedFingerprint), command, output, exit, dir }. Null when the command
  * runs no tests.
  */
 export function recordStagedRun(project, { code, command, output, exit, dir }) {
   const runs = readTestRuns(command, output, testRows(project), dir, exit === 0 ? "ok" : "failed");
   if (!runs.length) return null;
-  const green = runs.some((run) => isGateRun(project, run)) ? "green" : "partial";
+  const green = runs.some((run) => isCounted(run) && isGateRun(project, run)) ? "green" : "partial";
   const state = exit !== 0 || runs.some(isRed) ? "red" : green;
   const kept = Object.entries(readStagedRuns(project)).filter(([old]) => old !== code).slice(1 - STAGED_KEPT);
   writeJson(stagedRunFile(project), Object.fromEntries([...kept, [code, { state, command, at: Date.now() }]]));

@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { DEFAULT_BUDGETS, delta, digest, functionKeys, generatedPaths, handoffFacts, lastTestRun, loadProject, main, projectOptedIn, readBudgets, readCommands, recordTestRun, runRow, startGrade, testState } from "./health.mjs";
+import { DEFAULT_BUDGETS, delta, digest, functionKeys, generatedPaths, handoffFacts, lastTestRun, loadProject, main, projectOptedIn, readBudgets, readCommands, recordStagedRun, recordTestRun, runRow, stagedFingerprint, startGrade, testState } from "./health.mjs";
 
 const SCRIPT = fileURLToPath(new URL("./health.mjs", import.meta.url));
 const SAST = fileURLToPath(new URL("./testdata/fake-sast.mjs", import.meta.url));
@@ -1235,4 +1235,39 @@ test("a Lizard output that cannot be read is a failed check, never an empty one"
   const g = main(["grade", "--force"], dir).grade;
   assert.equal(dimOf(g, "quality").grade, null);
   assert.ok(g.notVerified.some((x) => /could not be read/.test(x)), g.notVerified.join());
+});
+
+// Review 0.4.0, lane 2, F1: a run whose output shows errors was green.
+describe("a run with errors and no failed test", () => {
+  const state = (dir) => testState(loadProject(dir));
+  const plain = () => repo({ "a.py": SAFE, "AGENTS.md": agents().replace(/.*gate:fast.*\n/, "") });
+
+  test("files that did not load, errors and cancelled tests are red", () => {
+    for (const [command, output] of [
+      ["pytest 2>&1 | tail -5", "==== 3 passed, 2 errors in 0.50s ====\n"],
+      ["npx jest 2>&1 | tail -20", "Test Suites: 1 failed, 1 passed, 2 total\nTests:       5 passed, 5 total\n"],
+      ["go test -v ./... 2>&1 | tail -20", "--- PASS: TestA (0.00s)\nok  \tx/a\t0.1s\nFAIL\tx/b [build failed]\nFAIL\n"],
+    ]) {
+      const dir = plain();
+      recordTestRun(dir, command, output, { exit: "ok" });
+      assert.equal(state(dir), "red", command);
+    }
+  });
+
+  test("a real node run with a cancelled test is red", () => {
+    const dir = plain();
+    write(dir, { "a.test.mjs": "import { test } from 'node:test';\ntest('ok', () => {});\ntest('slow', { timeout: 50 }, () => new Promise((r) => setTimeout(r, 400)));\n" });
+    const r = spawnSync("sh", ["-c", "node --test 2>&1 | tail -30"], { cwd: dir, encoding: "utf8", env: { ...process.env, NODE_TEST_CONTEXT: undefined } });
+    assert.match(r.stdout, /cancelled 1/);
+    recordTestRun(dir, "node --test 2>&1 | tail -30", r.stdout, { exit: "ok" });
+    assert.equal(state(dir), "red");
+  });
+
+  test("a staged part whose run does not count is not green", () => {
+    const dir = plain();
+    const project = loadProject(dir);
+    const staged = (command, output) => recordStagedRun(project, { code: stagedFingerprint(project), command, output, exit: 0, dir });
+    assert.equal(staged("pytest | tail -1", "cut\n"), "partial");
+    assert.equal(staged("pytest | tail -1", "==== 3 passed in 0.1s ====\n"), "green");
+  });
 });
