@@ -282,6 +282,8 @@ const SHAPES = {
   loops: "for x in a; do cd b; ".repeat(LONG / 20),
   missing: "cd /nope && git add a;".repeat(LONG / 22),
   made: "mkdir " + "a ".repeat(LONG / 4) + ";" + "cd /nope;".repeat(LONG / 18),
+  makers: "mkdir d;git worktree add -b x w;git clone u r;git init n;cd /nope;".repeat(LONG / 65),
+  deep: "mkdir -p " + "a/".repeat(LONG / 4) + ";cd /nope;" + "git -C " + "a/".repeat(LONG / 4) + " init n;cd n;",
 };
 
 describe("the reader takes linear time", () => {
@@ -357,6 +359,21 @@ describe("a cd to a folder that is not there", () => {
     assert.deepEqual(dirsOf("mkdir d; cd d; p"), ["/A/work/d"]);
     assert.deepEqual(dirsOf("git worktree add ../w\ncd ../w\np"), ["/A/w"]);
   });
+  test("S3: a folder that a maker step makes stays known, in each form", () => {
+    assert.deepEqual(dirsOf("mkdir -p x/y && cd x && p"), ["/A/work/x"]);
+    assert.deepEqual(dirsOf("git clone u r; cd r; p"), ["/A/work/r"]);
+    assert.deepEqual(dirsOf("git clone https://h/o/n.git; cd n; p"), ["/A/work/n"]);
+    assert.deepEqual(dirsOf("git init n; cd n; p"), ["/A/work/n"]);
+  });
+  test("a word that only names a folder does not make it", () => {
+    assert.deepEqual(dirsOf("echo nope; cd nope; p"), [null]);
+    assert.deepEqual(dirsOf("cd /abs/nope && npm test -- .\ncd /abs/nope\np"), [null]);
+  });
+  test("a maker reads its path against -C and skips a branch name", () => {
+    assert.deepEqual(dirsOf("git -C /B worktree add w; cd /B/w; p"), ["/B/w"]);
+    assert.deepEqual(dirsOf("git worktree add -b nope ../w; cd nope; p"), [null]);
+    assert.deepEqual(dirsOf("git worktree add -B x ../w; cd ../w; p"), ["/A/w"]);
+  });
   test("a cd that repeats a missing folder does not make it known", () => {
     assert.deepEqual(dirsOf("cd /nope; cd /nope; p"), [null]);
   });
@@ -374,27 +391,49 @@ describe("a cd that the shell can skip", () => {
 });
 
 const hasBash = spawnSync("bash", ["--version"]).status === 0;
-const SCRIPTS = 300;
+const SEEDS = [101, 202, 303];
+const SCRIPTS = 200;
+const FOLDER_WORDS = ["a", "b", "a/b", "..", "nope", "ROOT/a", "/nope", "new", "new/x", ".", "b/", "a\r"];
 
-/** One random script of `cd`, `true`, `false` and the probe `p`, with `&&`, `||`, `;`, a line end and groups. */
-function scriptMaker(root, seed) {
+/** One random script of `cd`, `mkdir`, `true`, `false`, functions, pipes, loops, substitutions and the probe `p`. */
+function scriptMaker(seed) {
   let state = seed;
   let id = 0;
+  let root = "";
   const random = (n) => ((state = (state * 1103515245 + 12345) & 0x7fffffff) >> 8) % n;
   const pick = (list) => list[random(list.length)];
-  const atom = () => {
-    const kind = random(10);
-    if (kind < 4) return `cd ${pick(["a", "b", "a/b", "..", "nope", `${root}/a`, "/nope", "a\r"])}`;
-    if (kind < 6) return "true";
-    return kind < 7 ? "false" : `p ${id++}`;
-  };
+  const folder = () => pick(FOLDER_WORDS).replace("ROOT", root);
+  const atoms = [
+    [9, () => `cd ${folder()}`],
+    [1, () => `! cd ${folder()}`],
+    [2, () => `mkdir ${pick(["new", "-p new/x", "nope", "a"])} 2>/dev/null`],
+    [1, () => `echo ${folder()} >/dev/null`],
+    [1, () => `f() { cd ${folder()}; }`],
+    [1, () => "f"],
+    [1, () => `cd ${folder()} | true`],
+    [1, () => `true | cd ${folder()}`],
+    [1, () => `for i in 1 2; do cd ${folder()}; p ${id++}; done`],
+    [1, () => `x=$(cd ${folder()} && pwd)`],
+    [1, () => `while false; do cd ${folder()}; done`],
+    [1, () => `cd ${folder()} &`],
+    [2, () => "true"],
+    [2, () => "false"],
+    [4, () => `p ${id++}`],
+  ].flatMap(([weight, make]) => Array(weight).fill(make));
+  const group = (depth) =>
+    pick([
+      () => `( ${script(depth - 1)} )`,
+      () => `{ ${script(depth - 1)}; }`,
+      () => `if ${script(depth - 1)}; then ${script(depth - 1)}; fi`,
+      () => `if ${script(depth - 1)}; then ${script(depth - 1)}; else ${script(depth - 1)}; fi`,
+      () => `! { ${script(depth - 1)}; }`,
+    ])();
   const script = (depth) => {
-    const group = () => pick([() => `( ${script(depth - 1)} )`, () => `{ ${script(depth - 1)}; }`, () => `if ${script(depth - 1)}; then ${script(depth - 1)}; fi`])();
-    let text = depth > 0 && random(4) === 0 ? group() : atom();
-    for (let more = random(3); more > 0; more--) text += pick([" && ", " || ", "; ", "\n"]) + (depth > 0 && random(5) === 0 ? pick([() => `( ${script(depth - 1)} )`, () => `{ ${script(depth - 1)}; }`])() : atom());
+    let text = depth > 0 && random(4) === 0 ? group(depth) : pick(atoms)();
+    for (let more = random(4); more > 0; more--) text += pick([" && ", " || ", "; ", "\n", " && ", " | "]) + (depth > 0 && random(5) === 0 ? group(depth) : pick(atoms)());
     return text;
   };
-  return () => ((id = 0), script(2));
+  return (folderOfScript) => ((id = 0), (root = folderOfScript), script(2));
 }
 
 const isFolder = (path) => {
@@ -405,32 +444,49 @@ const isFolder = (path) => {
   }
 };
 
+/** The folder that bash gives to each probe of a script, as sets: a probe in a loop can run more than once. */
+function bashFolders(command, root) {
+  const run = spawnSync("bash", ["-c", `p(){ printf '%s\\t%s\\0' "$1" "$PWD"; }\n${command}`], { cwd: root, encoding: "utf8", timeout: 5000 });
+  const real = new Map();
+  for (const line of run.stdout.split("\0").filter(Boolean)) {
+    const [key, dir] = line.split("\t");
+    real.set(key, (real.get(key) ?? new Set()).add(dir));
+  }
+  return real;
+}
+
+/** The probes of a script that the reader knows and bash ran: how many, and the ones where the folders differ. */
+function compareWithBash(command, root) {
+  const real = bashFolders(command, root);
+  const steps = stepsOf(command, root, isFolder).filter((s) => s.words[0] === "p");
+  const compared = steps.filter((step) => step.dir !== null && real.has(step.words[1]));
+  const wrong = compared.filter((step) => real.get(step.words[1]).size !== 1 || !real.get(step.words[1]).has(step.dir));
+  return { total: steps.length, known: compared.length, wrong: wrong.map((step) => ({ command, reader: step.dir, bash: [...real.get(step.words[1])] })) };
+}
+
 describe("oracle: a known folder is the folder of the shell", { skip: hasBash ? false : "bash is not installed: the oracle compares the reader with it" }, () => {
-  test(`S6: ${SCRIPTS} seeded scripts, each known folder is the PWD of bash, and at least half are known`, () => {
-    const root = realpathSync(mkdtempSync(join(tmpdir(), "shell-oracle-")));
+  test(`oracle, wide: ${SEEDS.length} seeds of ${SCRIPTS} scripts, each known folder is the PWD of bash, and at least 10 % are known`, () => {
+    const base = realpathSync(mkdtempSync(join(tmpdir(), "shell-oracle-")));
     try {
-      for (const name of ["a/b", "b", "a/a"]) mkdirSync(join(root, name), { recursive: true });
-      const nextScript = scriptMaker(root, 7);
       const wrong = [];
       let known = 0;
       let total = 0;
-      for (let n = 0; n < SCRIPTS; n++) {
-        const command = nextScript();
-        const steps = stepsOf(command, root, isFolder).filter((s) => s.words[0] === "p");
-        const run = spawnSync("bash", ["-c", `p(){ printf '%s\\t%s\\0' "$1" "$PWD"; }\n${command}`], { cwd: root, encoding: "utf8" });
-        const real = new Map(run.stdout.split("\0").filter(Boolean).map((line) => line.split("\t")));
-        for (const step of steps) {
-          total++;
-          const there = real.get(step.words[1]);
-          if (step.dir === null || there === undefined) continue;
-          known++;
-          if (there !== step.dir) wrong.push({ command, reader: step.dir, bash: there });
+      for (const seed of SEEDS) {
+        const nextScript = scriptMaker(seed);
+        for (let n = 0; n < SCRIPTS; n++) {
+          const root = join(base, `${seed}-${n}`);
+          for (const name of ["a/b", "b", "a/a"]) mkdirSync(join(root, name), { recursive: true });
+          const result = compareWithBash(nextScript(root), root);
+          known += result.known;
+          total += result.total;
+          wrong.push(...result.wrong);
+          rmSync(root, { recursive: true, force: true });
         }
       }
       assert.deepEqual(wrong.slice(0, 3), []);
-      assert.ok(known * 2 >= total, `${known} of ${total} folders are known`);
+      assert.ok(known * 10 >= total, `${known} of ${total} folders are known`);
     } finally {
-      rmSync(root, { recursive: true, force: true });
+      rmSync(base, { recursive: true, force: true });
     }
   });
 });

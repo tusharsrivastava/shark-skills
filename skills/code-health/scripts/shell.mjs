@@ -333,6 +333,48 @@ function folderAfterStep(dir, [name, ...rest]) {
   return isLiteral ? folderAfter(dir, targets[0]) : null;
 }
 
+/** The parts of an absolute path: a made folder and each parent of it are the nodes of one tree of parts. */
+const folderPartsOf = (path) => path.split("/").filter(Boolean);
+
+const MAKER_VALUES = new Set(["-b", "-B", "--reason", "-o", "--origin", "--branch", "--depth", "-m", "--mode", "--template", "--initial-branch"]);
+
+/** The folder that a git step runs in, after its `-C` options, and the index of its verb; null folder when it is not known. */
+function gitFrame(words, dir) {
+  let at = 1;
+  let here = dir;
+  while (/^-/.test(words[at] ?? "")) {
+    if (words[at] === "-C") here = folderAfter(here, words[at + 1] ?? null);
+    at += /^-[cC]$/.test(words[at]) ? 2 : 1;
+  }
+  return { at, here };
+}
+
+/** The folder that the arguments of a maker give: the last path for `mkdir`, the first for `worktree add` and `init`. */
+function makerPath(verb, paths) {
+  if (verb !== "clone") return verb === "mkdir" ? paths.at(-1) : paths[0];
+  return paths[1] ?? paths[0]?.replace(/\/+$/, "").replace(/\.git$/, "").split(/[/:]/).pop();
+}
+
+/** The maker verb of a step, the folder it runs in and where its arguments start; null when the step is no maker. */
+function makerOf(words, dir) {
+  if (words[0] === "mkdir") return { verb: "mkdir", here: dir, from: 1 };
+  if (words[0] !== "git") return null;
+  const { at, here } = gitFrame(words, dir);
+  const isAdd = words[at] === "worktree" && words[at + 1] === "add";
+  const verb = isAdd ? "add" : words[at];
+  return ["add", "clone", "init"].includes(verb) && here !== null ? { verb, here, from: at + (isAdd ? 2 : 1) } : null;
+}
+
+/** The folder that a maker step makes (`mkdir`, `git worktree add`, `git clone`, `git init`), or null. */
+function madeBy(words, dir) {
+  if (words.includes(null) || dir === null) return null;
+  const maker = makerOf(words, dir);
+  if (maker === null) return null;
+  const rest = words.slice(maker.from);
+  const path = makerPath(maker.verb, rest.filter((word, i) => !word.startsWith("-") && !MAKER_VALUES.has(rest[i - 1])));
+  return path ? resolve(maker.here, path) : null;
+}
+
 /** A shell word at the start of a step: what it opens, closes or only marks; the words after it are the command. */
 const KEYWORDS = new Map([
   ["if", { open: "if" }],
@@ -365,7 +407,7 @@ class Walker {
     this.isLost = false;
     this.isBlind = false;
     this.steps = [];
-    this.named = new Set();
+    this.made = new Map();
     this.namedSteps = 0;
   }
 
@@ -447,15 +489,19 @@ class Walker {
     this.markChange(this.list);
   }
 
-  /** Whether an earlier step of the command, that is no `cd`, names the folder: the command makes it. */
+  /** Whether an earlier step of the command makes the folder: a step of the maker table. */
   isMade(dir) {
-    for (; this.namedSteps < this.steps.length; this.namedSteps++) this.addNamed(this.steps[this.namedSteps]);
-    return this.named.has(dir);
+    for (; this.namedSteps < this.steps.length; this.namedSteps++) this.addMade(this.steps[this.namedSteps]);
+    const parts = folderPartsOf(dir);
+    return parts.length > 0 && parts.reduce((node, part) => node?.get(part), this.made) !== undefined;
   }
 
-  addNamed({ words, dir }) {
-    if (CHANGES.has(words[0]) || dir === null) return;
-    for (const word of words) if (word !== null) this.named.add(resolve(dir, word));
+  /** A step of the maker table: the folder that it makes, and each parent of it. */
+  addMade({ words, dir }) {
+    const made = madeBy(words, dir);
+    if (made === null) return;
+    let node = this.made;
+    for (const part of folderPartsOf(made)) node = node.get(part) ?? node.set(part, new Map()).get(part);
   }
 
   /** Notes in a list that a step of it changed the folder. */

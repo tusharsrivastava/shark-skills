@@ -460,7 +460,7 @@ describe("the commit gate", () => {
       });
       test("S3: a folder that the command makes stays known", async () => {
         const session = work();
-        for (const c of ["mkdir d; cd d; git commit -m x", "git worktree add ../w\ncd ../w\ngit commit -m x", "mkdir d\ncd d\ngit commit -m x"]) assert.equal(await commit(session, c), null, JSON.stringify(c));
+        for (const c of ["mkdir d; cd d; git commit -m x", "git worktree add ../w\ncd ../w\ngit commit -m x", "mkdir d\ncd d\ngit commit -m x", "git clone u r; cd r; git commit -m x", "git init n && cd n && git commit -m x"]) assert.equal(await commit(session, c), null, JSON.stringify(c));
       });
       test("S4: a missing folder in a clean project is silent", async () => {
         const clean = tested(reviewed(work()));
