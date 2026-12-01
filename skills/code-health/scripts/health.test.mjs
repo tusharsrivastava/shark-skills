@@ -1631,6 +1631,27 @@ describe("what a test run covers", () => {
     });
   });
 
+  test("T2: a name that only starts with test is no runner", () => {
+    for (const command of ["make testdata", "make checksum", "npm run testbed:up", "yarn testcontainers"]) {
+      const dir = project();
+      assert.equal(ok(dir, command, "done\n"), null, command);
+      assert.equal(state(dir), "none", command);
+    }
+  });
+
+  test("T3: a suffixed part of a row counts only with a summary (D-20261201-4efe)", () => {
+    for (const [row, part] of [["make check-format && make test", "make check-format"], ["npm run test:types && npm run test:unit", "npm run test:types"]]) {
+      const dir = gate(row);
+      ok(dir, part, "ok\n");
+      assert.equal(state(dir), "stale", part);
+      ok(dir, part, NODE);
+      assert.equal(state(dir), "green", `${part} with a summary`);
+      const whole = gate(row);
+      ok(whole, row, "ok\n");
+      assert.equal(state(whole), "green", row);
+    }
+  });
+
   test("T5: a red run with counts and an unknown flag needs the same text (D-20261201-4745)", () => {
     const dir = gate("pytest");
     fail(dir, "pytest --runslow");

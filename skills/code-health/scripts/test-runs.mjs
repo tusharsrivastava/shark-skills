@@ -118,10 +118,10 @@ const RUNNERS = [
   [/^(npx\s+)?(pytest|jest|mocha)(?=\s|$)/, "$2", "$2"],
   [/^go\s+test\b/, "go test", "go"],
   [/^cargo\s+test\b/, "cargo test", "any"],
-  [/^(npm|pnpm|yarn)(\s+run)?\s+(test[\w:.-]*)/, "$1 $3", "any"],
+  [/^(npm|pnpm|yarn)(\s+run)?\s+(test([:.-]\S*)?)(?=\s|$)/, "$1 $3", "any"],
   [/^bun\s+test\b/, "bun test", "bun"],
   [/^claude\s+plugin\s+test\b/, "claude plugin test", "bun"],
-  [/^make\s+((?:fast|test|check)[\w:.-]*)/, "make $1", "any"],
+  [/^make\s+((?:fast|test|check)(?:[:.-]\S*)?)(?=\s|$)/, "make $1", "any"],
 ];
 const KINDS = new Set(READERS.map((r) => r.kind));
 
@@ -236,10 +236,13 @@ function wordsAfter(words, row) {
 /** Whether a command has every command of the row of a key. */
 const isWholeRow = (steps, rows, key) => rows.filter((r) => r.key === key).every((r) => steps.some((s) => isRowOf(s, r)));
 
+/** Whether a runner is known to run tests; a name with a suffix, such as `make check-format`, is not (D-20261201-4efe). */
+const isSureRunner = (runner) => runner !== "" && !/^(npm|pnpm|yarn|make) \w+[:.-]/.test(runner);
+
 /** The name of a run, and the command it starts with: the one of its row, else its runner. `part`: not the whole row. */
 function nameOf(row, runner, { steps, rows }) {
   if (!row) return { name: runner, base: runner };
-  return { name: row.key, base: row.command, ...(runner || isWholeRow(steps, rows, row.key) ? {} : { part: true }) };
+  return { name: row.key, base: row.command, ...(isSureRunner(runner) || isWholeRow(steps, rows, row.key) ? {} : { part: true }) };
 }
 
 /** The test run of one step, or null: its name (nameOf), the kind of its summary, and what it covers. */
