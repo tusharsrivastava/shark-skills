@@ -1691,26 +1691,6 @@ describe("what a test run covers", () => {
     }
   });
 
-  // D-20261201-3e80: the narrower run has the runner's name, the gate run has the name of its row.
-  test("T4: the whole gate clears a usage error of its runner with other words", () => {
-    const dir = gate("go test ./...");
-    fail(dir, "go test -timout 5m ./...", "flag provided but not defined: -timout\nusage: go test\n");
-    assert.equal(state(dir), "red");
-    ok(dir, "go test ./...", "ok  \tx\t0.1s\n");
-    assert.deepEqual(both(dir), ["green", "whole"]);
-  });
-
-  test("T4: the whole gate of one runner clears no usage error of another, and no failure with a result", () => {
-    const other = gate("go test ./...");
-    fail(other, "pytest --timeout=60", "error: unrecognized arguments\n");
-    ok(other, "go test ./...", "ok  \tx\t0.1s\n");
-    assert.equal(state(other), "red");
-    const counted = gate("go test ./...");
-    fail(counted, "go test -timout 5m ./...", "--- FAIL: TestA (0.00s)\nFAIL\nFAIL\tx\t0.1s\n");
-    ok(counted, "go test ./...", "ok  \tx\t0.1s\n");
-    assert.equal(state(counted), "red");
-  });
-
   test("T4: a run of a part does not clear a failure with no test result", () => {
     const dir = gate("pytest");
     fail(dir, "pytest --timeout=60", "error: unrecognized arguments\n");

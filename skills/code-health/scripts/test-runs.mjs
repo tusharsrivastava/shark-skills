@@ -240,10 +240,10 @@ const isWholeRow = (steps, rows, key) =>
 /** Whether a runner is known to run tests; a name with a suffix, such as `make check-format`, is not (D-20261201-4efe). */
 const isSureRunner = (runner) => runner !== "" && !/^(npm|pnpm|yarn|make) \w+[:.-]/.test(runner);
 
-/** The name of a run, the command it starts with (the one of its row, else its runner), and its runner. `part`: not the whole row. */
+/** The name of a run, and the command it starts with: the one of its row, else its runner. `part`: not the whole row. */
 function nameOf(row, runner, { steps, rows }) {
-  if (!row) return { name: runner, base: runner, runner };
-  return { name: row.key, base: row.command, runner, ...(isSureRunner(runner) || isWholeRow(steps, rows, row.key) ? {} : { part: true }) };
+  if (!row) return { name: runner, base: runner };
+  return { name: row.key, base: row.command, ...(isSureRunner(runner) || isWholeRow(steps, rows, row.key) ? {} : { part: true }) };
 }
 
 const isGate = (row) => row.key.startsWith("gate:");
@@ -418,13 +418,9 @@ export function covers(wide, small) {
   if (wide.key === small.key) return true;
   const isSure = ![wide.narrow, wide.idle, wide.unknown].some(Boolean);
   const isSame = ["dir", "name", "base"].every((k) => wide[k] === small[k]);
-  if (!isSure) return false;
-  if (small.exitOnly && wide.scope === "whole" && (isSame || isSameRunner(wide, small))) return true;
-  return isSame && !small.unknown && coversPaths(wide.args, small.args);
+  if (!isSure || !isSame) return false;
+  return (small.exitOnly && wide.scope === "whole") || (!small.unknown && coversPaths(wide.args, small.args));
 }
-
-/** Whether two runs have the same folder and runner, whatever names their rows give them (D-20261201-3e80). */
-const isSameRunner = (a, b) => a.dir === b.dir && Boolean(a.runner) && a.runner === b.runner;
 
 /** Whether the paths of a run hold all paths of another run; no path means everything. A path that is not known (null) holds nothing. */
 function coversPaths(wide, small) {
