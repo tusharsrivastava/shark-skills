@@ -1,6 +1,6 @@
 import type { RenderChildren } from 'claude-code'
 
-import { ACCENT, SEPARATOR } from './palette'
+import { ACCENT, BASELINE, SEPARATOR } from './palette'
 
 // The one pane pattern of the side panel. Every block is a PanelSpec: a header
 // (icon, TITLE, a status word; keys and a stat on the right), an area, and an
@@ -48,26 +48,26 @@ export type Tab = { id: string; label: string; press?: { hotkey?: string; onPres
 
 const BAR = '│'
 
-/** Draws one tab: the open one in inverse text, the others dim. */
-function tabOf(el: El, t: Tab, isOpen: boolean): RenderChildren {
+/** Draws one tab: the open one in inverse text, or on a quiet background; the others dim. */
+function tabOf(el: El, t: Tab, isOpen: boolean, isQuiet: boolean): RenderChildren {
   const { Text, Button } = el
   return t.press !== undefined && !isOpen ? (
     <Button key={`tab-${t.id}`} plain dimColor hotkey={t.press.hotkey} label={t.label} onPress={t.press.onPress} />
   ) : (
-    <Text key={`tab-${t.id}`} inverse={isOpen} color={isOpen ? ACCENT : undefined} dimColor={!isOpen}>
+    <Text key={`tab-${t.id}`} {...(isQuiet ? { backgroundColor: BASELINE } : { inverse: isOpen })} color={isOpen ? ACCENT : undefined} dimColor={!isOpen}>
       {` ${t.label} `}
     </Text>
   )
 }
 
-/** Draws a row of tabs; with `hasBars`, a bar stands between two tabs. */
-export function tabStrip(el: El, key: string, tabs: Tab[], open: string, hasBars = false): RenderChildren {
+/** Draws a row of tabs; with `isQuiet`, a bar stands between two tabs and the open one has a quiet background. */
+export function tabStrip(el: El, key: string, tabs: Tab[], open: string, isQuiet = false): RenderChildren {
   const { Box, Text } = el
   return (
     <Box key={key} flexDirection="row" gap={1}>
       {tabs.flatMap((t, i) => [
-        hasBars && i > 0 ? <Text key={`bar-${t.id}`} color={SEPARATOR}>{BAR}</Text> : null,
-        tabOf(el, t, t.id === open),
+        isQuiet && i > 0 ? <Text key={`bar-${t.id}`} color={SEPARATOR}>{BAR}</Text> : null,
+        tabOf(el, t, t.id === open, isQuiet && t.id === open),
       ])}
     </Box>
   )

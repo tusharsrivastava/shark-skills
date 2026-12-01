@@ -2,6 +2,7 @@ import type { On } from 'claude-code'
 import { describe, expect, test, type Mounted } from 'claude-code/testing'
 
 import { iconSet } from '../hooks/icons'
+import { ACCENT, BASELINE } from '../hooks/palette'
 import { projectPanel } from '../hooks/panel-views'
 
 // Owner request 2026-12-01: the PROJECT block has three tabs: Questions, Todo (the handoff Next) and Backlog (D-20261201-d74f).
@@ -73,6 +74,8 @@ describe('the PROJECT block', () => {
       const ui = await $.ui.mount(pane(60, columns))
       await openTab(ui, 'questions')
       expect((await ui.findAll({ type: 'Text', text: /^│$/ })).length).toBe(2)
+      const open = (await ui.find({ type: 'Text', text: /^ Questions/ }))?.props
+      expect([open?.color, open?.backgroundColor, open?.inverse ?? false]).toEqual([ACCENT, BASELINE, false])
       expect((await ui.find({ key: 'project-tabs' }))?.text).toBe(` Questions${label.includes(' ') ? ' · ' : '·'}0 │${label}│${label.replace('Todo', 'Backlog')}`)
       expect((await ui.find({ key: 'tab-todo' }))?.props.label).toBe(label)
       expect((await ui.find({ key: 'project-list' }))?.props.marginTop).toBe(1)
