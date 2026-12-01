@@ -49,6 +49,12 @@ function stampOf(path) {
   return s.isFile() && s.size <= MAX_HASHED ? `${path}:${hash(readFileSync(path))}` : `${path}:${s.size}:${s.mtimeMs}`;
 }
 
+/** An input file in the list of a walk; null when there are too many to read. */
+function counted(path, walk) {
+  walk.count += 1;
+  return walk.count > MAX_FILES ? null : [path];
+}
+
 /**
  * The inputs at or below a path, links followed: a file that the path names, and the files of a folder that are not
  * source code. Null when there are too many to read.
@@ -58,8 +64,12 @@ function filesUnder(path, walk = { seen: new Set(), count: 0 }, isNamed = true) 
   const real = realOf(path);
   if (!s || walk.seen.has(real)) return [];
   walk.seen.add(real);
-  if (s.isFile()) return isNamed || !isSource(path) ? (++walk.count > MAX_FILES ? null : [path]) : [];
-  if (!s.isDirectory()) return [];
+  if (s.isDirectory()) return filesIn(path, walk);
+  return s.isFile() && (isNamed || !isSource(path)) ? counted(path, walk) : [];
+}
+
+/** The inputs in a folder (filesUnder). */
+function filesIn(path, walk) {
   const out = [];
   for (const name of readdirSync(path).filter((n) => !SKIPPED.has(n))) {
     const files = filesUnder(join(path, name), walk, false);
