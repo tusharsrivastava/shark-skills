@@ -105,6 +105,16 @@ describe("verify-staged", () => {
     assert.match(r.stderr, /no test run/);
     assert.deepEqual(record(dir), []);
   });
+  test("a command that failed is red, also when a later green run covers its red one", () => {
+    const dir = repo();
+    // A test that needs a file that a later step of the same command makes (a service that is not up yet).
+    write(dir, { "a.test.mjs": 'import { test } from "node:test";\nimport { existsSync } from "node:fs";\ntest("a", () => { if (!existsSync("ready")) throw new Error("not up"); });\n' });
+    git(dir, "add", "-A");
+    const r = run(dir, "node --test a.test.mjs; touch ready; node --test && exit 3");
+    assert.notEqual(r.status, 0);
+    assert.match(r.stdout, /the staged part is red/);
+    assert.deepEqual(record(dir), ["red"]);
+  });
   test("a setup that fails stops before the tests", () => {
     const dir = repo();
     write(dir, { "a.mjs": "export const a = 2;\n" });

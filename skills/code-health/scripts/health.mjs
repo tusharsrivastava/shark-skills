@@ -1037,11 +1037,12 @@ const failedRun = (run) => ({ ...run, exit: "failed", failing: true, ...(run.pas
 /** The text of the command of a run key. */
 const commandOfKey = (key) => key.split("|").slice(1).join("|");
 
-/** The runs of a staged command, with the folder of each relative to the worktree; a failed command with no red run makes each run red. */
+/** The runs of a staged command, with the folder of each relative to the worktree; a failed command that its own fold leaves with no red run makes each run red. */
 function stagedRuns(found, { dir, exit }) {
-  const isFailed = exit !== 0 && !found.some(isRed);
+  const own = found.map((run) => inWorktree(run, dir));
+  const isFailed = exit !== 0 && ![...foldAll(new Map(), own).runs.values()].some(isRed);
   const at = Date.now();
-  return found.map((run) => ({ ...inWorktree(isFailed ? failedRun(run) : run, dir), at }));
+  return own.map((run) => ({ ...(isFailed ? failedRun(run) : run), at }));
 }
 
 /** The entry of a staged part: its state ("green", "red" or "partial"), the coverage or ranNoTest that goes with it, and its runs. */
