@@ -82,6 +82,13 @@ describe("decide", () => {
     assert.match(decide(bash(clean, `cd "${api}" && gh pr create --fill`), {}), /everything at once/, "a quoted path is a path");
   });
 
+  test("an unknown folder is silent where the hook would not check: no git, or the hook is off", () => {
+    const nogit = mkdtempSync(join(tmpdir(), "wide-commits-nogit-"));
+    dirs.push(nogit);
+    assert.equal(decide(bash(nogit, 'cd "$WT" && gh pr create --fill'), {}), null);
+    assert.equal(decide(bash(repo(1), 'cd "$WT" && gh pr create --fill'), { SHARK_WIDE_COMMIT_FILES: "0" }), null);
+  });
+
   test("outside a repository the call continues", () => {
     const dir = mkdtempSync(join(tmpdir(), "wide-commits-norepo-"));
     dirs.push(dir);

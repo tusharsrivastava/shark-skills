@@ -118,6 +118,15 @@ describe("the push gate", () => {
     }
   });
 
+  test("an unknown folder is silent where shark checks nothing: not opted in, hook.review off, no git", async () => {
+    const off = `${AGENTS}\n## Quality budgets\n\n| Key | Default |\n| --- | --- |\n| \`hook.review\` | \`off\` |\n`;
+    const plain = mkdtempSync(join(tmpdir(), "stale-checks-plain-"));
+    dirs.push(plain);
+    for (const session of [branch(UNSAFE, "# no rows\n"), branch(UNSAFE, off), plain]) {
+      for (const command of ['cd "$WT" && git push', 'git -C "$WT" push']) assert.equal(await decide(call(session, command)), null, command);
+    }
+  });
+
   test("a new branch without an upstream is compared with the main branch", async () => {
     const dir = branch(`${SAFE}# w\n`);
     git(dir, "push", "-q");

@@ -174,6 +174,12 @@ function pushAnswer(h, project, command, { dir, kind }) {
 const UNKNOWN_FOLDER =
   "the folder of this command comes from a variable, `~` or a substitution, so the gate cannot tell which repository it is for. Run it with a literal path, or approve";
 
+/** The question for a command whose folder is not known; null where shark checks nothing (the session project is not opted in). */
+function unknownFolderAnswer(h, cwd) {
+  const project = h.loadProject(cwd);
+  return isReviewed(h, project) && project.gitDir ? { decision: "ask", reason: UNKNOWN_FOLDER } : null;
+}
+
 /** The decision for a call and its reason, or null. */
 export async function decide(input) {
   const command = input?.tool_input?.command;
@@ -183,7 +189,7 @@ export async function decide(input) {
   const h = await import("../skills/code-health/scripts/health.mjs");
   for (const kind of kinds) {
     const dir = folderOf(command, input.cwd || process.cwd(), kind);
-    const answer = dir === null ? { decision: "ask", reason: UNKNOWN_FOLDER } : answerFor(h, command, { kind, dir });
+    const answer = dir === null ? unknownFolderAnswer(h, input.cwd || process.cwd()) : answerFor(h, command, { kind, dir });
     if (answer) return { ...answer, reason: `shark code-health, before this ${kind === "pr" ? "pull request" : kind}: ${answer.reason}.` };
   }
   return null;
