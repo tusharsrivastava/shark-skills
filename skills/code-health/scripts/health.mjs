@@ -34,8 +34,9 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { depcruiseToSarif, isDepcruise } from "./depcruise2sarif.mjs";
-import { importLinterToSarif, isImportLinter } from "./importlinter2sarif.mjs";
-import { isSource, securityGaps, starterRule } from "./languages.mjs";
+import { importLinterToSarif, isImportLinter, unreadContracts } from "./importlinter2sarif.mjs";
+import { analysisInputs } from "./inputs.mjs";
+import { checksOf, isSource, securityGaps, starterRule } from "./languages.mjs";
 import { COMPLEXITY_DEFAULTS, isBlocking, isWorse, metricsOf } from "./limits.mjs";
 import { scanMarkers } from "./markers.mjs";
 import { cells, findRoot, projectFile, projectText, readCommands, repositories, sectionOf, unquote } from "./project.mjs";
@@ -142,18 +143,27 @@ export function loadProject(cwd) {
 
 const shq = (s) => `'${String(s).replace(/'/g, `'\\''`)}'`;
 
-/** The SARIF log of one command's output (SARIF, Lizard or dependency-cruiser JSON), or the reason there is none. */
+/**
+ * The SARIF log of one command's output (SARIF, Lizard, dependency-cruiser JSON or the import-linter report), or the
+ * reason there is none. Both when only a part of the output was read.
+ */
 function parseOutput({ text, cmd, status, stderr, budgets, cwd }) {
   const sarif = parseSarif(text);
   if (sarif) return { log: sarif };
-  if (isLizard(text) || (status === 0 && /lizard/.test(cmd) && !String(text).trim())) {
+  if (isLizard(text) || (status === 0 && checksOf(cmd).complexity && !String(text).trim())) {
     const fns = String(text).trim() ? parseLizard(text) : [];
     if (fns === null) return { error: `\`${cmd.split(" ")[0]}\` output could not be read` };
     return { log: lizardToSarif(fns, budgets), duplicateRate: duplicateRateIn(text) };
   }
   if (isDepcruise(text)) return { log: depcruiseToSarif(JSON.parse(text), (f) => readSource(cwd, f)) };
-  if (isImportLinter(text)) return { log: importLinterToSarif(text, (f) => readSource(cwd, f)) };
+  if (isImportLinter(text)) return { log: importLinterToSarif(text, (f) => readSource(cwd, f)), error: unreadError(text) };
   return { error: `\`${cmd.split(" ")[0]}\` ${failureOf(status, stderr)}` };
+}
+
+/** The error of an import-linter report with broken contracts that were not read, or null. */
+function unreadError(text) {
+  const unread = unreadContracts(text);
+  return unread.length ? `import-linter: broken contract not read: ${[...new Set(unread)].join(", ")}` : null;
 }
 
 /** The duplicate rate in percent that `lizard -Eduplicate` prints last, or null. */
@@ -199,7 +209,34 @@ function addOutput(side, cmd, f, { timedOut, budgets, cwd }) {
   const out = parseOutput({ text, cmd, status, stderr: read("stderr"), budgets, cwd });
   side.duplicateRate ??= out.duplicateRate ?? null;
   if (out.log) side.logs.push(out.log);
-  else failed(side, cmd, out.error);
+  if (out.error) failed(side, cmd, out.error);
+}
+
+const ROW_LIMIT_MS = 10 * 60_000;
+const HAS_GROUPS = process.platform !== "win32";
+
+/** The shell text that ends the process group of the shell when this process is gone (killed, or stopped by the user). */
+const WATCHER = `( while kill -0 ${process.pid}; do sleep 1; done; kill -KILL -$$ ) > /dev/null 2>&1 &`;
+
+/**
+ * Runs shell parts at the same time, in a process group of their own, and waits for them. True when the time was over.
+ * No analyzer outlives the limit or this process; Windows has no process groups, so there only the shell ends.
+ */
+function runParts(parts, { cwd, env, timeoutMs }) {
+  const started = parts.map((part) => `${part}\nparts="$parts $!"`);
+  const script = [...started, ...(HAS_GROUPS ? [WATCHER, "watcher=$!"] : []), "wait $parts", ...(HAS_GROUPS ? ["kill $watcher"] : [])].join("\n");
+  const r = spawnSync("sh", ["-c", script], { cwd, env, encoding: "utf8", timeout: timeoutMs, killSignal: "SIGKILL", detached: HAS_GROUPS });
+  const timedOut = r.error?.code === "ETIMEDOUT" || r.signal === "SIGKILL";
+  if (timedOut && HAS_GROUPS && r.pid) endGroup(r.pid);
+  return timedOut;
+}
+
+function endGroup(pid) {
+  try {
+    process.kill(-pid, "SIGKILL");
+  } catch {
+    /* every process of the group ended */
+  }
 }
 
 /** Programs that only read the code, so their order does not matter. */
@@ -228,7 +265,7 @@ function groupsOf(cmds, sides) {
  * @returns {{ log: object, errors: string[], failedCmds: string[], failed: boolean }[]} One result for each side:
  *   `failedCmds` is the command of each error; `failed` when no command gave a log.
  */
-export function runSides(cmds, sides, { cwd, timeoutMs = 600000, budgets = DEFAULT_BUDGETS, env = toolEnv() } = {}) {
+export function runSides(cmds, sides, { cwd, timeoutMs = ROW_LIMIT_MS, budgets = DEFAULT_BUDGETS, env = toolEnv() } = {}) {
   const deadline = Date.now() + timeoutMs;
   const res = sides.map(() => ({ logs: [], errors: [], failedCmds: [], duplicateRate: null }));
   const tmp = mkdtempSync(join(tmpdir(), "shark-health-"));
@@ -241,8 +278,7 @@ export function runSides(cmds, sides, { cwd, timeoutMs = 600000, budgets = DEFAU
       }
       const file = (i, k, name) => join(tmp, `${name}-${i}-${k}`);
       const parts = group.flatMap(([cmd, i]) => sides.map((vars, k) => shellPart(cmd, vars, (name) => file(i, k, name))));
-      const r = spawnSync("sh", ["-c", `${parts.join("\n")}\nwait`], { cwd, env, encoding: "utf8", timeout: left, killSignal: "SIGKILL" });
-      const timedOut = r.error?.code === "ETIMEDOUT" || r.signal === "SIGKILL";
+      const timedOut = runParts(parts, { cwd, env, timeoutMs: left });
       for (const [cmd, i] of group) res.forEach((side, k) => addOutput(side, cmd, (name) => file(i, k, name), { timedOut, budgets, cwd }));
     }
   } finally {
@@ -291,7 +327,7 @@ function writeJson(p, obj) {
 }
 
 /** The format of the cached analyses. Change it when the function keys or the fingerprints change. */
-const CACHE_FORMAT = "3"; // 3: the key holds the path, and the working copy is cached too
+const CACHE_FORMAT = "4"; // 4: the result says whether a complexity command ran
 
 /**
  * Function keys: file + name + order among the functions of the same name in that file. `source` is the text of the
@@ -322,51 +358,22 @@ function cacheDir(project) {
   return project.gitDir ? join(project.gitDir, "shark-health") : join(project.root, ".shark", ".cache");
 }
 
-function rulesStamp(root) {
-  const dir = join(root, ".shark", "rules");
-  if (!existsSync(dir)) return "";
-  const parts = [];
-  const walk = (d) => {
-    for (const e of readdirSync(d, { withFileTypes: true })) {
-      const p = join(d, e.name);
-      if (e.isDirectory()) walk(p);
-      else parts.push(`${p}:${statSync(p).mtimeMs}:${statSync(p).size}`);
-    }
-  };
-  walk(dir);
-  return hash(parts.sort().join("\n"));
-}
-
 const EMPTY = { findings: [], functions: [], errors: [], failed: false };
 
 /**
  * The cache file of one analysis: the content (a blob id or a hash of the text), the path (the findings carry it),
- * the commands, the rules and the budgets. A change to any of them is another file.
+ * the commands, the rules, the tool configuration and the budgets. A change to any of them is another file. Null when
+ * the commands can read other files too (inputs.mjs): the result is then not cached.
  */
 function cacheFileOf(project, relPath, content, cmds) {
-  const key = [CACHE_FORMAT, content, relPath, cmds.join("\n"), rulesStamp(project.root), commandFilesStamp(project.root, cmds), JSON.stringify(project.budgets)].join("|");
-  return join(cacheDir(project), "cache", `${hash(key)}.json`);
-}
-
-/** The size and time of each file that the commands name (for example `-f rules/x.yaml`): an edited rule is another key. */
-function commandFilesStamp(root, cmds) {
-  const parts = [];
-  for (const token of new Set(cmds.join(" ").split(/\s+/).map((t) => t.replace(/^['"]|['"]$/g, "").replace(/^--?[\w-]+=/, "")))) {
-    if (!token || token.includes("{")) continue;
-    const p = resolve(root, token);
-    try {
-      const s = statSync(p);
-      if (s.isFile()) parts.push(`${token}:${s.mtimeMs}:${s.size}`);
-    } catch {
-      /* not a file */
-    }
-  }
-  return hash(parts.sort().join("\n"));
+  const inputs = analysisInputs(project.root, cmds);
+  const key = [CACHE_FORMAT, content, relPath, cmds.join("\n"), inputs.stamp, JSON.stringify(project.budgets)].join("|");
+  return inputs.isListed ? join(cacheDir(project), "cache", `${hash(key)}.json`) : null;
 }
 
 /** The cached result in `cacheFile`, or null. */
 function cached(cacheFile) {
-  if (!existsSync(cacheFile)) return null;
+  if (!cacheFile || !existsSync(cacheFile)) return null;
   try {
     return JSON.parse(readFileSync(cacheFile, "utf8"));
   } catch {
@@ -400,6 +407,9 @@ function prepareSide(project, relPath, ref, cmds) {
   return { target, text, tmp, cacheFile };
 }
 
+/** Whether a log has the result of a complexity command, also one that found no function. */
+const isMeasured = (log) => log.runs.some((run) => run?.properties?.sharkFunctions);
+
 function finishSide(project, relPath, side, run) {
   const { root } = project;
   const remap = [[side.target, relPath]];
@@ -410,7 +420,7 @@ function finishSide(project, relPath, side, run) {
     read,
     functions,
   );
-  const result = { findings, functions, errors: run.errors, failedCmds: run.failedCmds, failed: run.failed };
+  const result = { findings, functions, errors: run.errors, failedCmds: run.failedCmds, failed: run.failed, isMeasured: isMeasured(run.log) };
   if (side.cacheFile && !run.failed && !run.errors.length) writeJson(side.cacheFile, result);
   return result;
 }
@@ -649,7 +659,7 @@ const reviewedFile = (project) => join(cacheDir(project), "reviewed.json");
 function reviewInputs(project) {
   const rows = ["analyze:file", "analyze:diff", "arch:check"].flatMap((key) => project.commands[key] ?? []);
   const accepted = loadBaseline(project.root).allow.map((a) => a.id).sort();
-  return hash(JSON.stringify([rows, project.budgets, rulesStamp(project.root), commandFilesStamp(project.root, rows), accepted]));
+  return hash(JSON.stringify([rows, project.budgets, analysisInputs(project.root, rows).stamp, accepted]));
 }
 
 /** Appends one line to `.git/shark-health/events.log`: what the review or its hook did (never in a diff). */
@@ -725,22 +735,25 @@ function trackedSources(project) {
   return withoutGenerated(project.root, (git(project.root, ["ls-files"]) ?? "").split("\n").filter((p) => p && isSource(p)));
 }
 
-function fullFindings(project) {
+/** The result of the full scan, or null without a row. `timeLeft` gives the limit in ms of the next run; undefined is the default. */
+function fullFindings(project, timeLeft = () => undefined) {
   const full = project.commands["analyze:full"];
   const read = (f) => (existsSync(join(project.root, f)) ? readFileSync(join(project.root, f), "utf8") : null);
   if (full) {
-    const run = runRow(full, {}, { cwd: project.root, budgets: project.budgets });
+    const run = runRow(full, {}, { cwd: project.root, budgets: project.budgets, timeoutMs: timeLeft() });
     const fns = functionKeys(functionsOf(run.log, { root: project.root }), read);
     const flat = fingerprint(flatten(run.log, { root: project.root }), read, fns);
     const marked = generatedPaths(project.root, [...new Set([...flat, ...fns].map((x) => x.file))]);
     const kept = (x) => !marked.has(x.file);
-    return { findings: flat.filter(kept), functions: fns.filter(kept), errors: run.errors, failedCmds: run.failedCmds, duplicateRate: run.duplicateRate, failed: run.failed };
+    return { findings: flat.filter(kept), functions: fns.filter(kept), errors: run.errors, failedCmds: run.failedCmds, duplicateRate: run.duplicateRate, failed: run.failed, isMeasured: isMeasured(run.log) };
   }
   const cmds = project.commands["analyze:file"];
   if (!cmds) return null;
-  const out = { findings: [], functions: [], errors: [], failedCmds: [], failed: false };
-  for (const f of trackedSources(project)) {
-    const r = analyzeFile(project, f, { cmds });
+  const files = trackedSources(project);
+  const out = { findings: [], functions: [], errors: [], failedCmds: [], failed: false, isMeasured: files.length === 0 && cmds.some((c) => checksOf(c).complexity) };
+  for (const f of files) {
+    const r = analyzeFile(project, f, { cmds, timeoutMs: timeLeft() });
+    out.isMeasured ||= r.isMeasured;
     out.findings.push(...r.findings);
     out.functions.push(...r.functions);
     out.errors.push(...r.errors.map((e) => `${f}: ${e}`));
@@ -1157,7 +1170,8 @@ const gradeText = (g) =>
 // 5: the key holds the rows, the budgets and the other inputs that git can ignore (`inputs`).
 // 4: a check that was not performed caps the grade, and known issues scans the code (D-20261130-e1c0, -fe1a).
 // 6: a score rounds down, and `limitedBy` names the dimension that limits the overall grade.
-const GRADE_FORMAT = 6;
+// 7: a dimension without its check caps the grade, also behind a runner (review F4, F5, F6).
+const GRADE_FORMAT = 7;
 
 /**
  * A fingerprint of the uncommitted state: each changed or untracked path with its size and change time. An edit, a
@@ -1187,8 +1201,7 @@ export function treeFingerprint(root) {
  */
 function inputsFingerprint(project) {
   const rows = ["analyze:full", "analyze:file", "arch:check"].flatMap((key) => project.commands[key] ?? []);
-  const accepted = loadBaseline(project.root).allow.length;
-  return hash(JSON.stringify([rows, project.budgets, rulesStamp(project.root), commandFilesStamp(project.root, rows), queuedItems(project), accepted]));
+  const accepted = loadBaseline(project.root).allow.length;  return hash(JSON.stringify([rows, project.budgets, analysisInputs(project.root, rows).stamp, queuedItems(project), accepted]));
 }
 
 /** The last grade, however old, with `stale` when its key is another one now; null without one of this format. */
@@ -1204,20 +1217,42 @@ function lastGrade(file, key) {
 
 /** The file that names the process of a running grade. */
 const gradeRunFile = (project) => join(cacheDir(project), "grade-run.json");
-const GRADE_RUN_MS = 10 * 60_000; // longer than any scan: after it, the pid can belong to another process
+/** The total limit of a grade (decision 4ab5): its two rows of ROW_LIMIT_MS. All its commands end by then. */
+const GRADE_LIMIT_MS = 2 * ROW_LIMIT_MS;
+const GRADE_END_MS = 60_000; // the time that a grade needs after its last command
 
-/** Whether a grade of this repository runs now: its process lives. */
-function isGrading(project) {
+/** The recorded run { pid, at }, or null without one or with a broken file. */
+function gradeRun(project) {
   try {
-    const run = JSON.parse(readFileSync(gradeRunFile(project), "utf8"));
-    process.kill(run.pid, 0);
-    return Date.now() - run.at < GRADE_RUN_MS;
+    return JSON.parse(readFileSync(gradeRunFile(project), "utf8"));
   } catch {
-    return false; // no run, a broken file, or a process that ended
+    return null;
   }
 }
 
-const recordGradeRun = (project, pid) => writeJson(gradeRunFile(project), { pid, at: Date.now() });
+/** Whether a grade of this repository runs now: its process lives, and the total limit is not over (the pid can then be another process). */
+function isGrading(project) {
+  try {
+    const run = gradeRun(project);
+    process.kill(run.pid, 0);
+    return Date.now() - run.at < GRADE_LIMIT_MS + GRADE_END_MS;
+  } catch {
+    return false; // no run, or a process that ended
+  }
+}
+
+/** Records the run of a process, and returns the record. */
+function recordGradeRun(project, pid) {
+  const run = { pid, at: Date.now() };
+  writeJson(gradeRunFile(project), run);
+  return run;
+}
+
+/** Removes the run file when it still holds this run; another grade owns it otherwise. */
+function removeGradeRun(project, own) {
+  const run = gradeRun(project);
+  if (run?.pid === own.pid && run.at === own.at) rmSync(gradeRunFile(project), { force: true });
+}
 
 /** Starts `health.mjs grade` as a process that outlives this one; its pid, or undefined when it did not start. */
 function spawnGrade(project) {
@@ -1237,7 +1272,7 @@ export function startGrade(project, start = spawnGrade) {
   if (!last?.stale || isGrading(project)) return false;
   const pid = start(project);
   if (pid === undefined) return false;
-  recordGradeRun(project, pid);
+  if (gradeRun(project)?.pid !== pid) recordGradeRun(project, pid); // the process can have recorded itself already
   return true;
 }
 
@@ -1266,31 +1301,36 @@ function issueMarkers(project) {
 }
 
 /**
- * The quality and security inputs of the full scan. A failed Lizard command leaves quality without data, and any
- * other failed command leaves security without data: a scan that did not run never counts as "no findings".
+ * The quality and security inputs of the full scan. A failed complexity command, or none in the row, leaves quality
+ * without data; a failed security command, or none, leaves security without data: a scan that did not run never counts
+ * as "no findings".
  */
-function addFullScan(project, inputs, notVerified) {
-  const full = fullFindings(project);
+function addFullScan(project, inputs, notVerified, timeLeft) {
+  const full = fullFindings(project, timeLeft);
   if (!full) return;
+  const key = project.commands["analyze:full"] ? "analyze:full" : "analyze:file";
+  const hasSecurity = project.commands[key].some((c) => checksOf(c).security);
   const reason = [...new Set(full.errors)].slice(0, 2).join("; ");
-  const hasFailed = (isQuality) => full.failed || full.failedCmds.some((c) => /\blizard\b/i.test(c) === isQuality);
+  const hasFailed = (check) => full.failed || full.failedCmds.some((c) => checksOf(c)[check]);
   notVerified.push(...full.errors);
-  if (hasFailed(true)) inputs.failures.quality = reason;
+  if (hasFailed("complexity")) inputs.failures.quality = reason;
+  else if (!full.isMeasured) inputs.absent.quality = `add a complexity command (Lizard) to the ${key} row`;
   else {
     inputs.functions = full.functions;
     inputs.duplicateRate = full.duplicateRate ?? null;
   }
-  if (hasFailed(false)) inputs.failures.security = reason;
+  if (hasFailed("security")) inputs.failures.security = reason;
+  else if (!hasSecurity) inputs.absent.security = `add a security analyzer to the ${key} row`;
   else inputs.securityFindings = full.findings.filter((f) => category(f) === "sec");
 }
 
-/** The facts that grade() scores: null for a dimension that has no data. */
-function gradeInputs(project, notVerified) {
-  const inputs = { functions: null, securityFindings: null, archBreaks: null, queued: queuedItems(project), accepted: null, markers: issueMarkers(project), failures: {} };
-  addFullScan(project, inputs, notVerified);
+/** The facts that grade() scores: null for a dimension that has no data. `timeLeft` gives the limit in ms of the next run. */
+function gradeInputs(project, notVerified, timeLeft) {
+  const inputs = { functions: null, securityFindings: null, archBreaks: null, queued: queuedItems(project), accepted: null, markers: issueMarkers(project), failures: {}, absent: {} };
+  addFullScan(project, inputs, notVerified, timeLeft);
   const arch = project.commands["arch:check"];
   if (arch) {
-    const run = runRow(arch, {}, { cwd: project.root, budgets: project.budgets });
+    const run = runRow(arch, {}, { cwd: project.root, budgets: project.budgets, timeoutMs: timeLeft() });
     if (run.errors.length) {
       notVerified.push(...run.errors);
       inputs.failures.architecture = run.errors.join("; ");
@@ -1308,17 +1348,20 @@ function gradeKey(project) {
   return { format: GRADE_FORMAT, head, tree: treeFingerprint(project.root), inputs: inputsFingerprint(project) };
 }
 
-/** The inputs of a grade; while the scan runs, the run file names this process. */
-function scanForGrade(project, notVerified) {
-  recordGradeRun(project, process.pid);
+/** The inputs of a grade; while the scan runs, the run file names this process, unless another grade owns it. */
+function scanForGrade(project, notVerified, limitMs) {
+  const deadline = Date.now() + limitMs;
+  const timeLeft = () => Math.min(ROW_LIMIT_MS, deadline - Date.now());
+  const isOther = isGrading(project) && gradeRun(project)?.pid !== process.pid;
+  const own = isOther ? null : recordGradeRun(project, process.pid);
   try {
-    return gradeInputs(project, notVerified);
+    return gradeInputs(project, notVerified, timeLeft);
   } finally {
-    rmSync(gradeRunFile(project), { force: true });
+    if (own) removeGradeRun(project, own);
   }
 }
 
-export function cmdGrade(project, { force = false, cachedOnly = false } = {}) {
+export function cmdGrade(project, { force = false, cachedOnly = false, limitMs = GRADE_LIMIT_MS } = {}) {
   const file = join(cacheDir(project), "grade.json");
   const key = gradeKey(project);
   if (cachedOnly) return lastGradeResult(project, lastGrade(file, key));
@@ -1329,7 +1372,7 @@ export function cmdGrade(project, { force = false, cachedOnly = false } = {}) {
     return { code: EXIT.CLEAN, grade: graded, text: gradeText(graded) };
   }
   const notVerified = [];
-  const inputs = scanForGrade(project, notVerified);
+  const inputs = scanForGrade(project, notVerified, limitMs);
   const result = { ...grade(inputs, project.budgets), ...key, at: Date.now(), notVerified };
   if (Object.keys(inputs.failures).length) rmSync(file, { force: true });
   else writeJson(file, result);

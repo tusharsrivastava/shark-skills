@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { importLinterToSarif, isImportLinter } from "./importlinter2sarif.mjs";
+import { importLinterToSarif, isImportLinter, unreadContracts } from "./importlinter2sarif.mjs";
 import { category, flatten } from "./sarif.mjs";
 
 const data = (name) => readFileSync(fileURLToPath(new URL(`./testdata/${name}`, import.meta.url)), "utf8");
@@ -44,6 +44,28 @@ describe("importLinterToSarif", () => {
 
   test("all contracts kept: no results", () => {
     assert.equal(importLinterToSarif(KEPT, read).runs[0].results.length, 0);
+  });
+
+  // Found 2026-12-01 (review F6): a contract whose text has no import lines was dropped, so a broken check had no break.
+  const report = (broken, text) => `Contracts: 0 kept, ${broken} broken.\n\n\n----------------\nBroken contracts\n----------------\n\n${text}`;
+  const CYCLE = "No cycles\n---------\n\nNo cycles are allowed in app.\n\n- .blue -> .green (3 imports)\n\n\n";
+  const LAYERS = "Layers\n------\n\napp.db is not allowed to import app.web:\n\n- app.db.repo -> app.web.views (l.1)\n\n\n";
+  const found = (text) => flatten(importLinterToSarif(text, read), { root: "/r" });
+
+  test("a broken contract that cannot be read is one result, at the import-linter configuration, and is named as unread", () => {
+    const text = report(2, CYCLE + LAYERS);
+    const config = (f) => (f === "setup.cfg" ? "[importlinter]\n" : null);
+    assert.deepEqual(flatten(importLinterToSarif(text, config), { root: "/r" }).map((f) => `${f.ruleId} ${f.file}`).sort(), ["arch-layers app/db/repo.py", "arch-no-cycles setup.cfg"]);
+    assert.deepEqual(unreadContracts(text), ["No cycles"]);
+    assert.deepEqual(unreadContracts(BROKEN), []);
+    assert.deepEqual(unreadContracts(KEPT), []);
+  });
+
+  test("never fewer results than broken contracts: a report without its details, and contracts of one name", () => {
+    assert.equal(found("Contracts: 0 kept, 3 broken.\n").length, 3);
+    assert.equal(unreadContracts("Contracts: 0 kept, 3 broken.\n").length, 3);
+    assert.equal(found(report(2, CYCLE + CYCLE)).length, 2);
+    assert.equal(found(report(3, LAYERS)).length, 3);
   });
 
   test("a module is a file, a package's __init__.py, or the same under src/; else the guessed .py path", () => {

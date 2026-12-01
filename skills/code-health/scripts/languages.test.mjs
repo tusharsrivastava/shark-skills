@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, describe, test } from "node:test";
-import { coveredLanguages, isSource, LANGS, mainLanguages, SECURITY_TOOLS, securityGaps } from "./languages.mjs";
+import { checksOf, coveredLanguages, isSource, LANGS, mainLanguages, SECURITY_TOOLS, securityGaps } from "./languages.mjs";
 
 // Seen 2026-11-29: the kit ships opengrep starter rules for Python and JS/TS only. On a Go project, opengrep ran with
 // no rule for Go (and a Lizard-only row ran no security check at all), and the grade said security A+.
@@ -48,6 +48,32 @@ describe("coveredLanguages", () => {
   });
   test("an unknown tool (CodeQL, a custom SARIF script) is trusted to cover every language", () => {
     assert.equal(coveredLanguages(["node scripts/my-sast.mjs ."], "/x").has("*"), true);
+  });
+
+  // Found 2026-12-01 (review F5): Lizard behind a runner counted as an unknown tool, so security graded A+.
+  const BEHIND = [
+    "python3 -m TOOL", "python3 -I -m TOOL", ".venv/bin/python3.12 -m TOOL", "uv run TOOL", "uv run --with x --python 3.12 -m TOOL", "uv tool run TOOL", "uvx --from x TOOL",
+    "poetry run TOOL", "poetry -C sub run TOOL", "pipx run TOOL", "pipx run --spec x==1 TOOL", "npx -y TOOL@1", "env A=1 TOOL", "A=1 nice -n 5 TOOL", "timeout -k 5 60 TOOL",
+    "bash -c 'cd src; TOOL . 2>&1 | sort'", 'sh -c "uv run TOOL ."', "git ls-files -z | xargs -0 -n 50 TOOL",
+  ];
+  const behind = (tool) => BEHIND.map((cmd) => [cmd, coveredLanguages([cmd.replace("TOOL", tool)], "/x")]);
+  test("a tool behind a runner is the same tool: Lizard covers nothing, bandit covers Python only", () => {
+    for (const [cmd, langs] of behind("lizard")) assert.deepEqual([...langs], [], cmd);
+    for (const [cmd, langs] of behind("bandit")) assert.deepEqual([...langs], ["python"], cmd);
+  });
+  test("a tool behind a runner that is not known: Lizard still covers nothing", () => {
+    assert.deepEqual([...coveredLanguages(["docker run --rm img lizard --csv ."], "/x")], []);
+    assert.deepEqual([...coveredLanguages(["make lizard"], "/x")], []);
+  });
+  test("a shell text with two tools covers what both cover; rule files are read there too", () => {
+    const root = rules({ "r/go.yaml": "rules:\n  - languages: [go]\n" });
+    assert.deepEqual([...coveredLanguages(["bash -c 'lizard --csv .; uv run opengrep scan -f r .; bandit -r .'"], root)].sort(), ["go", "python"]);
+  });
+  test("checksOf: the complexity and the security part of a command, the same for every reader", () => {
+    assert.deepEqual(checksOf("uv run lizard --csv ."), { complexity: true, security: false });
+    assert.deepEqual(checksOf("opengrep scan -f rules/lizard.yaml ."), { complexity: false, security: true });
+    assert.deepEqual(checksOf("bash -c 'lizard .; bandit -r .'"), { complexity: true, security: true });
+    assert.deepEqual(checksOf("node scripts/sast.mjs"), { complexity: false, security: true });
   });
 });
 

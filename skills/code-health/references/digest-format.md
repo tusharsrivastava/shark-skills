@@ -42,4 +42,7 @@ code-health: <n> new in <file, or "the diff"> (budget: ccn <ccn.warn>)
   renamed function counts as new.
 - **Base commit.** The review hook uses HEAD at the session start (recorded by its SessionStart entry), or HEAD
   at the first review when the session has no record. `file`, `diff` and `compare` take `--base`.
-  The analysis of each file at the base is cached by its git blob in `.git/shark-health/cache/`.
+  The analysis of each file, at the base and in the working copy, is cached in `.git/shark-health/cache/` by its
+  content, the commands, the rules and the tool configuration (`scripts/inputs.mjs`). A result is cached only when
+  everything that the commands read is known: Opengrep or Semgrep with local rules, Lizard, bandit, or a script outside
+  the project. A script of the project, or another tool (ESLint), runs each time.

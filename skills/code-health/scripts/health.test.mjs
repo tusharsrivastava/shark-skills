@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { DEFAULT_BUDGETS, delta, digest, functionKeys, generatedPaths, handoffFacts, lastTestRun, loadProject, main, projectOptedIn, readBudgets, readCommands, recordStagedRun, recordTestRun, runRow, stagedFingerprint, stagedTestState, startGrade, testState } from "./health.mjs";
+import { cmdGrade, DEFAULT_BUDGETS, delta, digest, functionKeys, generatedPaths, handoffFacts, lastTestRun, loadProject, main, projectOptedIn, readBudgets, readCommands, recordStagedRun, recordTestRun, runRow, stagedFingerprint, stagedTestState, startGrade, testState } from "./health.mjs";
 
 const SCRIPT = fileURLToPath(new URL("./health.mjs", import.meta.url));
 const SAST = fileURLToPath(new URL("./testdata/fake-sast.mjs", import.meta.url));
@@ -389,6 +389,18 @@ describe("arch:check with import-linter", () => {
     assert.equal(r.code, 0, r.text);
     assert.equal(r.findings.length, 0);
   });
+  // Found 2026-12-01 (review F6): a broken contract whose text has no import lines gave exit 0 and architecture A+.
+  test("a broken contract that cannot be read is never a clean check", () => {
+    const report = "Contracts: 0 kept, 1 broken.\n\n\n----------------\nBroken contracts\n----------------\n\nNo cycles\n---------\n\n- .blue -> .green (3 imports)\n\n";
+    const dir = repo({ ...PY, "report.txt": report, "lint.sh": "cat report.txt\nexit 1\n" });
+    write(dir, { "AGENTS.local.md": row()["AGENTS.local.md"].replace(/`node .*`/, "`sh lint.sh`") });
+    const arch = main(["arch"], dir);
+    assert.equal(arch.code, 1, arch.text);
+    assert.match(arch.text, /Not verified: .*broken contract.*No cycles/);
+    const g = main(["grade", "--force"], dir).grade;
+    assert.equal(g.dimensions.find((d) => d.name === "architecture").grade, null);
+    assert.equal(g.overall.grade, "C");
+  });
 });
 
 describe("generated files (.gitattributes linguist-generated)", () => {
@@ -453,6 +465,40 @@ describe("the analyzer cache", () => {
     write(dir, { "rules.yaml": "rules: [x]\n" });
     assert.equal(counted(() => main(["diff"], dir)).length, 2, "both sides of the file: the working copy and the base");
   });
+
+  // Found 2026-12-01 (review F8): the key held only files that the row names, so a new rule in a folder, or in a
+  // configuration file that the tool finds itself, kept an old clean result.
+  const clean = `{"version":"2.1.0","runs":[{"tool":{"driver":{"name":"opengrep"}},"results":[]}]}`;
+  const bad = clean.replace('"results":[]', '"results":[{"ruleId":"sec-x","level":"error","message":{"text":"bad"},"locations":[{"physicalLocation":{"artifactLocation":{"uri":"src/a.py"},"region":{"startLine":2}}}]}]');
+  for (const [what, cmd, config] of [["a rule folder that the row names", "sh sec.sh -f rules {file}", "rules/out.json"], ["a configuration file that the tool finds", "sh sec.sh {file}", "tool.json"]]) {
+    test(`an edit of ${what}: the next check finds it, and the review is stale`, () => {
+      const dir = repo({ "src/a.py": "def a():\n    return 1\n", "sec.sh": `cat ${config}\n`, [config]: clean, ...rows(`| \`analyze:file\` | \`${cmd}\` | |\n`) });
+      write(dir, { "src/a.py": "def a():\n    return 2\n" });
+      assert.equal(main(["review"], dir).code, 0);
+      assert.deepEqual(main(["review", "--status"], dir).review.stale, []);
+      write(dir, { [config]: bad });
+      assert.deepEqual(main(["review", "--status"], dir).review.stale, ["src/a.py"]);
+      assert.deepEqual([main(["file", "src/a.py"], dir).code, main(["diff"], dir).code], [1, 1]);
+    });
+  }
+
+  test("a script of the project can read any file: its results are not cached", () => {
+    const dir = repo({ "src/a.py": SAFE, "sec.sh": "cat src/out.py\n", "src/out.py": clean, ...rows("| `analyze:file` | `sh sec.sh {file}` | |\n") });
+    write(dir, { "src/a.py": "def a():\n    return 2\n" });
+    assert.equal(main(["file", "src/a.py"], dir).code, 0);
+    write(dir, { "src/out.py": bad });
+    assert.equal(main(["file", "src/a.py"], dir).code, 1);
+  });
+
+  test("a rule folder outside .shark/rules that only the grade row names grades again", () => {
+    const dir = repo({ "a.py": SAFE, "sec.sh": `${NO_BREAKS}\n`, ".gitignore": "rules/\n", ...rows("| `analyze:full` | `sh sec.sh -f rules` | |\n") });
+    write(dir, { "rules/a.yaml": "x\n" });
+    const isStale = () => main(["grade", "--cached"], dir).grade.stale;
+    main(["grade", "--force"], dir);
+    assert.equal(isStale(), false);
+    write(dir, { "rules/new.yaml": "x\n" });
+    assert.equal(isStale(), true);
+  });
 });
 
 describe("security grade: languages no analyzer covers", () => {
@@ -478,6 +524,24 @@ describe("security grade: languages no analyzer covers", () => {
       process.env.PATH = path;
     }
   });
+  // Found 2026-12-01 (review F5): `python3 -m lizard` counted as an unknown tool that covers every language.
+  for (const cmd of ["python3 -m lizard --csv .", "uv run lizard --csv .", "bash -c 'lizard --csv .'"]) {
+    test(`\`${cmd}\` alone: security is not checked, and caps the grade`, () => {
+      const csv = `3,1,10,0,2,"a@1-2@./a.py","./a.py","a","a( )",1,2`;
+      const dir = repo({ "a.py": SAFE, ...rows(`| \`analyze:full\` | \`${cmd}\` | |\n`) });
+      const bin = shim();
+      for (const name of ["python3", "uv", "lizard"]) writeFileSync(join(bin, name), `#!/bin/sh\necho '${csv}'\n`, { mode: 0o755 });
+      const path = process.env.PATH;
+      process.env.PATH = `${bin}:${path}`;
+      try {
+        const g = main(["grade", "--force"], dir).grade;
+        assert.deepEqual([dimOf(g, "security").score, dimOf(g, "quality").grade, g.overall.grade], [null, "A+", "C"]);
+        assert.deepEqual(g.overall.cappedBy, ["security not checked for python"]);
+      } finally {
+        process.env.PATH = path;
+      }
+    });
+  }
 });
 
 // Owner decision 2026-11-29: the kit owns the test results and the handoff facts; the side pane only draws them.
@@ -607,6 +671,42 @@ describe("a grade with a failed check", () => {
     const g = main(["grade", "--force"], dir).grade;
     assert.equal(dimOf(g, "architecture").grade, null);
     assert.match(dimOf(g, "architecture").reason, /not installed/);
+  });
+});
+
+// Found 2026-12-01 (review F4): without a complexity command the functions were an empty list, so quality counted as
+// performed and the overall grade was A+.
+describe("a row that has no command for a dimension (D-20261130-e1c0)", () => {
+  const LIZARD = `1,1,5,0,1,"f@1-1@a.py","a.py","f","f( )",1,1`;
+  const graded = (key, cells) => {
+    const dir = repo({ "a.py": SAFE, "sec.sh": `${NO_BREAKS}\n`, "lizard.sh": "cat lizard.csv\n", "lizard.csv": `${LIZARD}\n`, "empty-lizard.sh": "true\n", ...rows(`| \`${key}\` | ${cells} | |\n`) });
+    return main(["grade", "--force"], dir).grade;
+  };
+
+  for (const key of ["analyze:full", "analyze:file"]) {
+    test(`${key} without a complexity command: quality is not performed`, () => {
+      const g = graded(key, "`sh sec.sh`");
+      assert.equal(dimOf(g, "quality").score, null);
+      assert.match(dimOf(g, "quality").reason, /complexity command/);
+      assert.deepEqual([g.overall.grade, g.overall.notPerformed], ["C", ["quality"]]);
+    });
+  }
+
+  test("a row with only Lizard in a project without a tracked source file: security is not performed", () => {
+    const dir = repo({ "lizard.sh": "cat lizard.csv\n", "lizard.csv": `${LIZARD}\n`, ...rows("| `analyze:full` | `sh lizard.sh` | |\n") });
+    write(dir, { "a.py": UNSAFE });
+    const g = main(["grade", "--force"], dir).grade;
+    assert.deepEqual([dimOf(g, "security").score, g.overall.grade, g.overall.notPerformed], [null, "C", ["security"]]);
+  });
+
+  test("a complexity command that ran and found no functions is performed", () => {
+    const g = graded("analyze:full", "`sh sec.sh` and `sh empty-lizard.sh`");
+    assert.equal(dimOf(g, "quality").reason, "no functions found");
+    assert.equal(g.overall.grade, "A+");
+  });
+
+  test("both commands: no cap", () => {
+    assert.equal(graded("analyze:full", "`sh sec.sh` and `sh lizard.sh`").overall.grade, "A+");
   });
 });
 
@@ -863,6 +963,43 @@ describe("startGrade", () => {
     assert.equal(startGrade(loadProject(failed), () => undefined), false, "the process did not start");
     assert.equal(running(failed), false);
   });
+  // Found 2026-12-01 (review F7, decision 4ab5): a second grade started after 10 minutes while the first one lived, and a
+  // grade that ended removed the run file of another.
+  const runFile = (dir) => join(dir, ".git/shark-health/grade-run.json");
+  const recordRun = (dir, pid, minutesAgo) => writeFileSync(runFile(dir), JSON.stringify({ pid, at: Date.now() - minutesAgo * 60_000 }));
+  test("the live process of a grade blocks the next one until the total limit; after it, the pid can be another process", () => {
+    const dir = graded();
+    recordRun(dir, process.ppid, 11);
+    assert.equal(run(dir), false);
+    recordRun(dir, process.ppid, 22);
+    assert.equal(run(dir), true);
+  });
+  test("a grade keeps the run file of another live grade, and removes its own", () => {
+    const dir = graded();
+    recordRun(dir, process.ppid, 1);
+    const other = readFileSync(runFile(dir), "utf8");
+    main(["grade", "--force"], dir);
+    assert.equal(readFileSync(runFile(dir), "utf8"), other);
+    recordRun(dir, spawnSync("true").pid, 1);
+    main(["grade", "--force"], dir);
+    assert.equal(existsSync(runFile(dir)), false);
+  });
+  test("a run file that another grade writes during this one stays", () => {
+    const later = { pid: process.ppid, at: 1 };
+    const dir = graded({ "arch.sh": `printf '%s' '${JSON.stringify(later)}' > .git/shark-health/grade-run.json\n${NO_BREAKS}\n`, "AGENTS.local.md": rows()["AGENTS.local.md"].replace(NO_BREAKS, "sh arch.sh") });
+    assert.deepEqual(JSON.parse(readFileSync(runFile(dir), "utf8")), later);
+  });
+  test("one limit for all checks of a grade: a check after it is not performed, and none runs for a full row limit each", () => {
+    const slow = rows(`| \`analyze:full\` | \`sleep 48\` | |\n`)["AGENTS.local.md"].replace(NO_BREAKS, "sleep 48");
+    const dir = repo({ "a.py": SAFE, "AGENTS.local.md": slow });
+    const t0 = Date.now();
+    const g = cmdGrade(loadProject(dir), { force: true, limitMs: 1500 }).grade;
+    assert.ok(Date.now() - t0 < 30_000, "one limit, not one for each row");
+    assert.equal(g.overall, null);
+    assert.ok(g.notVerified.every((x) => /timed out/.test(x)) && g.notVerified.length === 2, g.notVerified.join());
+    assert.equal(existsSync(runFile(dir)), false);
+  });
+
   test("the real run writes a grade of the code as it is now", async () => {
     const dir = graded();
     assert.equal(startGrade(loadProject(dir)), true);
@@ -1150,6 +1287,41 @@ describe("a row of analyzers", () => {
     assert.equal(r.errors.length, 2);
     assert.equal(r.failed, false);
     assert.deepEqual(r.failedCmds, ["lizard wait", "opengrep-missing scan"]);
+  });
+});
+
+// Found 2026-12-01 (review F7): only the shell of a row was killed, and its analyzers ran on.
+describe("the processes of a row", { skip: process.platform === "win32" }, () => {
+  const isAlive = (pid) => {
+    try {
+      process.kill(pid, 0);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  const until = async (check, ms) => {
+    const end = Date.now() + ms;
+    while (!check() && Date.now() < end) await new Promise((r) => setTimeout(r, 100));
+    return check();
+  };
+  const ANALYZER = "sh -c 'sleep 47 & echo $! > child.tmp; mv child.tmp child; wait'";
+  const childOf =(dir) => Number(readFileSync(join(dir, "child"), "utf8"));
+
+  test("a row that times out ends its analyzers and their children", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "health-kill-"));
+    dirs.push(dir);
+    const r = runRow([ANALYZER], {}, { cwd: dir, timeoutMs: 3000 });
+    assert.match(r.errors[0], /timed out/);
+    assert.ok(await until(() => !isAlive(childOf(dir)), 5000));
+  });
+
+  test("a killed health.mjs leaves no analyzer behind", async () => {
+    const dir = repo({ "a.py": SAFE, "slow.sh": `${ANALYZER}\n`, ...rows("| `analyze:full` | `sh slow.sh` | |\n") });
+    const grade = spawn(process.execPath, [SCRIPT, "grade", "--force"], { cwd: dir, stdio: "ignore" });
+    assert.ok(await until(() => existsSync(join(dir, "child")), 30_000), "the analyzer runs");
+    grade.kill("SIGKILL");
+    assert.ok(await until(() => !isAlive(childOf(dir)), 15_000));
   });
 });
 

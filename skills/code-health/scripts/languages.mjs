@@ -5,12 +5,13 @@
  * and a Lizard-only row runs no security check at all: the grade then said "security A+" for code nobody checked.
  * securityGaps() names the main languages that no tool in the rows covers, so the grade says "not checked" instead.
  *
- * Coverage is read from the commands: opengrep and semgrep cover the languages of their rule files, bandit covers
+ * Coverage is read from the programs that the commands start, also behind a runner (programs.mjs): opengrep and semgrep cover the languages of their rule files, bandit covers
  * Python, gosec covers Go, Lizard covers nothing. Any other tool (CodeQL, a custom SARIF script) is trusted to cover
  * every language, so a project's own setup keeps its grade.
  */
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { programsOf } from "./programs.mjs";
 
 /**
  * Source files by language: the one list of the kit. What counts as a source file (isSource) and what each security
@@ -70,13 +71,18 @@ export const SECURITY_TOOLS = {
 };
 
 const TOOL_LANGS = { bandit: ["python"], gosec: ["go"], lizard: [] };
-const RULE_TOOLS = new Set(["opengrep", "semgrep"]);
+export const RULE_TOOLS = new Set(["opengrep", "semgrep"]);
 
-/** The program a command starts, without env assignments and `npx`/`uvx` runners. */
-function programOf(cmd) {
-  const words = cmd.trim().split(/\s+/).filter((w) => !/^\w+=/.test(w));
-  const first = ["npx", "uvx", "pipx"].includes(words[0]) ? words.find((w, i) => i > 0 && !w.startsWith("-")) : words[0];
-  return (first ?? "").split("/").pop();
+/** Whether a program measures complexity: Lizard, or a tool that is not known and names Lizard (`make lizard`). */
+function isComplexity({ name, words }) {
+  if (RULE_TOOLS.has(name) || TOOL_LANGS[name]) return name === "lizard";
+  return words.some((w) => /\blizard\b/i.test(w));
+}
+
+/** Which checks a command of a row does: { complexity, security }. A tool that is not known is a security check. */
+export function checksOf(cmd) {
+  const programs = programsOf(cmd);
+  return { complexity: programs.some(isComplexity), security: programs.some((p) => !isComplexity(p)) };
 }
 
 /** The word that starts a security analyzer of one language (bandit, gosec), or null: another tool, or a runner that gets it. */
@@ -85,9 +91,8 @@ export function securityProgram(cmd) {
   return TOOL_LANGS[word.split("/").pop()]?.length ? word : null;
 }
 
-/** The rule files and folders that a rule command names (`-f`, `--config`, `-c`). */
-function rulePaths(cmd) {
-  const words = cmd.split(/\s+/);
+/** The rule files and folders that the words of a rule command name (`-f`, `--config`, `-c`). */
+export function rulePaths(words) {
   return words.flatMap((w, i) => {
     const eq = /^(--config|-f|-c)=(.+)$/.exec(w);
     if (eq) return [eq[2]];
@@ -109,17 +114,16 @@ function ruleLanguages(text) {
   return names.map((n) => n.trim().replace(/["']/g, "").toLowerCase()).filter(Boolean).map((n) => RULE_LANG[n] ?? n);
 }
 
+/** The security languages that one program covers. */
+function languagesOf(program, root) {
+  if (RULE_TOOLS.has(program.name)) return rulePaths(program.words).flatMap((p) => yamlFiles(resolve(root, p))).flatMap((f) => ruleLanguages(readFileSync(f, "utf8")));
+  if (isComplexity(program)) return [];
+  return TOOL_LANGS[program.name] ?? ["*"];
+}
+
 /** The security languages that the commands cover; "*" when an unknown tool is trusted to cover them all. */
 export function coveredLanguages(cmds, root) {
-  const out = new Set();
-  for (const cmd of cmds) {
-    const program = programOf(cmd);
-    if (RULE_TOOLS.has(program)) {
-      for (const p of rulePaths(cmd)) for (const f of yamlFiles(resolve(root, p))) for (const l of ruleLanguages(readFileSync(f, "utf8"))) out.add(l);
-    } else if (TOOL_LANGS[program]) TOOL_LANGS[program].forEach((l) => out.add(l));
-    else out.add("*");
-  }
-  return out;
+  return new Set(cmds.flatMap(programsOf).flatMap((program) => languagesOf(program, root)));
 }
 
 /**
