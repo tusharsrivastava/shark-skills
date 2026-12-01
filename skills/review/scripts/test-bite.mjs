@@ -32,9 +32,9 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
 import { DEFAULT_TESTS } from "../../commit-blocks/scripts/split-check.mjs";
 import { junitOutcomesBy, runJunit } from "../../code-health/scripts/junit.mjs";
+import { isMain } from "../../code-health/scripts/main.mjs";
 
 export const EXIT = { BITES: 0, HOLLOW: 1, USAGE: 2, NO_NEW: 3, NO_RUNNABLE: 4 };
 /** Files that help the tests (fixtures, helpers). They stay at the head in the run without the change. */
@@ -232,6 +232,6 @@ function main(argv) {
   }
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (isMain(import.meta.url)) {
   process.exit(main(process.argv.slice(2)));
 }

@@ -17,7 +17,7 @@ import { execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { pathToFileURL } from "node:url";
+import { isMain } from "../../code-health/scripts/main.mjs";
 
 export const DEFAULT_TESTS =
   "(^|/)(tests?|__tests__|spec|__snapshots__)/|(^|/)test_[^/]*\\.py$|_test\\.(py|go|rb|exs?)$|\\.(test|spec)\\.[cm]?[jt]sx?$";
@@ -125,7 +125,7 @@ function main(argv) {
   return 2;
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1] || "").href) {
+if (isMain(import.meta.url)) {
   try {
     process.exitCode = main(process.argv.slice(2));
   } catch (e) {

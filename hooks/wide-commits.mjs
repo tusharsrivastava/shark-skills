@@ -5,6 +5,7 @@
 import { execFileSync } from "node:child_process";
 import { isAbsolute, resolve } from "node:path";
 import { DEFAULT_MAX, wideCommits } from "../skills/commit-blocks/scripts/split-check.mjs";
+import { isMain } from "../skills/code-health/scripts/main.mjs";
 
 const PR_CREATE = /(^|[\s;&|(])gh\s+pr\s+create(\s|$)/;
 
@@ -85,4 +86,4 @@ function main() {
   });
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) main();
+if (isMain(import.meta.url)) main();

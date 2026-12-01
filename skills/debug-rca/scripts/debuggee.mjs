@@ -23,8 +23,8 @@ import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, 
 import { createConnection, createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
 import { debugpyEnv } from "../../code-health/scripts/toolenv.mjs";
+import { isMain } from "../../code-health/scripts/main.mjs";
 
 export const STATE_DIR = process.env.SHARK_DEBUGGEE_DIR || join(tmpdir(), "shark-debuggee");
 
@@ -276,6 +276,6 @@ async function main(argv) {
   return command(mode, rest);
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (isMain(import.meta.url)) {
   main(process.argv.slice(2)).then((code) => process.exit(code));
 }

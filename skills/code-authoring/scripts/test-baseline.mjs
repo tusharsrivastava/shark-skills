@@ -17,8 +17,8 @@
  */
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { fileURLToPath } from "node:url";
 import { junitOutcomesBy, runJunit } from "../../code-health/scripts/junit.mjs";
+import { isMain } from "../../code-health/scripts/main.mjs";
 
 /**
  * Reads the test cases of a JUnit XML report.
@@ -117,6 +117,6 @@ function main(argv) {
   return 0;
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (isMain(import.meta.url)) {
   process.exit(main(process.argv.slice(2)));
 }

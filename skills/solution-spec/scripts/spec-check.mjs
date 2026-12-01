@@ -12,8 +12,7 @@
  * Exit codes: 0 the spec is closed; 1 the spec has open items; 2 a usage error.
  */
 import { existsSync, readFileSync } from "node:fs";
-import { resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { isMain } from "../../code-health/scripts/main.mjs";
 
 export const SEARCH = /`\s*(grep|rg|git|find|ag)\s[^`]*`/;
 const OPEN_DECISION = /^\s*(\?|tbd|todo|open|unknown|writer decides|to decide|-)?\s*$/i;
@@ -221,6 +220,6 @@ function main(argv) {
   return 1;
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (isMain(import.meta.url)) {
   process.exit(main(process.argv.slice(2)));
 }

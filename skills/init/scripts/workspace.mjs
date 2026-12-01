@@ -12,8 +12,8 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, readdirSync, realpathSync, statSync } from "node:fs";
 import { basename, isAbsolute, join, relative, resolve, sep } from "node:path";
-import { fileURLToPath } from "node:url";
 import { projectSection, ROOT_FILES } from "../../code-health/scripts/project.mjs";
+import { isMain } from "../../code-health/scripts/main.mjs";
 
 /** Build files that mark one project at the top of a folder. */
 export const PROJECT_MARKERS = [
@@ -125,7 +125,7 @@ export function main(argv, cwd = process.cwd()) {
   return { code: 2, text: "Usage: workspace.mjs scan [--root <dir>] | check [--root <dir>] <path>..." };
 }
 
-if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (isMain(import.meta.url)) {
   const r = main(process.argv.slice(2));
   process.stdout.write(`${r.text}\n`);
   process.exit(r.code);

@@ -16,8 +16,8 @@ import { spawnSync } from "node:child_process";
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { pathToFileURL } from "node:url";
 import { loadProject, recordStagedRun, stagedFingerprint } from "../../code-health/scripts/health.mjs";
+import { isMain } from "../../code-health/scripts/main.mjs";
 
 const MAX_OUTPUT = 256 * 1024 * 1024;
 const USAGE = 'verify-staged: usage: verify-staged.mjs [--setup <command>] "<test command>"';
@@ -83,7 +83,7 @@ export function main(argv, cwd = process.cwd()) {
   }
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
+if (isMain(import.meta.url)) {
   const r = main(process.argv.slice(2));
   if (r.text) process.stdout.write(`${r.text}\n`);
   if (r.error) process.stderr.write(`${r.error}\n`);

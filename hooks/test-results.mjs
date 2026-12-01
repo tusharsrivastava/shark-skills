@@ -8,6 +8,7 @@
  * folder (`.git/shark-health/tests.json`), so the work tree does not change.
  */
 import { fileURLToPath } from "node:url";
+import { isMain } from "../skills/code-health/scripts/main.mjs";
 
 const HEALTH = fileURLToPath(new URL("../skills/code-health/scripts/health.mjs", import.meta.url));
 
@@ -48,4 +49,4 @@ function main() {
   });
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) main();
+if (isMain(import.meta.url)) main();

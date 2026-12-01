@@ -20,9 +20,9 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { isAbsolute, join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
 import { findWorkspace } from "../../code-health/scripts/project.mjs";
 import { table } from "../../solution-spec/scripts/spec-check.mjs";
+import { isMain } from "../../code-health/scripts/main.mjs";
 
 export const POINTER = join(".shark", "local", "pr.md");
 export const VIA = ["manual", "cli", "mcp"];
@@ -188,6 +188,6 @@ function main(argv) {
   return 2;
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (isMain(import.meta.url)) {
   process.exit(main(process.argv.slice(2)));
 }

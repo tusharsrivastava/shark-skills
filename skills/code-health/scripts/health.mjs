@@ -48,6 +48,7 @@ import { isLizard, lizardToSarif, parseLizard } from "./lizard2sarif.mjs";
 import { category, displayRule, fingerprint, flatten, functionsOf, hash, LEVELS, parseSarif, toSarif } from "./sarif.mjs";
 import { toolEnv } from "./toolenv.mjs";
 import { DEFAULT_GRADE_BUDGETS, grade, withTests } from "./grade.mjs";
+import { isMain } from "./main.mjs";
 
 export const EXIT = { CLEAN: 0, NEW: 1, USAGE: 2, MISSING: 3, ANALYZER: 4 };
 export const DEFAULT_BUDGETS = {
@@ -1406,7 +1407,7 @@ export function main(argv, cwd = process.cwd()) {
   return run ? run(project, opt, arg) : { code: EXIT.USAGE, text: USAGE };
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (isMain(import.meta.url)) {
   const argv = process.argv.slice(2);
   const r = main(argv);
   const { code, notVerified = [], findings = [], text = "", files, review, grade: graded, handoff, info } = r;

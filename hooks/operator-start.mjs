@@ -12,6 +12,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { findRoot, projectSection } from "../skills/code-health/scripts/project.mjs";
+import { isMain } from "../skills/code-health/scripts/main.mjs";
 
 const PLUGIN_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const HEALTH = join(PLUGIN_ROOT, "skills/code-health/scripts/health.mjs");
@@ -82,4 +83,4 @@ function main() {
   });
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) main();
+if (isMain(import.meta.url)) main();

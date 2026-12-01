@@ -25,10 +25,11 @@ import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { repositories } from "../skills/code-health/scripts/project.mjs";
 import { recordDataDir } from "../skills/code-health/scripts/toolenv.mjs";
+import { isMain } from "../skills/code-health/scripts/main.mjs";
 
 const HEALTH = fileURLToPath(new URL("../skills/code-health/scripts/health.mjs", import.meta.url));
 const AGENTS = /(^|:)(code-writer|lead-engineer)$/;
@@ -231,4 +232,4 @@ function main() {
   });
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) main();
+if (isMain(import.meta.url)) main();

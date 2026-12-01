@@ -22,7 +22,7 @@ import { execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { pathToFileURL } from "node:url";
+import { isMain } from "../../code-health/scripts/main.mjs";
 
 export const STORE = ".shark/decisions.jsonl";
 const ATTRIBUTE = `${STORE} merge=union`;
@@ -205,7 +205,7 @@ export function main(argv, cwd = process.cwd()) {
   return fn(rootOf(cwd), pos, opt);
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
+if (isMain(import.meta.url)) {
   try {
     const out = main(process.argv.slice(2));
     if (out) process.stdout.write(`${out}\n`);

@@ -3,6 +3,7 @@ import { existsSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { readSecretsPolicy } from "../skills/code-health/scripts/project.mjs";
 import { withoutHeredocs } from "../skills/code-health/scripts/shell.mjs";
+import { isMain } from "../skills/code-health/scripts/main.mjs";
 
 const EXAMPLE_FILES = ["*.example", "*.sample", "*.template"];
 const DEBUGGER_TOOL = /^mcp__.*mcp-debugger.*__/;
@@ -232,4 +233,4 @@ function main() {
   });
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) main();
+if (isMain(import.meta.url)) main();

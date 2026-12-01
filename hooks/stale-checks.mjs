@@ -18,6 +18,7 @@ import { fileURLToPath } from "node:url";
 import { withoutHeredocs } from "../skills/code-health/scripts/shell.mjs";
 import { baseOf, dirOf } from "./wide-commits.mjs";
 import { fileList, isReviewed, reviewCommand } from "./health-review.mjs";
+import { isMain } from "../skills/code-health/scripts/main.mjs";
 
 // At the start of a command step: `git [options] commit|push`, or `gh pr create`. Env assignments may come first.
 const STEP = String.raw`(?:^|[;&|(\n]\s*)\s*(?:\w+=\S*\s+)*`;
@@ -197,4 +198,4 @@ function main() {
   });
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) main();
+if (isMain(import.meta.url)) main();

@@ -19,10 +19,10 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, readdirSync, realpathSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
 import { coveredLanguages, LANGS, LOCAL_FILES, cmdFile, loadProject, mainLanguages, projectOptedIn, SECURITY_TOOLS, securityProgram, STARTER_RULES } from "../../code-health/scripts/health.mjs";
 import { readSecretsPolicy, sectionOf } from "../../code-health/scripts/project.mjs";
 import { configDir, dataDir, debugpyEnv, PLUGIN_ROOT, toolEnv } from "../../code-health/scripts/toolenv.mjs";
+import { isMain } from "../../code-health/scripts/main.mjs";
 
 export { PLUGIN_ROOT };
 
@@ -618,7 +618,7 @@ export function main(argv, cwd = process.cwd()) {
   return { code, text: json ? JSON.stringify(report, null, 2) : format(report) };
 }
 
-if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (isMain(import.meta.url)) {
   const r = main(process.argv.slice(2));
   process.stdout.write(`${r.text}\n`);
   process.exit(r.code);

@@ -21,9 +21,9 @@
  */
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { fileURLToPath } from "node:url";
 import { checkClosure, codeSpans, SEARCH, sections, table, testNames } from "../../solution-spec/scripts/spec-check.mjs";
 import { junitCases, runJunit } from "../../code-health/scripts/junit.mjs";
+import { isMain } from "../../code-health/scripts/main.mjs";
 
 export { codeSpans, sections, table, testNames };
 
@@ -419,6 +419,6 @@ function main(argv) {
   return report(problems, mode === "run" && opt("phase") === "after");
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (isMain(import.meta.url)) {
   process.exit(main(process.argv.slice(2)));
 }

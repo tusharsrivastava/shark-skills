@@ -13,6 +13,7 @@
  */
 import { readFileSync } from "node:fs";
 import { COMPLEXITY_DEFAULTS, isBlocking, overLimits } from "./limits.mjs";
+import { isMain } from "./main.mjs";
 
 
 function csvRows(text) {
@@ -214,4 +215,4 @@ function usage() {
   return 2;
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) process.exit(main(process.argv.slice(2)));
+if (isMain(import.meta.url)) process.exit(main(process.argv.slice(2)));
