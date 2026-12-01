@@ -361,6 +361,7 @@ describe("a cd to a folder that is not there", () => {
   });
   test("S3: a folder that a maker step makes stays known, in each form", () => {
     assert.deepEqual(dirsOf("mkdir -p x/y && cd x && p"), ["/A/work/x"]);
+    assert.deepEqual(dirsOf("mkdir a1 b1; cd a1; p"), ["/A/work/a1"]);
     assert.deepEqual(dirsOf("git clone u r; cd r; p"), ["/A/work/r"]);
     assert.deepEqual(dirsOf("git clone https://h/o/n.git; cd n; p"), ["/A/work/n"]);
     assert.deepEqual(dirsOf("git init n; cd n; p"), ["/A/work/n"]);

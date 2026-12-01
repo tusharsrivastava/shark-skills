@@ -349,10 +349,10 @@ function gitFrame(words, dir) {
   return { at, here };
 }
 
-/** The folder that the arguments of a maker give: the last path for `mkdir`, the first for `worktree add` and `init`. */
-function makerPath(verb, paths) {
-  if (verb !== "clone") return verb === "mkdir" ? paths.at(-1) : paths[0];
-  return paths[1] ?? paths[0]?.replace(/\/+$/, "").replace(/\.git$/, "").split(/[/:]/).pop();
+/** The folders that the arguments of a maker give: each path for `mkdir`, the first for `worktree add` and `init`. */
+function makerPaths(verb, paths) {
+  if (verb !== "clone") return verb === "mkdir" ? paths : paths.slice(0, 1);
+  return [paths[1] ?? paths[0]?.replace(/\/+$/, "").replace(/\.git$/, "").split(/[/:]/).pop()];
 }
 
 /** The maker verb of a step, the folder it runs in and where its arguments start; null when the step is no maker. */
@@ -365,14 +365,14 @@ function makerOf(words, dir) {
   return ["add", "clone", "init"].includes(verb) && here !== null ? { verb, here, from: at + (isAdd ? 2 : 1) } : null;
 }
 
-/** The folder that a maker step makes (`mkdir`, `git worktree add`, `git clone`, `git init`), or null. */
+/** The folders that a maker step makes (`mkdir`, `git worktree add`, `git clone`, `git init`). */
 function madeBy(words, dir) {
-  if (words.includes(null) || dir === null) return null;
+  if (words.includes(null) || dir === null) return [];
   const maker = makerOf(words, dir);
-  if (maker === null) return null;
+  if (maker === null) return [];
   const rest = words.slice(maker.from);
-  const path = makerPath(maker.verb, rest.filter((word, i) => !word.startsWith("-") && !MAKER_VALUES.has(rest[i - 1])));
-  return path ? resolve(maker.here, path) : null;
+  const paths = makerPaths(maker.verb, rest.filter((word, i) => !word.startsWith("-") && !MAKER_VALUES.has(rest[i - 1])));
+  return paths.filter(Boolean).map((path) => resolve(maker.here, path));
 }
 
 /** A shell word at the start of a step: what it opens, closes or only marks; the words after it are the command. */
@@ -496,12 +496,12 @@ class Walker {
     return parts.length > 0 && parts.reduce((node, part) => node?.get(part), this.made) !== undefined;
   }
 
-  /** A step of the maker table: the folder that it makes, and each parent of it. */
+  /** A step of the maker table: the folders that it makes, and each parent of them. */
   addMade({ words, dir }) {
-    const made = madeBy(words, dir);
-    if (made === null) return;
-    let node = this.made;
-    for (const part of folderPartsOf(made)) node = node.get(part) ?? node.set(part, new Map()).get(part);
+    for (const made of madeBy(words, dir)) {
+      let node = this.made;
+      for (const part of folderPartsOf(made)) node = node.get(part) ?? node.set(part, new Map()).get(part);
+    }
   }
 
   /** Notes in a list that a step of it changed the folder. */
