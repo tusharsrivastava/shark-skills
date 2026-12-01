@@ -58,7 +58,11 @@ The files of the user, in `.shark/local/` (not in git):
    HEAD holds the change and the scripts read it as `<base>...HEAD`. Your own tree and branch do not change. For a
    pull request, give `--head <the fetched ref>`. The reviewer works only in the review worktree. The base of the
    brief is the merge-base sha: `git merge-base <main branch> <head>`. **If `create` fails, stop:** report its error
-   line and the verdict "not reviewed". Never review the change in this session instead.
+   line and the verdict "not reviewed". Never review the change in this session instead. `create` also copies the
+   rows of this machine (`.shark/local/AGENTS.md`, `AGENTS.local.md`, `CLAUDE.local.md`) into the tree, and never the
+   other files of `.shark/local/`. A submodule or a nested repository with uncommitted work is not copied: `create`
+   prints a line "not reviewed: <path>" and lists it in `skipped`. Put each `skipped` path into the Coverage table
+   as "not read" with that reason.
 4. In a workspace, list the repositories that the change touches. Each gets its own review and its own pointer. A
    contract that two repositories share (an API, an event, a schema) gets one more finding row in each review if
    the two sides do not change together (`## Invariants` › contracts).
@@ -173,7 +177,8 @@ Read the replies (`pr:comments` or `mcp:comments`, or the owner relays them) and
 ## 9. Clean up
 
 - **After each round** (the owner has the verdict, and the post needs no tree), remove the review worktree:
-  `node ${CLAUDE_PLUGIN_ROOT}/skills/review/scripts/review-tree.mjs remove <tree path> --root <repository>`. A next round
+  `node ${CLAUDE_PLUGIN_ROOT}/skills/review/scripts/review-tree.mjs remove <tree path> --root <repository>`. Give the absolute path that `create` printed:
+  `remove` deletes only a folder that `create` made, and exits 2 with the reason for any other path. A next round
   makes a new tree. The review file stays: the next round reads it.
 - **When the review ends** (the change is merged or closed, or the owner says the review is done), remove its review
   files (`<out>/<repository>-<pr or sha>-r*.md`). Record the calibration rows (step 6) first: they keep the review

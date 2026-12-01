@@ -2,16 +2,29 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { describe, test } from "node:test";
+import { dirname, join } from "node:path";
+import { after, describe, test } from "node:test";
 import { changedFiles } from "./review-gate.mjs";
 import { create, remove } from "./review-tree.mjs";
+import { splitChanges } from "./test-bite.mjs";
 import { testBite } from "./test-bite.mjs";
 
-const GIT = ["-c", "user.name=t", "-c", "user.email=t@t"];
+const GIT = ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "protocol.file.allow=always"];
+const SCRIPT = join(dirname(new URL(import.meta.url).pathname), "review-tree.mjs");
+const made = [];
+
+after(() => {
+  for (const dir of made) rmSync(dir, { recursive: true, force: true });
+});
+
+function run(...args) {
+  const r = spawnSync("node", [SCRIPT, ...args], { encoding: "utf8" });
+  return { status: r.status, out: r.stdout + r.stderr };
+}
 
 function repo() {
   const dir = mkdtempSync(join(tmpdir(), "review-tree-"));
+  made.push(dir);
   const git = (...args) => {
     const r = spawnSync("git", [...GIT, ...args], { cwd: dir, encoding: "utf8" });
     assert.equal(r.status, 0, r.stderr);
@@ -128,6 +141,143 @@ writeFileSync(junit, '<testsuite><testcase classname="' + f + '" name="' + name 
       assert.deepEqual(tests, ["tests/test_new.txt"]);
       assert.deepEqual(rows.map((r) => r.verdict), ["bites"]);
       assert.deepEqual(changedFiles(tree.path, "HEAD~1").sort(), ["price.txt", "tests/test_new.txt"]);
+    } finally {
+      remove(dir, tree.path);
+    }
+  });
+});
+
+describe("git paths with non-ASCII characters", () => {
+  test("an uncommitted file with an accent in its name reaches the review tree", () => {
+    const { dir } = repo();
+    writeFileSync(join(dir, "café.md"), "x\n");
+    const tree = create(dir, {});
+    try {
+      assert.equal(readFileSync(join(tree.path, "café.md"), "utf8"), "x\n");
+    } finally {
+      remove(dir, tree.path);
+    }
+  });
+
+  test("splitChanges and changedFiles name a committed file with an accent by its real name", () => {
+    const { dir, git } = repo();
+    const base = git("rev-parse", "HEAD");
+    writeFileSync(join(dir, "café.test.js"), "t\n");
+    writeFileSync(join(dir, "résumé.md"), "r\n");
+    git("add", "-A");
+    git("commit", "-qm", "accents");
+    assert.deepEqual(splitChanges(dir, base, "HEAD").tests, ["café.test.js"]);
+    assert.deepEqual(changedFiles(dir, base).sort(), ["café.test.js", "résumé.md"]);
+  });
+});
+
+describe("remove", () => {
+  function victim() {
+    const dir = mkdtempSync(join(tmpdir(), "review-victim-"));
+    made.push(dir);
+    mkdirSync(join(dir, "project", "src"), { recursive: true });
+    writeFileSync(join(dir, "project", "important.txt"), "keep\n");
+    writeFileSync(join(dir, "project", "src", "a.js"), "a\n");
+    writeFileSync(join(dir, "sibling.txt"), "keep\n");
+    return dir;
+  }
+  const kept = (dir) => existsSync(join(dir, "project", "important.txt")) && existsSync(join(dir, "sibling.txt"));
+
+  test("a project folder, a source folder, the folder itself and its parent are refused and nothing is deleted", () => {
+    const dir = victim();
+    for (const target of [join(dir, "project"), join(dir, "project", "src"), join(dir, "project", "tree"), dir, dirname(dir)]) {
+      const r = run("remove", target);
+      assert.equal(r.status, 2, `${target}: ${r.out}`);
+      assert.match(r.out, /not a review tree/);
+    }
+    assert.equal(kept(dir), true);
+  });
+
+  test("a relative path and a dot are refused", () => {
+    const dir = victim();
+    const r = spawnSync("node", [SCRIPT, "remove", "."], { cwd: join(dir, "project", "src"), encoding: "utf8" });
+    assert.equal(r.status, 2);
+    assert.equal(run("remove", "project/src").status, 2);
+    assert.equal(kept(dir), true);
+  });
+
+  test("a folder with the right name and no marker is refused, and a real tree is removed with its marker", () => {
+    const fake = mkdtempSync(join(tmpdir(), "review-abc-"));
+    made.push(fake);
+    mkdirSync(join(fake, "tree"));
+    writeFileSync(join(fake, "other.txt"), "keep\n");
+    assert.equal(run("remove", join(fake, "tree")).status, 2);
+    assert.equal(existsSync(join(fake, "other.txt")), true);
+    const { dir } = repo();
+    const tree = create(dir, {});
+    const r = run("remove", tree.path);
+    assert.equal(r.status, 0, r.out);
+    assert.equal(existsSync(dirname(tree.path)), false);
+  });
+});
+
+describe("entries that are not plain files", () => {
+  test("a submodule with uncommitted work is skipped with a clear line, and the tree is made", () => {
+    const sub = repo();
+    const { dir, git } = repo();
+    git("submodule", "add", "-q", sub.dir, "vendor/sub");
+    git("commit", "-qm", "sub");
+    writeFileSync(join(dir, "vendor", "sub", "price.txt"), "changed\n");
+    writeFileSync(join(dir, "own.txt"), "own\n");
+    const tree = create(dir, {});
+    try {
+      assert.deepEqual(tree.skipped.map((s) => s.path), ["vendor/sub"]);
+      assert.match(tree.skipped[0].reason, /submodule/);
+      assert.equal(readFileSync(join(tree.path, "own.txt"), "utf8"), "own\n");
+    } finally {
+      remove(dir, tree.path);
+    }
+  });
+
+  test("a tracked file that became a symbolic link is copied as a link", () => {
+    const { dir } = repo();
+    rmSync(join(dir, "old.txt"));
+    symlinkSync("price.txt", join(dir, "old.txt"));
+    const tree = create(dir, {});
+    try {
+      assert.equal(readlinkSync(join(tree.path, "old.txt")), "price.txt");
+    } finally {
+      remove(dir, tree.path);
+    }
+  });
+
+  test("a tracked symbolic link that became a file is copied as a file, and its old target stays", () => {
+    const { dir, git } = repo();
+    rmSync(join(dir, "old.txt"));
+    symlinkSync("price.txt", join(dir, "old.txt"));
+    git("add", "-A");
+    git("commit", "-qm", "link");
+    rmSync(join(dir, "old.txt"));
+    writeFileSync(join(dir, "old.txt"), "plain\n");
+    const tree = create(dir, {});
+    try {
+      assert.equal(readFileSync(join(tree.path, "old.txt"), "utf8"), "plain\n");
+      assert.equal(readFileSync(join(tree.path, "price.txt"), "utf8"), "rounding=half-even\n");
+    } finally {
+      remove(dir, tree.path);
+    }
+  });
+});
+
+describe("the rows of this machine", () => {
+  test("only the LOCAL_FILES reach the tree, never the other files of .shark/local", () => {
+    const { dir } = repo();
+    mkdirSync(join(dir, ".shark", "local"), { recursive: true });
+    writeFileSync(join(dir, ".gitignore"), ".shark/local/\nAGENTS.local.md\n");
+    writeFileSync(join(dir, ".shark", "local", "AGENTS.md"), "rows\n");
+    writeFileSync(join(dir, ".shark", "local", "pr.md"), "pointer\n");
+    writeFileSync(join(dir, "AGENTS.local.md"), "more rows\n");
+    const tree = create(dir, {});
+    try {
+      assert.equal(readFileSync(join(tree.path, ".shark", "local", "AGENTS.md"), "utf8"), "rows\n");
+      assert.equal(readFileSync(join(tree.path, "AGENTS.local.md"), "utf8"), "more rows\n");
+      assert.equal(existsSync(join(tree.path, ".shark", "local", "pr.md")), false);
+      assert.equal(spawnSync("git", ["status", "--porcelain"], { cwd: tree.path, encoding: "utf8" }).stdout, "");
     } finally {
       remove(dir, tree.path);
     }

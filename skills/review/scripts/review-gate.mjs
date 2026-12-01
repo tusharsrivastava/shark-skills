@@ -22,6 +22,7 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
+import { pathsZ } from "./git-paths.mjs";
 import { sections, table } from "../../solution-spec/scripts/spec-check.mjs";
 import { isMain } from "../../code-health/scripts/main.mjs";
 
@@ -148,9 +149,9 @@ function wordCount(text) {
  * @returns {string[] | null} The paths, or null when git fails.
  */
 export function changedFiles(root, base, head = "HEAD") {
-  const r = spawnSync("git", ["diff", "--name-only", `${base}...${head}`], { cwd: root, encoding: "utf8" });
+  const r = spawnSync("git", ["diff", "--name-only", "-z", `${base}...${head}`], { cwd: root, encoding: "utf8" });
   if (r.status !== 0) return null;
-  return r.stdout.split("\n").map((s) => s.trim()).filter(Boolean);
+  return pathsZ(r.stdout);
 }
 
 /** The four sections; each missing one is a problem. */
