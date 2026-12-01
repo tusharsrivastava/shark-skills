@@ -362,6 +362,17 @@ describe("a cd to a folder that is not there", () => {
   });
 });
 
+describe("a cd that the shell can skip", () => {
+  test("a cd that the shell can skip gives no folder after two bars", () => {
+    assert.deepEqual(dirsOf("false && cd sub || p"), [null]);
+    assert.deepEqual(dirsOf("true && cd sub || p; p"), [null, null]);
+  });
+  test("a cd in a list with a negation gives no folder", () => {
+    assert.deepEqual(dirsOf("! cd nope && p"), [null]);
+    assert.deepEqual(dirsOf("! cd sub; p"), [null]);
+  });
+});
+
 const hasBash = spawnSync("bash", ["--version"]).status === 0;
 const SCRIPTS = 300;
 

@@ -344,10 +344,11 @@ const KEYWORDS = new Map([
   ["fi", { close: "if" }],
   ["done", { close: "loop" }],
   ["}", { close: "group" }],
-  ...["then", "do", "!", "time"].map((name) => [name, {}]),
+  ["!", { not: true }],
+  ...["then", "do", "time"].map((name) => [name, {}]),
 ]);
 
-const newList = ({ moves }) => ({ moves, before: ";", isOnlyCd: true, isUnsure: false, isGone: false, isMoved: false, passed: undefined });
+const newList = ({ moves }) => ({ moves, isNot: false, before: ";", isOnlyCd: true, isUnsure: false, isGone: false, isMoved: false, passed: undefined });
 
 /** Walks the tokens of a command, in the order of the text, and gives each step its folder. */
 class Walker {
@@ -412,6 +413,7 @@ class Walker {
   keyword({ value, isPlain }, after) {
     const keyword = isPlain ? KEYWORDS.get(value) : undefined;
     if (!keyword) return false;
+    if (keyword.not) this.list.isNot = true;
     if (keyword.open) this.open(keyword.open);
     if (keyword.branch) this.branch(keyword.branch);
     if (keyword.close) this.close(keyword.close, after);
@@ -439,8 +441,9 @@ class Walker {
     if (isPipe(after)) return;
     const { before } = this.list;
     this.moves++;
-    this.dir = isPipe(before) || before === "||" ? null : folderAfterStep(this.dir, words);
-    this.list.isGone ||= this.dir !== null && !this.exists(this.dir) && !this.isMade(this.dir);
+    const isRun = !isPipe(before) && before !== "||" && !this.list.isNot;
+    this.dir = isRun ? folderAfterStep(this.dir, words) : null;
+    this.list.isGone ||= this.dir === null ? !isRun : !this.exists(this.dir) && !this.isMade(this.dir);
     this.markChange(this.list);
   }
 
@@ -465,12 +468,17 @@ class Walker {
     if (op === "(") return this.open("shell");
     if (op === ")") return this.close("shell", op);
     this.list.before = op;
-    if (op === "||" && this.list.isOnlyCd) this.failedCd();
-    if (op === "||" && this.list.isGone) this.dir = null;
+    if (op === "||") this.afterBars();
     if (isInList(op)) return;
     if (op === "&" && this.moves !== this.list.moves) this.dir = null;
     else this.endList();
     this.list = newList(this);
+  }
+
+  /** Starts the steps after `||`: they run only when the list before them failed. */
+  afterBars() {
+    if (this.list.isOnlyCd) this.failedCd();
+    if (this.list.isGone || this.list.isUnsure) this.dir = null;
   }
 
   /** Starts the steps that run only when the `cd` before them failed. */
