@@ -87,19 +87,24 @@ function reviewParts(h, project, base, files) {
 }
 
 const VERIFY = fileURLToPath(new URL("../skills/commit-blocks/scripts/verify-staged.mjs", import.meta.url));
+const RUN = "Run the tests (the gate row of the project)";
+const RUN_ALONE = `${RUN} on it alone: node "${VERIFY}" "<test command>"`;
 const TODO = {
-  code: "no test run since the last edit. Run the tests (the gate row of the project)",
-  part: `the staged part is not the code that was tested. Run the tests (the gate row of the project) on it alone: node "${VERIFY}" "<test command>"`,
+  code: `no test run since the last edit. ${RUN}`,
+  codeNoTest: `the last test run on this code ran no test. ${RUN}`,
+  part: `the staged part is not the code that was tested. ${RUN_ALONE}`,
+  partNoTest: `the last test run on the staged part ran no test. ${RUN_ALONE}`,
   unknown: "this command stages only a part, so the gate cannot see what it commits. Run git add in its own command",
 };
 
 /** What the tests say about the commit: of the staged part, or of the whole folder when the command stages all of it. */
 function testParts(h, project, staging) {
-  const { state, isPart } = staging === "all" ? { state: h.testState(project), isPart: false } : h.stagedTestState(project);
+  const { state, isPart, ranNoTest } = staging === "all" ? { ...h.testFacts(project), isPart: false } : h.stagedTestState(project);
   if (state === "none") return { todo: [], open: [] };
   if (staging === "part") return { todo: [TODO.unknown], open: [] };
+  const reason = `${isPart ? "part" : "code"}${ranNoTest ? "NoTest" : ""}`;
   return {
-    todo: state === "stale" ? [isPart ? TODO.part : TODO.code] : [],
+    todo: state === "stale" ? [TODO[reason]] : [],
     open: state === "red" ? [`tests fail on ${isPart ? "the staged part" : "this code"}`] : [],
   };
 }

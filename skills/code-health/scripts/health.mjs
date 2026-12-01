@@ -1010,24 +1010,34 @@ export const testState = (project) => testFacts(project).state;
 /** How much of the tests ran on the code as it is now: "whole" or "partial" when testState is "green", else null (D-20261201-dfbb). */
 export const testCoverage = (project) => testFacts(project).coverage;
 
-/** The test state of the code as it is now, with its coverage: { state, coverage }. */
-function testFacts(project) {
+/**
+ * The test state of the code as it is now, with its coverage: { state, coverage }; with `ranNoTest: true` when it is
+ * stale and a run on this code ran no test (D-20261201-7580).
+ */
+export function testFacts(project) {
   const last = readRecord(project);
   const hasRow = Object.keys(project.commands).some(isTestKey);
   if (!last && !hasRow) return { state: "none", coverage: null };
   const runs = currentRuns(project, last);
   if (runs.some(isRed)) return { state: "red", coverage: null };
   const counted = gateRuns(project, runs);
-  return counted.length ? { state: "green", coverage: coverageOf(counted) } : { state: "stale", coverage: null };
+  if (counted.length) return { state: "green", coverage: coverageOf(counted) };
+  return { state: "stale", coverage: null, ...noTestIn(project, runs) };
 }
 
 const coverageOf = (runs) => (runs.some((run) => run.scope === "whole") ? "whole" : "partial");
 
-/** The runs that count for the state: a test ran, in a run of a `gate:*` row when the project has one; never a part that is no test. */
-function gateRuns(project, runs) {
+/** The runs of a `gate:*` row when the project has one, else all; never a part that is no test. */
+function ofGate(project, runs) {
   const gates = Object.keys(project.commands).filter((key) => key.startsWith("gate:"));
-  return runs.filter((run) => hasRun(run) && !isRowPart(run) && (!gates.length || gates.includes(run.name)));
+  return runs.filter((run) => !isRowPart(run) && (!gates.length || gates.includes(run.name)));
 }
+
+/** The runs that count for the state: a test ran, in a run of the gate. */
+const gateRuns = (project, runs) => ofGate(project, runs).filter(hasRun);
+
+/** `{ ranNoTest: true }` when a counted run of the gate ran no test, else nothing. */
+const noTestIn = (project, runs) => (ofGate(project, runs).some((run) => isCounted(run) && !hasRun(run)) ? { ranNoTest: true } : {});
 
 const STAGED_KEPT = 20; // the staged parts that the record keeps
 const stagedRunFile = (project) => join(cacheDir(project), "staged-tests.json");
@@ -1051,9 +1061,9 @@ export function recordStagedRun(project, { code, command, output, exit, dir }) {
   const counted = gateRuns(project, runs);
   const green = counted.length ? "green" : "partial";
   const state = exit !== 0 || runs.some(isRed) ? "red" : green;
-  const coverage = state === "green" ? { coverage: coverageOf(counted) } : {};
+  const facts = state === "green" ? { coverage: coverageOf(counted) } : noTestIn(project, runs);
   const kept = Object.entries(readStagedRuns(project)).filter(([old]) => old !== code).slice(1 - STAGED_KEPT);
-  writeJson(stagedRunFile(project), Object.fromEntries([...kept, [code, { state, ...coverage, command, at: Date.now() }]]));
+  writeJson(stagedRunFile(project), Object.fromEntries([...kept, [code, { state, ...facts, command, at: Date.now() }]]));
   return state;
 }
 
@@ -1074,7 +1084,8 @@ export function stagedTestState(project) {
 /** The state and the coverage of a run on the staged part alone; an entry without coverage is partial. */
 function ownFacts(entry) {
   if (entry?.state === "green") return { state: "green", coverage: entry.coverage ?? "partial" };
-  return { state: entry?.state === "red" ? "red" : "stale", coverage: null };
+  if (entry?.state === "red") return { state: "red", coverage: null };
+  return { state: "stale", coverage: null, ...(entry?.ranNoTest ? { ranNoTest: true } : {}) };
 }
 
 /**

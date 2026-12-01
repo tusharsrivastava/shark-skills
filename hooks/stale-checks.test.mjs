@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { main as health, recordTestRun } from "../skills/code-health/scripts/health.mjs";
+import { loadProject, main as health, recordStagedRun, recordTestRun, stagedFingerprint } from "../skills/code-health/scripts/health.mjs";
 import { decide, kindsOf } from "./stale-checks.mjs";
 
 // D-20261130-5803: the model may say later at a stop, but not at git commit, git push or gh pr create.
@@ -184,6 +184,36 @@ describe("the commit gate", () => {
     const r = await commit(tested(reviewed(work()), "==== 1 failed, 2 passed in 0.1s ===="));
     assert.equal(r.decision, "ask");
     assert.match(r.reason, /tests fail/);
+  });
+
+  describe("T15: the reason of a run of 0 tests (D-20261201-7580)", () => {
+    const row = (command) => `${AGENTS}| \`gate:fast\` | \`${command}\` | |\n`;
+    const zero = (dir, command = "node --test") => (recordTestRun(dir, command, "ℹ pass 0\nℹ fail 0\n", { exit: "ok" }), dir);
+    const NO_TEST = /the last test run on this code ran no test/;
+
+    test("a whole change: the gate says that no test ran, for a staged and for an added change", async () => {
+      const dir = zero(reviewed(work(SAFE + "# new\n", row("node --test"))));
+      const staged = await commit(dir);
+      assert.deepEqual([staged?.decision, NO_TEST.test(staged?.reason)], ["deny", true]);
+      git(dir, "reset", "-q");
+      assert.match((await commit(dir, "git add -A && git commit -m x")).reason, NO_TEST);
+    });
+    test("an edit after it, a run that is no gate, and a green run: not the reason", async () => {
+      const dir = zero(reviewed(work(SAFE + "# new\n", row("node --test"))));
+      write(dir, { "src/q.py": SAFE + "# newer\n" });
+      git(dir, "add", "-A");
+      assert.match((await commit(dir)).reason, /no test run since the last edit/);
+      assert.match((await commit(zero(reviewed(work(SAFE + "# new\n", row("pytest")))))).reason, /no test run since the last edit/);
+      assert.equal(await commit(tested(zero(reviewed(work(SAFE + "# new\n", row("pytest")))))), null);
+    });
+    test("a staged part: the gate says that no test ran on it", async () => {
+      const dir = work(SAFE + "# new\n", row("node --test"));
+      write(dir, { "src/r.py": SAFE });
+      reviewed(dir);
+      const here = loadProject(dir);
+      recordStagedRun(here, { code: stagedFingerprint(here), command: "node --test", output: "ℹ pass 0\nℹ fail 0\n", exit: 0, dir });
+      assert.match((await commit(dir)).reason, /the last test run on the staged part ran no test[^;]*verify-staged\.mjs/);
+    });
   });
 
   test("an open finding: the user is asked at once", async () => {
