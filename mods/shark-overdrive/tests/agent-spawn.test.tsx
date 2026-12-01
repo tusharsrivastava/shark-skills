@@ -77,7 +77,7 @@ describe('an agent spawn and the status line', () => {
       return { model: 'claude-opus-5-5', agentId: 'a1' }
     })
     await $.skill.prompt({ skill: 'shark:operator', text: '' } as never)
-    const started = await $.agent.spawn({ ...INPUT, subagentType: undefined } as never)
+    const started = await $.agent.spawn({ subagentType: undefined, description: 'x', prompt: 'x' } as never)
     expect(calls).toBe(1)
     expect(started).toMatchObject({ agentId: 'a1' })
   })
