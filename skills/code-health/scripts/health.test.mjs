@@ -586,6 +586,11 @@ describe("a cut test run (D-20261129-29e5)", () => {
 });
 
 describe("handoff", () => {
+  const queuedIn = (list) => {
+    const dir = repo({ "a.py": SAFE, "HANDOFF.md": `# H\n\n## Queue\n\n${list}` });
+    return handoffFacts(loadProject(dir)).queued;
+  };
+
   test("Next items and the Queue size of the handoff file; null without one", () => {
     const dir = repo({ "a.py": SAFE });
     assert.equal(handoffFacts(loadProject(dir)), null);
@@ -600,6 +605,17 @@ describe("handoff", () => {
     write(dir, { "HANDOFF.md": "# H\n\n## Next\n\n1. x\n   - y\n\n## Queue\n\n- **one** the failure\n  - detail a\n  - detail b\n1. two\n   - sub\n     - deeper\n" });
     const facts = handoffFacts(loadProject(dir));
     assert.deepEqual([facts.next, facts.queued, facts.queue], [["x"], ["one the failure", "two"], 2]);
+    assert.deepEqual(queuedIn("- a\n  - sub\n- b\n"), ["a", "b"]);
+    assert.deepEqual(queuedIn("1. a\n   - sub\n2. b\n"), ["a", "b"]);
+    assert.deepEqual(queuedIn("    - code\n"), []);
+  });
+
+  test("the top-level items of a list at two indents, with each mark", () => {
+    assert.deepEqual(queuedIn(" - a\n- b\n"), ["a", "b"]);
+    assert.deepEqual(queuedIn(" 9. a\n10. b\n"), ["a", "b"]);
+    assert.deepEqual(queuedIn("- a\u2028x\n- b\n"), ["a\u2028x", "b"]);
+    assert.deepEqual(queuedIn("* a\n+ b\n- c\n2) d\n"), ["a", "b", "c", "d"]);
+    assert.deepEqual(queuedIn("-\ta\n-      b\n  - sub\n"), ["a", "b"]);
   });
 
   test("a handoff file with CRLF line ends keeps its items, and its Queue costs points", () => {

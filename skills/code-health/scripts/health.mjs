@@ -895,13 +895,20 @@ function handoffPath(project) {
   return row ? /`<?([^`>]+)>?`/.exec(row)?.[1]?.trim() || "HANDOFF.md" : "HANDOFF.md";
 }
 
-const LIST_ITEM = /^(\s*)([-*]|\d+[.)])\s+(.*)$/;
+const LIST_ITEM = /^( {0,3})([-*+]|\d+[.)])([ \t]+)([^]*)$/;
+const CODE_INDENT = 4; // a line with this indent, or a text this far from its mark, is code
 
-/** The top-level items of a section: the list lines at the smallest indent, without their marks. */
+/** The top-level items of a section, without their marks: the list lines that start left of the text of the item before. */
 function listItems(text) {
-  const lines = (text ?? "").split(/\r?\n/).map((l) => LIST_ITEM.exec(l)).filter(Boolean);
-  const top = Math.min(...lines.map((m) => m[1].length));
-  return lines.filter((m) => m[1].length === top).map((m) => m[3].replace(/\*\*/g, "").replace(/`/g, "").trim());
+  const items = [];
+  let textColumn = CODE_INDENT;
+  for (const line of (text ?? "").split(/\r?\n/)) {
+    const [, indent, mark, gap, item] = LIST_ITEM.exec(line) ?? [];
+    if (item === undefined || indent.length >= textColumn) continue;
+    textColumn = indent.length + mark.length + (gap.length > CODE_INDENT ? 1 : gap.length);
+    items.push(item.replace(/\*\*/g, "").replace(/`/g, "").trim());
+  }
+  return items;
 }
 
 /** The handoff file's Next items, Queue size and items, and Backlog items, or null without a handoff file. The side pane reads these. */
