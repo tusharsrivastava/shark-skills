@@ -1594,3 +1594,80 @@ describe("the staged part is the whole change", () => {
     assert.deepEqual(staged(dir), { state: "stale", isPart: false });
   });
 });
+
+// Architecture report of round 2, sections 2.3 and 9: the rows T1 to T26 and G1a to G1c.
+describe("what a test run covers", () => {
+  const PY = "==== 3 passed in 0.10s ====\n";
+  const PY_RED = "==== 2 failed, 1 passed in 0.10s ====\n";
+  const VITEST = " Test Files  1 passed (1)\n      Tests  3 passed (3)\n";
+  const NODE = "ℹ pass 3\nℹ fail 0\n";
+  const project = (...rowList) => {
+    const table = rowList.map(([key, command]) => `| \`${key}\` | \`${command}\` | |\n`).join("");
+    return repo({ "a.py": SAFE, "AGENTS.md": `## Commands\n\n| Key | Command | Note |\n| --- | --- | --- |\n${table}` });
+  };
+  const gate = (command) => project(["gate:fast", command]);
+  const state = (dir) => testState(loadProject(dir));
+  const ok = (dir, command, output = PY) => recordTestRun(dir, command, output, { exit: "ok" });
+  const fail = (dir, command, output = PY_RED) => recordTestRun(dir, command, output, { exit: "failed" });
+  const recordFile = (dir) => join(dir, ".git/shark-health/tests.json");
+
+  describe("T1: a green run of one quoted path does not clear another", () => {
+    for (const [red, green, output] of [
+      ["pytest 'tests/test_a.py::test_x[1]'", "pytest 'tests/test_b.py::test_y'", PY],
+      ['npx vitest run "src/b.test.ts"', 'npx vitest run "src/a.test.ts"', VITEST],
+      ["node --test 'a/**/*.test.mjs'", "node --test 'b/**/*.test.mjs'", NODE],
+    ])
+      test(red, () => {
+        const dir = project();
+        fail(dir, red, "x\n");
+        ok(dir, green, output);
+        assert.equal(state(dir), "red");
+      });
+    test("a green quoted file clears a red test in it", () => {
+      const dir = project();
+      fail(dir, "pytest 'tests/a.py::t[1]'");
+      ok(dir, "pytest 'tests/a.py'");
+      assert.equal(state(dir), "green");
+    });
+  });
+
+  test("T5: a red run with counts and an unknown flag needs the same text (D-20261201-4745)", () => {
+    const dir = gate("pytest");
+    fail(dir, "pytest --runslow");
+    ok(dir, "pytest");
+    assert.equal(state(dir), "red");
+    ok(dir, "pytest --runslow");
+    assert.equal(state(dir), "green");
+  });
+
+  test("T7: a narrowed green run without a path clears no red run of the rest", () => {
+    const dir = gate("pytest");
+    fail(dir, "pytest tests/a.py");
+    ok(dir, "pytest -k one");
+    assert.equal(state(dir), "red");
+  });
+
+  test("a red run of more paths than the row stays red after the row", () => {
+    const dir = gate("node --test hooks/*.test.mjs");
+    fail(dir, "node --test hooks/*.test.mjs skills/x.test.mjs", "ℹ pass 1\nℹ fail 1\n");
+    ok(dir, "node --test hooks/*.test.mjs", NODE);
+    assert.equal(state(dir), "red");
+  });
+
+  test("T9: a known runner that is a part of the row counts (D-20261201-53a2)", () => {
+    const dir = gate("make lint && pytest");
+    ok(dir, "pytest");
+    assert.equal(state(dir), "green");
+  });
+
+  test("T17: pnpm and yarn give flags after test to the script", () => {
+    for (const tool of ["pnpm", "yarn"]) {
+      const dir = gate(`${tool} test`);
+      ok(dir, `${tool} test -v`, VITEST);
+      assert.equal(state(dir), "green", tool);
+      fail(dir, `${tool} test -v`, "FAIL src/a.test.ts\n");
+      ok(dir, `${tool} test -v`, VITEST);
+      assert.equal(state(dir), "green", `${tool} again`);
+    }
+  });
+});

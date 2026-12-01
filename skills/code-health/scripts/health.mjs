@@ -41,7 +41,7 @@ import { COMPLEXITY_DEFAULTS, isBlocking, isWorse, metricsOf } from "./limits.mj
 import { scanMarkers } from "./markers.mjs";
 import { cells, findRoot, projectFile, projectText, readCommands, repositories, sectionOf, unquote } from "./project.mjs";
 import { readReviewed, recordReviewed, reviewState, signatures } from "./reviewed.mjs";
-import { covers, isOnlyStep, isRowPart, readTestRuns, rowsOf, UNKNOWN } from "./test-runs.mjs";
+import { covers, isOnlyStep, isRowPart, readTestRuns, rowsOf } from "./test-runs.mjs";
 // Other skills reach languages.mjs through this shared file (.dependency-cruiser.cjs, SHARED): doctor uses them.
 export { readCommands, repositories } from "./project.mjs";
 export { coveredLanguages, isSource, LANGS, mainLanguages, SECURITY_TOOLS, securityProgram, STARTER_RULES } from "./languages.mjs";
@@ -1091,7 +1091,7 @@ const testRows = (project) =>
 const realRoot = (dir) => (existsSync(dir) ? realpathSync(dir) : dir);
 
 /** The repository root of a run's folder, or null when the folder is not known or gone. */
-const rootOf = (dir) => (dir === UNKNOWN || !existsSync(dir) ? null : realRoot(findRoot(dir)));
+const rootOf = (dir) => (dir === null || !existsSync(dir) ? null : realRoot(findRoot(dir)));
 
 /** Adds the runs of one repository to its record. */
 function recordRuns(project, found, ms) {

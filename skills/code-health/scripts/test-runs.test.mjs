@@ -239,3 +239,37 @@ describe("a command that runs no test", () => {
     assert.equal(runsOf('npx mocha --grep="the --version flag"', "").length, 1);
   });
 });
+
+// Architecture report of round 2, section 2.3: the scope of a run, and the one reader of steps.
+describe("the scope of a run", () => {
+  const ROWS = [{ key: "gate:fast", command: "pytest" }];
+  const runOf = (command, rows = [], output = "", exit = "ok") => readTestRuns(command, output, rows, "/work", exit)[0];
+  const scopes = (rows, table) => {
+    for (const [command, scope] of table) assert.equal(runOf(command, rows).scope, scope, command);
+  };
+
+  test("two paths that the shell fills in are not the same path", () => {
+    assert.equal(covers(runOf('pytest -q "$A"'), runOf('pytest "$A"')), false);
+    assert.equal(covers(runOf('pytest "$A"'), runOf('pytest "$A"')), true, "the same text");
+    assert.equal(covers(runOf("pytest"), runOf('pytest "$A"')), true, "the whole run");
+  });
+
+  test("R2, R6: the steps and the folders come from the one step reader", () => {
+    const runs = (command) => readTestRuns(command, "", [], "/work", "ok").map((r) => [r.name, r.dir]);
+    assert.deepEqual(runs('FOO="a b" pytest'), [["pytest", "/work"]]);
+    assert.deepEqual(runs("cd -- /tmp && npm test"), [["npm test", "/tmp"]]);
+    assert.deepEqual(runs("pushd /tmp && npm test"), [["npm test", null]]);
+    assert.deepEqual(runs("echo $((1<<k))\nnpm test"), [["npm test", "/work"]]);
+    assert.deepEqual(runs("f() { cd /tmp; }; f; npm test"), [["npm test", null]]);
+    assert.deepEqual(runs("git commit -m 'run; npm test'"), []);
+  });
+  test("the text of a command in quotes is no test run", () => {
+    assert.deepEqual(readTestRuns('node -e "run(1); x --test"', ""), []);
+    assert.deepEqual(readTestRuns('node "$KIT/verify-staged.mjs" "node --test"', ""), []);
+  });
+  test("the exit code belongs to the test only in a plain chain of &&", () => {
+    const exit = (command) => runOf(command, [], "").exit ?? null;
+    for (const command of ["pytest", "cd . && pytest", "pytest  -q", "pytest -k 'a; b|c'", 'pytest -k "a \\" ; b"', "pytest >log 2>&1", "time pytest"]) assert.equal(exit(command), "ok", command);
+    for (const command of ["pytest | tail", "pytest; x", "pytest -k it\\'s; echo 'x'", "pytest || true", "pytest &", "(pytest)", "! pytest", "pytest $(x)"]) assert.equal(exit(command), null, command);
+  });
+});
