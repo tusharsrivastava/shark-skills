@@ -353,33 +353,39 @@ function actionKeys(el: El, d: HealthData): RenderChildren {
   )
 }
 
-/** The header's right side: the tab keys (workspace) and the age of the grade; the block's keys when it is too short for a footer. */
+/** The age of the grade, or that one runs. */
+function gradeAge(d: HealthData): string {
+  const isGrading = d.grades.running !== null || d.grades.repos.some(r => resultIn(d.grades, r.path)?.running === true)
+  return isGrading ? 'grading…' : Number.isFinite(d.model.gradedAt) ? ago(d.model.gradedAt) : 'not graded'
+}
+
+/** The header's right side: the tab keys (workspace) and `v`, which switches the range; in a block too short for a footer its keys and the age. */
 function healthKeys(el: El, I: Icons, d: HealthData): RenderChildren {
   const { Box, Text, Button } = el
   const m = d.model
-  const isGrading = d.grades.running !== null || d.grades.repos.some(r => resultIn(d.grades, r.path)?.running === true)
-  const age = isGrading ? 'grading…' : Number.isFinite(m.gradedAt) ? ago(m.gradedAt) : 'not graded'
+  const isShort = !hasRoomForFooter(d.height)
   return (
     <Box flexDirection="row" gap={1}>
       {m.isMulti ? <Button key="tab" hotkey="t" plain dimColor label="tab" onPress={d.onTab} /> : null}
       {m.isMulti ? <Button key="overview" hotkey="o" plain dimColor label="all" onPress={d.onOverview} /> : null}
-      {hasRoomForFooter(d.height) ? null : actionKeys(el, d)}
-      {m.notSetUp ? null : <Text dimColor>{`${I.clock} ${age}`}</Text>}
+      {isShort ? actionKeys(el, d) : null}
+      {isShort && !m.notSetUp ? <Text dimColor>{`${I.clock} ${gradeAge(d)}`}</Text> : null}
+      {isShort || m.notSetUp ? null : <Button key="scope" hotkey="v" plain dimColor label={switchedScope(d.health)} onPress={d.onScope} />}
     </Box>
   )
 }
 
-/** The footer: the range that the live line covers, with the `v` key that switches it (not before set up), and the block's keys. */
+/** The footer: the range that the live line covers and the age of the grade (not before set up), and the block's keys. */
 function healthFooter(el: El, I: Icons, d: HealthData): RenderChildren {
-  const { Box, Text, Button } = el
+  const { Box, Text } = el
   const look = scopeLook(reviewedScope(d.health))
   return (
     <Box key="footer" flexDirection="row" justifyContent="space-between">
       {d.model.notSetUp ? <Text> </Text> : (
-        <Box flexDirection="row" gap={1}>
+        <Text wrap="truncate-end">
           <Text color={ACCENT}>{`${I[look.icon]} ${look.name}`}</Text>
-          <Button key="scope" hotkey="v" plain dimColor label={switchedScope(d.health)} onPress={d.onScope} />
-        </Box>
+          <Text dimColor>{` · ${gradeAge(d)}`}</Text>
+        </Text>
       )}
       {actionKeys(el, d)}
     </Box>

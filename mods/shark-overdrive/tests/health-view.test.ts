@@ -107,7 +107,7 @@ describe('the reason of a limited grade', () => {
   })
 })
 
-// Owner, 2026-11-30: the keys go to the footer, so the header has room; the age goes to the header, the range's words go.
+// Owner, 2026-12-02: each header has the key of its block (r, v, w); the age is next to the range in the footer, with the action keys.
 describe('the header and the footer of the Health block', () => {
   const el = { Box: 'Box', Text: 'Text', Button: 'Button' }
   const noop = () => {}
@@ -119,29 +119,29 @@ describe('the header and the footer of the Health block', () => {
   const text = (x: unknown) => JSON.stringify(x ?? null)
   const one = grades({ '/w/app': graded('C') })
 
-  test('a background grade of the kit shows in the header as a run', async () => {
-    expect(text(at(grades({ '/w/app': { ...graded('C'), stale: true, running: true } }), 20).keys)).toContain('grading…')
-    expect(text(at(grades({ '/w/app': { ...graded('C'), stale: true } }), 20).keys)).not.toContain('grading…')
+  test('a background grade of the kit shows in the footer as a run, in a short block in the header', async () => {
+    const running = grades({ '/w/app': { ...graded('C'), stale: true, running: true } })
+    expect([text(at(running, 20).footer), text(at(running, 6).keys)].map(t => t.includes('grading…'))).toEqual([true, true])
+    expect(text(at(grades({ '/w/app': { ...graded('C'), stale: true } }), 20).footer)).not.toContain('grading…')
   })
 
-  test('the keys are in the footer, the age is in the header, the range has no words', async () => {
+  test('v is in the header; the range, the age and the action keys are in the footer', async () => {
     const p = at(one, 20)
-    for (const key of ['"details"', '"rescan"', '"session"']) expect(text(p.footer)).toContain(key)
-    for (const key of ['"details"', '"rescan"']) expect(text(p.keys)).not.toContain(key)
-    expect(text(p.keys)).toContain('ago')
-    expect(text(p.footer)).not.toContain('ago')
+    for (const key of ['"details"', '"rescan"', 'live', 'ago']) expect(text(p.footer)).toContain(key)
+    for (const key of ['"details"', '"rescan"', 'ago']) expect(text(p.keys)).not.toContain(key)
+    expect([text(p.keys), text(p.footer)].map(t => t.includes('"hotkey":"v"'))).toEqual([true, false])
     expect(text(p.footer)).not.toContain('since the session start')
   })
 
   test('a block too short for a footer keeps the keys in the header', async () => {
-    expect(text(at(one, 6).keys)).toContain('"rescan"')
+    for (const part of ['"rescan"', 'ago']) expect(text(at(one, 6).keys)).toContain(part)
+    expect(text(at(one, 6).keys)).not.toContain('"hotkey":"v"')
   })
 
   test('not set up: set up and rescan are in the footer, with no range and no age', async () => {
     const p = at(grades({ '/w/app': graded(null, [dim('quality', null, null, true), dim('architecture', null, null, true), dim('security', null, null, true), dim('known issues', 'A', 95)]) }), 20)
     for (const key of ['"set up"', '"rescan"']) expect(text(p.footer)).toContain(key)
-    expect(text(p.footer)).not.toContain('"scope"')
-    expect(text(p.keys)).not.toContain('ago')
+    for (const part of ['"scope"', 'ago']) expect([text(p.footer), text(p.keys)].map(t => t.includes(part))).toEqual([false, false])
   })
 
   test('a workspace keeps its tab keys in the header', async () => {
