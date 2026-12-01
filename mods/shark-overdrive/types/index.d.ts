@@ -80,6 +80,8 @@ export type Lane = {
   startedAt: number
   endedAt?: number
   status: 'running' | 'completed' | 'failed' | 'stopped'
+  id?: string // the agent's id; none before the spawn answer, and in a row stored before 2026-12-02
+  token?: string // names the row until the spawn answer gives the id
 }
 
 declare module 'claude-code' {

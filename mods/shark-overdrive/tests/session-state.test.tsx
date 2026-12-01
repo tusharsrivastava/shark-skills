@@ -2,6 +2,7 @@ import type { On } from 'claude-code'
 import { describe, expect, mock, test } from 'claude-code/testing'
 import type { Engine } from 'claude-code/testing'
 
+import { endedLanes, namedLanes, startedLanes } from '../hooks/lanes'
 import { oldestRunning, sessionLook } from '../hooks/session-state'
 import type { Lane } from '../types'
 
@@ -29,9 +30,10 @@ describe('the state of the session', () => {
 
   test('the age is of the oldest agent that runs: a lane that a lost report left running does not count', async () => {
     const lane = (startedAt: number, status: Lane['status']): Lane => ({ type: 'shark:code-writer', goal: 'x', startedAt, status })
-    expect(oldestRunning([lane(5, 'running'), lane(9, 'completed'), lane(7, 'running')], 2)).toBe(5)
-    expect(oldestRunning([lane(5, 'running'), lane(7, 'running')], 1)).toBe(7)
-    expect(oldestRunning([], 1)).toBe(null)
+    expect(oldestRunning([lane(5, 'running'), lane(9, 'completed'), lane(7, 'running')], ['a', 'b'])).toBe(5)
+    expect(oldestRunning([lane(5, 'running'), lane(7, 'running')], ['a'])).toBe(7)
+    expect(oldestRunning([], ['a'])).toBe(null)
+    expect(oldestRunning([{ ...lane(5, 'running'), id: 'a' }, { ...lane(7, 'running'), id: 'lost' }], ['a'])).toBe(5)
   })
 })
 
@@ -78,5 +80,35 @@ describe('the pane', () => {
     expect(word).toBe(' NEEDS YOU')
     await $.session.state({ status: 'idle' })
     expect((await drawn($))[1]).toBe(' READY')
+  })
+})
+
+// Seen 2026-12-02: the header said 1 min for an agent of 50 min that had resumed (D-20261201-6fba).
+describe('the rows of the agents', () => {
+  const start = (list: Parameters<typeof startedLanes>[0], at: number, token: string, resumed?: string) => startedLanes(list, { type: 'shark:code-writer', goal: 'x', at, token, resumed })
+  test('a resumed agent keeps its first start, and its row runs again', async () => {
+    const first = endedLanes(namedLanes(start([], 10, 't1'), 't1', 'a1'), { agentId: 'a1', type: 'shark:code-writer', status: 'completed', at: 20 })
+    expect(first).toEqual([{ type: 'shark:code-writer', goal: 'x', startedAt: 10, status: 'completed', endedAt: 20, id: 'a1' }])
+    expect(start(first, 900, 't2', 'a1')).toEqual([{ type: 'shark:code-writer', goal: 'x', startedAt: 10, status: 'running', id: 'a1' }])
+  })
+  test('a resume of an agent with no row starts one under its id', async () => {
+    expect(start([], 900, 't2', 'a1')).toEqual([{ type: 'shark:code-writer', goal: 'x', startedAt: 900, status: 'running', id: 'a1' }])
+  })
+  test('a report ends the row of its agent, not the oldest of its type', async () => {
+    const two = namedLanes(namedLanes(start(start([], 10, 't1'), 20, 't2'), 't1', 'a1'), 't2', 'a2')
+    const list = endedLanes(two, { agentId: 'a2', type: 'shark:code-writer', status: 'failed', at: 30 })
+    expect(list.map(l => [l.id, l.status])).toEqual([['a1', 'running'], ['a2', 'failed']])
+  })
+  test('a report before the answer, or of a row of an older version, ends the oldest row with no agent id', async () => {
+    const early = endedLanes(start([], 10, 't1'), { agentId: 'a1', type: 'shark:code-writer', status: 'completed', at: 20 })
+    expect(namedLanes(early, 't1', 'a1')[0]).toEqual({ type: 'shark:code-writer', goal: 'x', startedAt: 10, status: 'completed', endedAt: 20, id: 'a1' })
+    const old = [{ type: 'shark:code-writer', goal: 'x', startedAt: 1, status: 'running' as const }]
+    expect(endedLanes(old, { agentId: 'a9', type: 'shark:code-writer', status: 'completed', at: 2 })[0]?.status).toBe('completed')
+    const named = namedLanes(start([], 10, 't1'), 't1', 'a1')
+    expect(endedLanes(named, { agentId: 'other', type: 'shark:code-writer', status: 'completed', at: 20 })).toEqual(named)
+  })
+  test('a refused spawn stops its own row', async () => {
+    const list = start(start([], 10, 't1'), 20, 't2')
+    expect(endedLanes(list, { token: 't2', type: 'shark:code-writer', status: 'stopped', at: 21 }).map(l => l.status)).toEqual(['running', 'stopped'])
   })
 })

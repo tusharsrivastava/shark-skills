@@ -11,6 +11,7 @@ import { EMPTY_HEALTH, runHealth, sharkDataDir, switchScope } from './health'
 import { EMPTY_GRADES, nextTab, overviewTab, refreshAndFollow, refreshGrades } from './grades'
 import { fixIssueLine, healthModel, healthPanel } from './health-view'
 import { panel, type El, type PanelSpec } from './panel'
+import { endedLanes, namedLanes, startedLanes } from './lanes'
 import { liveAgents, oldestRunning, sessionLook } from './session-state'
 import { lanesPanel, sessionPanel, sonarRow, topHeader, projectPanel, widgetLine, type ProjectTab, type TodoItem } from './panel-views'
 
@@ -273,21 +274,20 @@ let laneTimer: { cancel: () => void } | undefined
 
 
 // Called from the module's agent.spawn hook for each agent.
-export async function laneStarted($: Engine, subagentType: string, description: string) {
-  await update($, laneState, list => [
-    ...list.filter((l, i) => l.status === 'running' || i >= list.length - 5),
-    { type: subagentType, goal: description, startedAt: Date.now(), status: 'running' as const },
-  ])
+export async function laneStarted($: Engine, d: { type: string; goal: string; token: string; resumed?: string }) {
+  await update($, laneState, list => startedLanes(list, { ...d, at: Date.now() }))
   // Keep the elapsed minutes moving while a lane runs.
   if (laneTimer === undefined) laneTimer = $.clock.every(15_000, () => $.ui.invalidate('ui.render'))
 }
 
-// Called from the module's agent.report hook: ends the oldest running lane of that type.
-export async function laneEnded($: Engine, subagentType: string, status: 'completed' | 'failed' | 'stopped') {
-  const list = await update($, laneState, prev => {
-    const at = prev.findIndex(l => l.status === 'running' && l.type === subagentType)
-    return at < 0 ? prev : prev.map((l, i) => (i === at ? { ...l, status, endedAt: Date.now() } : l))
-  })
+// The spawn answer gives the row its agent's id.
+export async function laneNamed($: Engine, token: string, id: string) {
+  await update($, laneState, list => namedLanes(list, token, id))
+}
+
+// Called from the module's agent.report hook, and for a spawn that started no agent.
+export async function laneEnded($: Engine, d: { agentId?: string; token?: string; type: string; status: 'completed' | 'failed' | 'stopped' }) {
+  const list = await update($, laneState, prev => endedLanes(prev, { ...d, at: Date.now() }))
   if (Array.isArray(list) && !list.some((l: Lane) => l.status === 'running')) {
     laneTimer?.cancel()
     laneTimer = undefined
@@ -437,9 +437,9 @@ export const registerBoard = (on: On, chosen: Layout, openAtStart: boolean, orde
       return widgetLine(el, I, qs.length, lanes.filter(l => l.status === 'running').length, lastGate)
     }
     redrawLater($)
-    const agents = await liveAgents($)
+    const live = await liveAgents($)
     const now = Date.now()
-    const look = sessionLook({ working: facts.working, needsYou: facts.needsYou, agents, oldest: oldestRunning(lanes, agents), now })
+    const look = sessionLook({ working: facts.working, needsYou: facts.needsYou, agents: live.length, oldest: oldestRunning(lanes, live), now })
 
     // Adds a line after what the box already holds (never replaces it).
     const addLine = async (line: string) => {

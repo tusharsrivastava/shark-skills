@@ -6,7 +6,7 @@ import { facts, markerIsFor, markerName, prettyModel } from './facts'
 import { registerSettings, startSettings } from './settings-pane'
 import { registerDiagrams } from './diagrams/register'
 import { registerReader, startReader } from './reader/register'
-import { laneEnded, laneStarted, parseSections, refreshBoardIfOpen, registerBoard, startBoard } from './board-pane'
+import { laneEnded, laneNamed, laneStarted, parseSections, refreshBoardIfOpen, registerBoard, startBoard } from './board-pane'
 
 // shark-overdrive: the Claude Code layer over the portable shark kit.
 // This module: the desktop theme, the status line (mode, context, model, cost),
@@ -151,6 +151,7 @@ const TIPS = [
   'shark: ask the design question before the build, with one recommendation.',
 ]
 let tipIndex = 0
+let spawns = 0 // makes the token of each spawn its own
 
 // The user's settings (plugin.json `userConfig`; settings.json `pluginConfigs`).
 // A change reloads the module, so each hook is registered only when it is on.
@@ -285,13 +286,15 @@ export const register: Register = (on, options) => {
   // Agents: every one goes to the side panel; shark:* ones also set the mode.
   on('agent.spawn', async ($, e, next) => {
     // Count first: a report can come before the answer. A refusal or a throw undoes the count.
-    await laneStarted($, e.subagentType, e.description)
+    const token = `spawn-${Date.now()}-${spawns++}`
+    const resumed = e.resume?.agentId
+    await laneStarted($, { type: e.subagentType, goal: e.description, token, resumed })
     if (isShark(e.subagentType)) {
       facts.sharkAgents += 1
       $.ui.invalidate('ui.render')
     }
     const undo = async () => {
-      await laneEnded($, e.subagentType, 'stopped')
+      await laneEnded($, { agentId: resumed, token, type: e.subagentType, status: 'stopped' })
       if (isShark(e.subagentType)) facts.sharkAgents = Math.max(0, facts.sharkAgents - 1)
       $.ui.invalidate('ui.render')
     }
@@ -303,11 +306,12 @@ export const register: Register = (on, options) => {
       throw err
     }
     if ('deny' in started && started.deny !== undefined) await undo()
+    else if (started.agentId !== undefined) await laneNamed($, token, started.agentId)
     return started
   }).catch(($, e, next) => next(e)) // an observer: a failure here never blocks the agent
 
   on('agent.report', async ($, e, next) => {
-    await laneEnded($, e.subagentType, e.status)
+    await laneEnded($, { agentId: e.agentId, type: e.subagentType, status: e.status })
     if (isShark(e.subagentType)) {
       facts.sharkAgents = Math.max(0, facts.sharkAgents - 1)
       $.ui.invalidate('ui.render')

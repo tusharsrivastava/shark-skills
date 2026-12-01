@@ -10,19 +10,21 @@ export type SessionNow = { working: boolean; needsYou: string | null; agents: nu
 
 const LIVE = new Set(['running', 'waiting', 'pending'])
 
-/** How many agents work now; none when the engine gives no list. */
-export async function liveAgents($: EngineInterface): Promise<number> {
+/** The ids of the agents that work now; none when the engine gives no list. */
+export async function liveAgents($: EngineInterface): Promise<string[]> {
   try {
-    return (await $.agent.list()).filter(a => LIVE.has(a.status)).length
+    return (await $.agent.list()).filter(a => LIVE.has(a.status)).map(a => a.id)
   } catch {
-    return 0
+    return []
   }
 }
 
-/** When the oldest of the `count` agents that run now started, or null. Newest lanes first: a lane whose report was lost stays running for ever. */
-export function oldestRunning(lanes: readonly Lane[], count: number): number | null {
-  const starts = lanes.filter(l => l.status === 'running').map(l => l.startedAt).sort((a, b) => b - a)
-  return starts.slice(0, count).at(-1) ?? null
+/** When the oldest of the agents that run now started, or null. Without a row of their ids, the newest running rows: a row whose report was lost stays running for ever. */
+export function oldestRunning(lanes: readonly Lane[], live: readonly string[]): number | null {
+  const running = lanes.filter(l => l.status === 'running')
+  const own = running.filter(l => l.id !== undefined && live.includes(l.id))
+  const starts = (own.length > 0 ? own : running).map(l => l.startedAt).sort((a, b) => b - a)
+  return starts.slice(0, live.length).at(-1) ?? null
 }
 
 /** "20 s", "24 min", "1 h 5 min". */

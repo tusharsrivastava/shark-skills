@@ -91,4 +91,23 @@ describe('an agent spawn and the status line', () => {
     await (await $.ui.mount({ ...STATUS })).unmount()
     expect(drawn.text).not.toContain('orchestrated')
   })
+
+  // Seen 2026-12-02: the pane said 1 min for an agent of 50 min that had resumed (D-20261201-6fba).
+  test('an agent that resumed goes on in its row', async ($, on) => {
+    mock.clock(on)
+    on('agent.spawn', () => ({ model: 'claude-opus-5-5', agentId: 'a1' }) as never)
+    on('agent.report', () => ({ text: '' }))
+    on('session.model', () => ({ value: 'claude-opus-5-5' }))
+    const input = { subagentType: 'shark:lead-engineer', description: 'merge', prompt: 'x' }
+    let rows: { id?: string; status: string }[] = []
+    on('state.set', (_, e, next) => {
+      if (e.key === 'lanes') rows = (e.value as { value: typeof rows }).value
+      return next(e)
+    })
+    await $.agent.spawn(input as never)
+    expect(rows.map(r => [r.id, r.status])).toEqual([['a1', 'running']])
+    await $.agent.report({ agentId: 'a1', subagentType: 'shark:lead-engineer', status: 'completed', text: '' } as never)
+    await $.agent.spawn({ ...input, resume: { agentId: 'a1' } } as never)
+    expect(rows.map(r => [r.id, r.status])).toEqual([['a1', 'running']])
+  })
 })
