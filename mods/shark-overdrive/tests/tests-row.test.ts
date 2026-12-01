@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'claude-code/testing'
 
 import type { Grades, RepoGrade, TestRun } from '../types'
-import { healthModel, testsColour, testsRow } from '../hooks/health-view'
+import { barCellsFor, healthModel, testsColour, testsRow } from '../hooks/health-view'
 import { iconSet } from '../hooks/icons'
 import { AMBER, CORAL, GREEN, MUTED } from '../hooks/palette'
 import { REVIEW_TIMEOUT_MS } from '../hooks/health'
@@ -60,6 +60,15 @@ describe('the tests row and the state of the code', () => {
     expect(texts({ ...run, state: 'green', coverage: 'whole' })).toEqual(texts({ ...run, state: 'green' }))
     expect(texts({ ...run, state: 'green' }).at(-1)).toBe('  ✓')
     for (const t of [{ ...run, state: 'stale' as const }, { ...run, failed: 1, state: 'red' as const }]) expect(texts({ ...t, coverage: 'partial' })).toEqual(texts(t))
+  })
+  // Seen 2026-12-01: the row was wider than the panel, so the word was cut to `◐…`.
+  test('M4: each mark fits the width of the row', async () => {
+    for (const width of [46, 60, 96])
+      for (const icons of ['plain', 'nerd'] as const)
+        for (const t of [{ ...run, state: 'green' as const, coverage: 'partial' as const }, { ...run, state: 'green' as const }, { ...run, state: 'stale' as const }, null]) {
+          const row = [...JSON.stringify(testsRow({ Text: 'Text' } as never, iconSet(icons), t, barCellsFor(width))).matchAll(/"children":\["([^"]*)"\]/g)].map(x => x[1]).join('')
+          expect([width, icons, [...row].length <= width]).toEqual([width, icons, true])
+        }
   })
   test('M5: a partial run is amber only when the state is green', async () => {
     const colour = (t: TestRun) => testsColour({ ...t, coverage: 'partial' })

@@ -88,7 +88,8 @@ export type HealthModel = ReturnType<typeof healthModel>
 const DIM_ICON: Record<string, keyof Icons> = { quality: 'quality', architecture: 'architecture', security: 'security', 'known issues': 'issues' }
 // A row: icon 2 + label + bar + " 100%" 5 + "  A+" 4. The label column leaves one space after "architecture".
 export const LABEL_W = 13
-const ROW_FIXED = 2 + LABEL_W + 5 + 4
+const MARK_W = 2 // the cells of a grade code; a longer mark takes its cells from the bar
+const ROW_FIXED = 2 + LABEL_W + 5 + 2 + MARK_W
 
 /** The bar takes the rest of the panel's inner width, so the grades sit at the right edge; at least 8 cells. */
 export const barCellsFor = (width: number) => Math.max(8, width - ROW_FIXED)
@@ -138,11 +139,11 @@ export function testsRow(el: El, I: Icons, t: TestRun | null, barCells: number):
   const { Text } = el
   const total = t === null || t.passed === null || t.failed === null ? 0 : t.passed + t.failed
   const score = t === null || total === 0 ? null : Math.floor(((t.passed ?? 0) / total) * 100)
-  const bar = scoreBar(score, barCells)
-  const colour = testsColour(t)
-  const percent = t?.cut === true ? '   ?' : score === null ? '  --' : `${String(score).padStart(3)}%`
   // Only the mark: a count next to the error icon read as "10" on screen; the header names the count.
   const mark = testsMark(t, I)
+  const bar = scoreBar(score, barCells - Math.max(0, mark.length - MARK_W))
+  const colour = testsColour(t)
+  const percent = t?.cut === true ? '   ?' : score === null ? '  --' : `${String(score).padStart(3)}%`
   return (
     <Text key="tests" wrap="truncate-end">
       <Text color={colour}>{`${I.gate} `}</Text>
