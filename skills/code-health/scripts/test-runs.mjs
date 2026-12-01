@@ -256,7 +256,7 @@ const isSureRunner = (runner) => runner !== "" && !/^(npm|pnpm|yarn|make) \w+[:.
 
 /** The name of a run, and the command it starts with: the one of its row, else its runner. `part`: not the whole row. */
 function nameOf(row, runner, { steps, rows }) {
-  if (!row) return { name: runner, base: runner };
+  if (!row) return { name: runner, base: runner, ...(isSureRunner(runner) ? {} : { part: true }) };
   return { name: row.key, base: row.command, ...(isSureRunner(runner) || isWholeRow(steps, rows, row.key) ? {} : { part: true }) };
 }
 

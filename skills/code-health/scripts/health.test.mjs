@@ -594,6 +594,7 @@ describe("handoff", () => {
     const out = spawnSync("node", [SCRIPT, "handoff", "--json"], { cwd: dir, encoding: "utf8" });
     assert.deepEqual(JSON.parse(out.stdout).handoff, { path: "HANDOFF.md", next: ["Fix the split", "Ship it"], queue: 3, queued: ["a", "b", "c"] });
   });
+
 });
 
 // Seen 2026-11-29: the pane showed A+ while a new uncommitted function had ccn 53; `grade --force` gave C. The cache
@@ -1939,6 +1940,25 @@ describe("what a test run covers", () => {
         ok(dir, red, green);
         assert.equal(state(dir), "green");
       });
+  });
+
+  describe("a suffixed script name", () => {
+    for (const command of ["npm run test:types", "make check-x"])
+      for (const rows of [[], [["test", "pytest"]]])
+        test(`${command} with no summary is stale (${rows.length} rows)`, () => {
+          const dir = project(...rows);
+          ok(dir, command, "ok\n");
+          assert.equal(state(dir), "stale");
+        });
+
+    test("a suffixed name with counts, and a plain name, stay green", () => {
+      const dir = project(["test", "pytest"]);
+      ok(dir, "npm run test:types", NODE);
+      assert.deepEqual(both(dir), ["green", "partial"]);
+      const plain = project(["test", "pytest"]);
+      ok(plain, "npm test", "ok\n");
+      assert.deepEqual(both(plain), ["green", "whole"]);
+    });
   });
 
   test("T23: one whole run makes the coverage whole", () => {
