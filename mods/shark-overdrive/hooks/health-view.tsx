@@ -131,6 +131,9 @@ function testsMark(t: TestRun | null, I: Icons): string {
   return isPartial(t) ? `${I.half} part` : I.ok
 }
 
+/** The cells that the mark of the tests row takes from the bar, so the other rows can give up the same cells. */
+const markExtra = (t: TestRun | null, I: Icons) => Math.max(0, testsMark(t, I).length - MARK_W)
+
 /**
  * The tests row: the last recorded test run (the kit grade's `tests`) as a pass share and a mark; `--` before any.
  * A run whose summary was cut shows `?`, red when a failure was still visible (D-20261129-29e5).
@@ -141,7 +144,7 @@ export function testsRow(el: El, I: Icons, t: TestRun | null, barCells: number):
   const score = t === null || total === 0 ? null : Math.floor(((t.passed ?? 0) / total) * 100)
   // Only the mark: a count next to the error icon read as "10" on screen; the header names the count.
   const mark = testsMark(t, I)
-  const bar = scoreBar(score, barCells - Math.max(0, mark.length - MARK_W))
+  const bar = scoreBar(score, barCells - markExtra(t, I))
   const colour = testsColour(t)
   const percent = t?.cut === true ? '   ?' : score === null ? '  --' : `${String(score).padStart(3)}%`
   return (
@@ -312,8 +315,10 @@ export function repoBody(el: El, I: Icons, m: HealthModel, grades: Grades, barCe
   }
   const unverified = unverifiedLine(m.current)
   const warning = unverified === null ? null : <Text key="unverified" color={AMBER} wrap="wrap">{`${I.warn} ${unverified}`}</Text>
-  const tests = testsRow(el, I, m.current.tests ?? null, barCells)
-  return [...m.current.dimensions.map((d, i) => dimensionRow(el, I, d, i, barCells)), tests, warning]
+  const lastRun = m.current.tests ?? null
+  const tests = testsRow(el, I, lastRun, barCells)
+  const sharedCells = barCells - markExtra(lastRun, I)
+  return [...m.current.dimensions.map((d, i) => dimensionRow(el, I, d, i, sharedCells)), tests, warning]
 }
 
 export type HealthData = {

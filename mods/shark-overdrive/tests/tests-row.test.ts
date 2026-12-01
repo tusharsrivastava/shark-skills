@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'claude-code/testing'
 
 import type { Grades, RepoGrade, TestRun } from '../types'
-import { barCellsFor, healthModel, testsColour, testsRow } from '../hooks/health-view'
+import { barCellsFor, healthModel, repoBody, testsColour, testsRow } from '../hooks/health-view'
 import { iconSet } from '../hooks/icons'
 import { AMBER, CORAL, GREEN, MUTED } from '../hooks/palette'
 import { REVIEW_TIMEOUT_MS } from '../hooks/health'
@@ -69,6 +69,27 @@ describe('the tests row and the state of the code', () => {
           const row = [...JSON.stringify(testsRow({ Text: 'Text' } as never, iconSet(icons), t, barCellsFor(width))).matchAll(/"children":\["([^"]*)"\]/g)].map(x => x[1]).join('')
           expect([width, icons, [...row].length <= width]).toEqual([width, icons, true])
         }
+  })
+  // Owner request 2026-12-01: while the tests row says `part`, every bar has the same cell count, so the percents line up.
+  test('M4: the bars of the block have one width while the tests row says part', async () => {
+    const dimension = (name: string, score: number) => ({ name, score, grade: 'A', reason: '' })
+    const repo = (tests: TestRun): RepoGrade => ({
+      overall: { score: 90, grade: 'A' },
+      dimensions: [dimension('quality', 99), dimension('architecture', 100), dimension('security', 100), dimension('known issues', 70)],
+      at: 1,
+      notVerified: [],
+      tests,
+    })
+    const percentColumns = (tests: TestRun, width: number) => {
+      const grades: Grades = { repos: [{ name: 'app', path: '/w/app' }], byPath: { '/w/app': repo(tests) }, running: null, tab: '/w/app' }
+      const rows = repoBody({ Text: 'Text' } as never, iconSet('plain'), healthModel(grades), grades, barCellsFor(width)) as unknown[]
+      return rows.filter(Boolean).map(r => [...[...JSON.stringify(r).matchAll(/"children":\["([^"]*)"\]/g)].map(x => x[1]).join('')].indexOf('%'))
+    }
+    for (const width of [46, 60])
+      for (const coverage of ['partial', 'whole'] as const) {
+        const columns = percentColumns({ ...run, state: 'green', coverage }, width)
+        expect([width, coverage, new Set(columns).size, columns.length]).toEqual([width, coverage, 1, 5])
+      }
   })
   test('M5: a partial run is amber only when the state is green', async () => {
     const colour = (t: TestRun) => testsColour({ ...t, coverage: 'partial' })
