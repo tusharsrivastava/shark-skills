@@ -21,7 +21,7 @@ flowchart TD
 
 How to read it (observed):
 
-- **The repository is the state.** `AGENTS.md` holds the commands and rules, `HANDOFF.md` holds Next and Queue,
+- **The repository is the state.** `AGENTS.md` holds the commands and rules, `HANDOFF.md` holds Next, Queue and Backlog,
   `.shark/decisions.jsonl` holds questions and decisions, and `.shark/rules/` holds the security rules.
 - **The kit is the logic.** Only kit scripts write the state or turn it into facts: grades, findings, open questions.
   Each one runs from a shell with no Claude Code present (`node skills/.../x.mjs`).
@@ -38,7 +38,7 @@ How to read it (observed):
 | Session review | `health.mjs review` (runs and records it), `review --status` and `reviewed.mjs` (what is stale), `hooks/health-review.mjs` (the notice at a stop, `base`), `hooks/stale-checks.mjs` (before a commit, a push or a pull request) | `health.ts` runs `review --status`, and `review` on `h`; `v` switches session or live | No |
 | Questions and decisions | `decisions.mjs` and `.shark/decisions.jsonl` | Waiting block: `list --open --json`; `1-9` explains one, `e` explains all, `a` answers | No |
 | Tests row and test cap | `hooks/test-results.mjs` records each test run with the code it tested (`testState`: red, green, stale); `grade` caps at C on failing tests | Draws the grade's `tests` | No |
-| Next and Queue | `skills/handoff` (format); `health.mjs handoff --json` | Runs `handoff --json` | No |
+| Next, Queue and Backlog | `skills/handoff` (format); `health.mjs handoff --json` | Runs `handoff --json` | No |
 | Secrets guard, wide commits | `hooks/deny-secrets.mjs`, `hooks/wide-commits.mjs` | none | No |
 | Tool setup | `doctor.mjs`, `skills/init` (fullscreen offer included) | none | No |
 | Document reader | none | `hooks/reader/`, `show_document` tool, Typst, diagrams | UI only: drawing, no project facts |

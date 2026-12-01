@@ -590,11 +590,39 @@ describe("handoff", () => {
     const dir = repo({ "a.py": SAFE });
     assert.equal(handoffFacts(loadProject(dir)), null);
     write(dir, { "HANDOFF.md": "# Handoff\n\n## Next\n\n1. **Fix** the `split`\n2. Ship it\n\n## Queue\n\n- a\n- b\n- c\n" });
-    assert.deepEqual(handoffFacts(loadProject(dir)), { path: "HANDOFF.md", next: ["Fix the split", "Ship it"], queue: 3, queued: ["a", "b", "c"] });
+    assert.deepEqual(handoffFacts(loadProject(dir)), { path: "HANDOFF.md", next: ["Fix the split", "Ship it"], queue: 3, queued: ["a", "b", "c"], backlog: [] });
     const out = spawnSync("node", [SCRIPT, "handoff", "--json"], { cwd: dir, encoding: "utf8" });
-    assert.deepEqual(JSON.parse(out.stdout).handoff, { path: "HANDOFF.md", next: ["Fix the split", "Ship it"], queue: 3, queued: ["a", "b", "c"] });
+    assert.deepEqual(JSON.parse(out.stdout).handoff, { path: "HANDOFF.md", next: ["Fix the split", "Ship it"], queue: 3, queued: ["a", "b", "c"], backlog: [] });
   });
 
+  test("only top-level list items count", () => {
+    const dir = repo({ "a.py": SAFE });
+    write(dir, { "HANDOFF.md": "# H\n\n## Next\n\n1. x\n   - y\n\n## Queue\n\n- **one** the failure\n  - detail a\n  - detail b\n1. two\n   - sub\n     - deeper\n" });
+    const facts = handoffFacts(loadProject(dir));
+    assert.deepEqual([facts.next, facts.queued, facts.queue], [["x"], ["one the failure", "two"], 2]);
+  });
+
+  test("a handoff file without a Backlog", () => {
+    const dir = repo({ "a.py": SAFE });
+    write(dir, { "HANDOFF.md": "# H\n\n## Queue\n\n- a\n" });
+    assert.deepEqual(handoffFacts(loadProject(dir)).backlog, []);
+    rmSync(join(dir, "HANDOFF.md"));
+    assert.equal(handoffFacts(loadProject(dir)), null);
+  });
+
+  test("the Backlog never lowers the grade", () => {
+    const known = (text) => {
+      const dir = repo({ "a.py": SAFE, ".gitignore": "HANDOFF.md\n", ...ARCH_OK });
+      write(dir, { "HANDOFF.md": text });
+      const g = main(["grade", "--force"], dir).grade;
+      return { facts: handoffFacts(loadProject(dir)), grade: g.overall.grade, issues: dimOf(g, "known issues") };
+    };
+    const without = known("# H\n\n## Queue\n\n- **A defect** it fails\n");
+    const withIt = known("# H\n\n## Queue\n\n- **A defect** it fails\n\n## Backlog\n\n- **A feature** the wish\n- **Another** wish\n");
+    assert.deepEqual(withIt.facts.backlog, ["A feature the wish", "Another wish"]);
+    assert.deepEqual([withIt.facts.queue, withIt.facts.queued], [without.facts.queue, without.facts.queued]);
+    assert.deepEqual([withIt.grade, withIt.issues], [without.grade, without.issues]);
+  });
 });
 
 // Seen 2026-11-29: the pane showed A+ while a new uncommitted function had ccn 53; `grade --force` gave C. The cache

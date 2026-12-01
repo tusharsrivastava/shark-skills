@@ -105,7 +105,7 @@ Examples (keep the ones that apply):
 | `grade.sec_error` | 25 | Points that security loses for each `error` finding. Any error also caps security at C. |
 | `grade.sec_warning` | 5 | Points that security loses for each `warning` finding. |
 | `grade.arch_break` | 10 | Points that architecture loses for each `arch:check` break. |
-| `grade.queued` | 5 | Points that known issues lose for each item in the handoff Queue. |
+| `grade.queued` | 5 | Points that known issues lose for each known defect in the handoff Queue. The Backlog costs nothing. |
 | `grade.accepted` | 2 | Points that known issues lose for each finding accepted on purpose (baseline allow list). |
 | `grade.marker` | 2 | Points that known issues lose for each FIXME, HACK, XXX or BUG comment in the source (TODO is listed, not scored). |
 | `grade.max_age_min` | 30 | Minutes a cached grade for the same `HEAD`, working tree, rows and budgets stays valid. |

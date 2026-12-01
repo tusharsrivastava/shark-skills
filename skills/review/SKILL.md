@@ -29,7 +29,7 @@ owner ◄── 5 verdict, Blockers, Decisions ◄──────────
 | `## Commands` › `test <paths>`, `gate:scoped <paths>` | Test bite, regressions, proof tests |
 | `## Commands` › `analyze:*`, `arch:check`, and `## Quality budgets` | The code-health fact |
 | `## Invariants`, `## Architecture rules` | Kinds that block; `shark:invariant-guard` |
-| `## Docs layout` | The spec, the decisions log, the handoff file (queue items for deferred findings) |
+| `## Docs layout` | The spec, the decisions log, the handoff file (a defect that is deferred goes to the Queue, any other finding to the Backlog) |
 | `## Repositories` (a workspace) | One review for each repository that the change touches |
 | `## Owner rules` | Posts, long checks |
 

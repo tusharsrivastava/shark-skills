@@ -53,7 +53,7 @@ node "$D" render                                                          # Mark
 **Do not copy the state of the repository.** git holds the commit, the branch, the distance to the remote, a
 clean or changed tree, and the worktrees, and git is never stale. A new session gets them with `git status -sb`,
 `git log -1 --oneline`, and `git worktree list`. Write a git fact only when its *reason* is not in git, for
-example "the refactor on branch `x` stops at step 3, on purpose". Then it is a normal entry in Next or Queue,
+example "the refactor on branch `x` stops at step 3, on purpose". Then it is a normal entry in Next, Queue or Backlog,
 with an exit. The same applies to results that a command gives again: a test count, a gate result, a file count.
 
 If nobody prunes the file, it fills with **sediment**: old layers that nobody dares to delete, until they hide
@@ -64,7 +64,7 @@ where it goes.
 
 ## Sections
 
-Use these sections, in this order. Each entry is one to three lines. Put longer detail in a plan file, and let
+Use these sections, in this order. Each entry is one to three lines. A Queue or Backlog entry starts with a short bold name (about 40 characters), then the failure or the wish. Put longer detail in a plan file, and let
 the entry point to it.
 
 | Section | Holds | Exit |
@@ -73,7 +73,8 @@ the entry point to it.
 | Start here | Session start steps that `AGENTS.md` does not give | `AGENTS.md` or a skill now gives the step: delete |
 | Next | The one thing to do first, then five more at most | Done: delete; the commit records it |
 | Waiting on the user | One line: `decisions.mjs list --open` (the questions live in the decisions store, not here) | Never: the store holds the questions and their answers |
-| Queue | Known defects and small fixes not done yet: what, where, the failure | Fixed: delete. A dated item ("on or after ...") is due: move it to Next |
+| Queue | Known defects only, each with its failure: what, where, the failure. Next can point to a Queue item in one line | Fixed: delete. A dated item ("on or after ...") is due: move it to Next |
+| Backlog | Features and enhancements that are not done yet, each with the wish. The grade never counts them | Built, or dropped by the owner: delete |
 | Recently merged | Merges that the user has not tried by hand yet, one entry for each merge, with its commit range | The user's test round covered it, or 14 days passed: delete; `git log` holds it |
 | Direction | Pointers to the plans and to the stage status in the build plan | A plan is finished: its row says so in one word |
 | Left open on purpose | Decisions parked on purpose, each with the condition that opens it again | Opened again and decided: the answer goes where it acts; delete |
@@ -111,6 +112,7 @@ asks.
    - **Overlong**: more than three lines. Move the detail to a plan file. Keep a pointer of one line.
    - **Stale**: it names a file, a flag, a sha, a count, or a date that is not true now. Verify it, then correct
      it or delete it.
+   - **Misplaced**: a Queue item with no failure is a wish. Move it to Backlog.
    - **Live**: it is still true, still necessary, and nowhere else. Keep it.
 3. **Keep each open item somewhere.** Never delete an unanswered user question, an unfixed defect, or a parked
    decision without a new home. It stays here, or the entry that points to its new home stays.

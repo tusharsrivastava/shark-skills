@@ -895,20 +895,23 @@ function handoffPath(project) {
   return row ? /`<?([^`>]+)>?`/.exec(row)?.[1]?.trim() || "HANDOFF.md" : "HANDOFF.md";
 }
 
-const listItems = (text) =>
-  (text ?? "")
-    .split("\n")
-    .filter((l) => /^\s*([-*]|\d+[.)])\s+/.test(l))
-    .map((l) => l.replace(/^\s*([-*]|\d+[.)])\s+/, "").replace(/\*\*/g, "").replace(/`/g, "").trim());
+const LIST_ITEM = /^(\s*)([-*]|\d+[.)])\s+(.*)$/;
 
-/** The handoff file's Next items, Queue size and Queue items, or null without a handoff file. The side pane reads these. */
+/** The top-level items of a section: the list lines at the smallest indent, without their marks. */
+function listItems(text) {
+  const lines = (text ?? "").split("\n").map((l) => LIST_ITEM.exec(l)).filter(Boolean);
+  const top = Math.min(...lines.map((m) => m[1].length));
+  return lines.filter((m) => m[1].length === top).map((m) => m[3].replace(/\*\*/g, "").replace(/`/g, "").trim());
+}
+
+/** The handoff file's Next items, Queue size and items, and Backlog items, or null without a handoff file. The side pane reads these. */
 export function handoffFacts(project) {
   const path = handoffPath(project);
   const p = join(project.root, path);
   if (!existsSync(p)) return null;
   const text = readFileSync(p, "utf8");
   const queued = listItems(sectionOf(text, "Queue"));
-  return { path, next: listItems(sectionOf(text, "Next")), queue: queued.length, queued };
+  return { path, next: listItems(sectionOf(text, "Next")), queue: queued.length, queued, backlog: listItems(sectionOf(text, "Backlog")) };
 }
 
 /** `handoff`: the facts above as JSON, so no other reader parses the handoff file again. */
