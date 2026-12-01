@@ -614,6 +614,7 @@ describe("handoff", () => {
   test("the top-level items of a list at two indents, with each mark", () => {
     assert.deepEqual(queuedIn(" - a\n- b\n"), ["a", "b"]);
     assert.deepEqual(queuedIn(" 9. a\n10. b\n"), ["a", "b"]);
+    assert.deepEqual(queuedIn("   - a\n  - b\n"), ["a", "b"]);
     assert.deepEqual(queuedIn("- a\u2028x\n- b\n"), ["a\u2028x", "b"]);
     assert.deepEqual(queuedIn("* a\n+ b\n- c\n2) d\n"), ["a", "b", "c", "d"]);
     assert.deepEqual(queuedIn("-\ta\n-      b\n  - sub\n"), ["a", "b"]);
