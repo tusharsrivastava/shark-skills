@@ -975,7 +975,7 @@ const isTestKey = (key) => /^(gate:\w+|test)$/.test(key);
 /** A run that says something: it has counts, or its exit code is the test's own. */
 const isCounted = (run) => !run.cut || run.exit === "ok";
 
-/** A counted run in which a test ran, as far as its counts say: only such a run clears a red one (D-20261201-4745). */
+/** A counted run in which a test ran, as far as its counts say: only such a run is green (D-20261201-7580) or clears a red one (D-20261201-4745). */
 const hasRun = (run) => isCounted(run) && run.passed !== 0;
 
 const isRed = (run) => run.failed > 0 || run.failing === true;
@@ -1013,13 +1013,13 @@ export function testState(project) {
   if (!last && !hasRow) return "none";
   const runs = currentRuns(project, last);
   if (runs.some(isRed)) return "red";
-  return runs.some((run) => isCounted(run) && isGateRun(project, run)) ? "green" : "stale";
+  return gateRuns(project, runs).length ? "green" : "stale";
 }
 
-/** Whether a run counts for the state: a run of a `gate:*` row, in a project that has one; never a part that is no test. */
-function isGateRun(project, run) {
+/** The runs that count for the state: a test ran, in a run of a `gate:*` row when the project has one; never a part that is no test. */
+function gateRuns(project, runs) {
   const gates = Object.keys(project.commands).filter((key) => key.startsWith("gate:"));
-  return !isRowPart(run) && (!gates.length || gates.includes(run.name));
+  return runs.filter((run) => hasRun(run) && !isRowPart(run) && (!gates.length || gates.includes(run.name)));
 }
 
 const STAGED_KEPT = 20; // the staged parts that the record keeps
@@ -1041,7 +1041,7 @@ function readStagedRuns(project) {
 export function recordStagedRun(project, { code, command, output, exit, dir }) {
   const runs = readTestRuns(command, output, testRows(project), dir, exit === 0 ? "ok" : "failed");
   if (!runs.length) return null;
-  const green = runs.some((run) => isCounted(run) && isGateRun(project, run)) ? "green" : "partial";
+  const green = gateRuns(project, runs).length ? "green" : "partial";
   const state = exit !== 0 || runs.some(isRed) ? "red" : green;
   const kept = Object.entries(readStagedRuns(project)).filter(([old]) => old !== code).slice(1 - STAGED_KEPT);
   writeJson(stagedRunFile(project), Object.fromEntries([...kept, [code, { state, command, at: Date.now() }]]));

@@ -35,7 +35,7 @@ function branch(text, agents = AGENTS) {
   mkdirSync(dir);
   git(dir, "init", "-q", "-b", "main");
   for (const [k, v] of [["user.email", "t@example.com"], ["user.name", "t"], ["commit.gpgsign", "false"]]) git(dir, "config", k, v);
-  write(dir, { "AGENTS.md": agents, "src/q.py": SAFE });
+  write(dir, { "AGENTS.md": agents, "src/q.py": SAFE, "src/q.test.mjs": 'import { test } from "node:test";\ntest("q", () => {});\n' }); // a run of 0 tests is not green (D-20261201-7580)
   git(dir, "add", "-A");
   git(dir, "commit", "-qm", "base");
   git(dir, "remote", "add", "origin", join(parent, "origin.git"));

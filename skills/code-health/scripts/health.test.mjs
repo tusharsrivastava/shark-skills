@@ -1722,6 +1722,27 @@ describe("what a test run covers", () => {
     assert.equal(state(dir), "green");
   });
 
+  describe("T15: a run of 0 tests is not green (D-20261201-7580)", () => {
+    const NONE = "ℹ pass 0\nℹ fail 0\n";
+    test("a gate row", () => {
+      const dir = gate("node --test");
+      ok(dir, "node --test", NONE);
+      assert.equal(state(dir), "stale");
+    });
+    test("a gate row with a lint part: the lint does not stand for the tests", () => {
+      const dir = gate("make lint && node --test");
+      ok(dir, "make lint && node --test", NONE);
+      assert.equal(state(dir), "stale");
+    });
+    test("a staged part", () => {
+      const dir = gate("node --test");
+      const here = loadProject(dir);
+      const state = recordStagedRun(here, { code: stagedFingerprint(here), command: "node --test", output: NONE, exit: 0, dir });
+      assert.equal(state, "partial");
+      assert.equal(stagedTestState(here).state, "stale");
+    });
+  });
+
   test("T17: pnpm and yarn give flags after test to the script", () => {
     for (const tool of ["pnpm", "yarn"]) {
       const dir = gate(`${tool} test`);

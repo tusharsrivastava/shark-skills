@@ -233,8 +233,9 @@ function wordsAfter(words, row) {
   return row.open ? [words[row.words.length - 1]?.slice(row.words.at(-1).length) ?? null, ...more] : more;
 }
 
-/** Whether a command has every command of the row of a key. */
-const isWholeRow = (steps, rows, key) => rows.filter((r) => r.key === key).every((r) => steps.some((s) => isRowOf(s, r)));
+/** Whether a command has every command of the row of a key. A runner in the row stands for its tests alone (D-20261201-7580). */
+const isWholeRow = (steps, rows, key) =>
+  rows.filter((r) => r.key === key).every((r) => steps.some((s) => isRowOf(s, r)) && !isSureRunner(runnerOf(textOf(r.words)).runner));
 
 /** Whether a runner is known to run tests; a name with a suffix, such as `make check-format`, is not (D-20261201-4efe). */
 const isSureRunner = (runner) => runner !== "" && !/^(npm|pnpm|yarn|make) \w+[:.-]/.test(runner);
