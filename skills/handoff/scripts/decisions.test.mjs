@@ -126,12 +126,71 @@ describe("render", () => {
       const cwd = repo();
       const id = ok(cwd, "ask", "--question", "Cap?");
       ok(cwd, "answer", id, "--answer", "yes");
-      appendFileSync(join(cwd, STORE), `${e({ id, op: "answer", answer: "no", by: "ann" })}\n${e({ id, op: "withdraw", reason: "moot" })}\n`);
+      const later = "2999-01-01T00:00:00Z"; // 0103 with the round 2 rule U1: the earlier time counts, so these lines must be later
+      appendFileSync(join(cwd, STORE), `${e({ id, at: later, op: "answer", answer: "no", by: "ann" })}\n${e({ id, at: later, op: "withdraw", reason: "moot" })}\n`);
       const listed = ok(cwd, "list");
       assert.match(listed, /answered .*Cap\?  -> yes/);
       assert.match(listed, /conflict: answer "no" by ann/);
       assert.match(listed, /conflict: withdraw "moot"/);
       assert.equal(JSON.parse(ok(cwd, "list", "--json"))[0].conflicts.length, 2);
+    });
+
+    // Round 2 rows U1 to U5 (0103: the first answer counts; the architect's rule: first by `at`, not by line order).
+    const at = (time, o) => e({ at: time, ...o });
+    const stateOf = (...lines) => fold([ask, ...lines].join("\n")).decisions[0];
+
+    test("the earlier answer wins, whatever the line order (U1)", () => {
+      const d = stateOf(at("2026-12-01T09:19:40Z", { id: "D-1", op: "answer", answer: "LATER" }), at("2026-12-01T09:19:38Z", { id: "D-1", op: "answer", answer: "FIRST" }));
+      assert.deepEqual([d.status, d.answer, d.answeredAt], ["answered", "FIRST", "2026-12-01T09:19:38Z"]);
+      assert.deepEqual(d.conflicts.map((c) => [c.op, c.answer, c.at]), [["answer", "LATER", "2026-12-01T09:19:40Z"]]);
+    });
+
+    test("a union merge keeps the first answer (U2)", () => {
+      const cwd = repo();
+      const git = (...a) => execFileSync("git", ["-c", "user.email=t@e", "-c", "user.name=t", ...a], { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
+      git("checkout", "-q", "-b", "main");
+      const id = ok(cwd, "ask", "--question", "Cap?");
+      git("add", "-A");
+      git("commit", "-qm", "a");
+      git("switch", "-qc", "feat");
+      git("switch", "-q", "main");
+      ok(cwd, "answer", id, "--answer", "FIRST");
+      git("commit", "-qam", "m");
+      git("switch", "-q", "feat");
+      ok(cwd, "answer", id, "--answer", "LATER");
+      git("commit", "-qam", "f");
+      git("merge", "-q", "main", "-m", "merge");
+      const [d] = JSON.parse(ok(cwd, "list", "--json"));
+      assert.equal(d.answer, "FIRST");
+      assert.deepEqual(d.conflicts.map((c) => c.answer), ["LATER"]);
+    });
+
+    test("equal times fall back to the line order (U3)", () => {
+      const same = "2026-12-01T09:00:00Z";
+      assert.equal(stateOf(at(same, { id: "D-1", op: "answer", answer: "A" }), at(same, { id: "D-1", op: "answer", answer: "B" })).answer, "A");
+    });
+
+    test("a line with no valid time counts as later (U3)", () => {
+      const timed = at("2026-12-01T09:00:00Z", { id: "D-1", op: "answer", answer: "TIMED" });
+      const bare = JSON.stringify({ v: 1, id: "D-1", op: "answer", answer: "BARE" });
+      const junk = at("not a time", { id: "D-1", op: "answer", answer: "JUNK" });
+      assert.equal(stateOf(bare, timed).answer, "TIMED");
+      assert.equal(stateOf(junk, timed).answer, "TIMED");
+      assert.equal(stateOf(timed, bare).answer, "TIMED");
+      assert.equal(stateOf(bare, junk).answer, "BARE");
+    });
+
+    test("the first of answer and withdraw counts (U4)", () => {
+      const d = stateOf(at("2026-12-01T09:00:10Z", { id: "D-1", op: "answer", answer: "yes", by: "ann" }), at("2026-12-01T09:00:05Z", { id: "D-1", op: "withdraw", reason: "moot" }));
+      assert.deepEqual([d.status, d.reason, d.answer, d.by], ["withdrawn", "moot", undefined, undefined]);
+      assert.deepEqual(d.conflicts.map((c) => [c.op, c.answer, c.by]), [["answer", "yes", "ann"]]);
+    });
+
+    test("a decided entry takes no answer, at any time (U5)", () => {
+      const decided = fold([e({ id: "D-9", op: "decide", question: "q", answer: "a" }), at("1999-01-01T00:00:00Z", { id: "D-9", op: "answer", answer: "x" })].join("\n")).decisions[0];
+      assert.deepEqual([decided.status, decided.answer, decided.conflicts.length], ["decided", "a", 1]);
+      const old = fold([ask, e({ id: "D-2", op: "decide", question: "q2", answer: "a", supersedes: "D-1" }), at("1999-01-01T00:00:00Z", { id: "D-1", op: "answer", answer: "x" })].join("\n")).decisions[0];
+      assert.deepEqual([old.status, old.answer, old.conflicts.length], ["superseded", undefined, 1]);
     });
   });
 
