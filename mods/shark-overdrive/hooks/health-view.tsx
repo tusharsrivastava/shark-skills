@@ -66,6 +66,9 @@ const repoFacts = (current: RepoGrade | null) => ({
   hasGrades: current !== null,
 })
 
+/** A text that may go into a prompt that the pane submits: no control character, so no line break (decision 10ef). */
+const promptSafe = (text: string) => !/[\p{Cc}\u2028\u2029]/u.test(text)
+
 /** Every fact the Health block shows, derived once from the stored grades and the last test run. */
 export function healthModel(grades: Grades) {
   const isMulti = grades.repos.length > 1
@@ -77,7 +80,7 @@ export function healthModel(grades: Grades) {
   // the pane shows the grade as the kit gives it (owner decision 2026-11-29).
   const base = isOverview ? { ...overviewFacts(grades), kitCaps: [] as string[] } : repoFacts(current)
   const facts = { ...base, cappedBy: base.kitCaps.length > 0 ? base.kitCaps.join(' · ') : (null as string | null) }
-  const repoName = isOverview ? 'every repository of this workspace' : tab
+  const repoName = isOverview ? 'every repository of this workspace' : promptSafe(tab) ? tab : 'the repository of the selected tab'
   return { isMulti, tab, isOverview, current, notSetUp: isNotSetUp(current), isRootTab, repoName, ...facts }
 }
 export type HealthModel = ReturnType<typeof healthModel>

@@ -44,6 +44,15 @@ async function pagesOf($: Engine, cache: string, base: string): Promise<string[]
   return files.sort((a, b) => page(a) - page(b)).map(n => `${cache}/${n}`)
 }
 
+/** Compiles `<name>.typ`, then removes it, also when the compile fails (decision fa90); the PNG pages are the cache. */
+async function compileAndForget($: Engine, bin: string, name: string) {
+  try {
+    return await $.process.run([bin, 'compile', '--root', '/', '--format', 'png', '--ppi', '144', `${name}.typ`, `${name}-{p}.png`], { timeoutMs: 60_000 })
+  } finally {
+    await $.fs.remove(`${name}.typ`).catch((error: unknown) => $.ui.log(`shark-overdrive: ${name}.typ not removed: ${String(error)}`, { to: 'debug' }))
+  }
+}
+
 /** One Typst part to cached page PNGs; null when the compile fails (the reason goes to the debug log). */
 async function compilePart($: Engine, source: string): Promise<TypesetPart[] | null> {
   if (typst === undefined || typst === null) return null
@@ -52,7 +61,7 @@ async function compilePart($: Engine, source: string): Promise<TypesetPart[] | n
   if (!(await $.fs.exists(`${name}-1.png`))) {
     await $.process.run(['mkdir', '-p', typst.cache])
     await $.fs.write(`${name}.typ`, source)
-    const r = await $.process.run([typst.bin, 'compile', '--root', '/', '--format', 'png', '--ppi', '144', `${name}.typ`, `${name}-{p}.png`], { timeoutMs: 60_000 })
+    const r = await compileAndForget($, typst.bin, name)
     if (r.exitCode !== 0) {
       $.ui.log(`shark-overdrive: typst failed: ${r.stderr.slice(0, 300)}`, { to: 'debug' })
       return null

@@ -277,13 +277,16 @@ export const register: Register = (on, options) => {
 
   // Agents: every one goes to the side panel; shark:* ones also set the mode.
   on('agent.spawn', async ($, e, next) => {
+    // A spawn that a hook beneath refuses starts no agent and has no report: count it after `next` answers, never before.
+    const started = await next(e)
+    if ('deny' in started && started.deny !== undefined) return started
     // The side panel shows every agent; the status line's mode counts shark ones.
     await laneStarted($, e.subagentType, e.description)
     if (isShark(e.subagentType)) {
       facts.sharkAgents += 1
       $.ui.invalidate('ui.render')
     }
-    return next(e)
+    return started
   }).catch(($, e, next) => next(e)) // an observer: a failure here never blocks the agent
 
   on('agent.report', async ($, e, next) => {
