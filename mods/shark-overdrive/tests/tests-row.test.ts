@@ -1,7 +1,8 @@
 import { describe, expect, test } from 'claude-code/testing'
 
-import type { Grades, RepoGrade } from '../types'
-import { healthModel, testsColour } from '../hooks/health-view'
+import type { Grades, RepoGrade, TestRun } from '../types'
+import { healthModel, testsColour, testsRow } from '../hooks/health-view'
+import { iconSet } from '../hooks/icons'
 import { AMBER, CORAL, GREEN, MUTED } from '../hooks/palette'
 import { REVIEW_TIMEOUT_MS } from '../hooks/health'
 
@@ -50,5 +51,19 @@ describe('the tests row and the state of the code', () => {
     expect(testsColour({ ...run, state: 'stale' })).toBe(AMBER)
     expect(testsColour({ ...run, failed: 1, state: 'red' })).toBe(CORAL)
     expect(testsColour(null)).toBe(MUTED)
+  })
+
+  // D-20261201-dfbb; the look is the owner's answer of 2026-12-01 to D3.1.
+  const texts = (t: TestRun | null) => [...JSON.stringify(testsRow({ Text: 'Text' } as never, iconSet('plain'), t, 8)).matchAll(/"children":\["([^"]*)"\]/g)].map(x => x[1])
+  test('M4: the tests row of a partial green run has a half mark and the word', async () => {
+    expect(texts({ ...run, state: 'green', coverage: 'partial' }).slice(-2)).toEqual([' 100%', '  ◐ part'])
+    expect(texts({ ...run, state: 'green', coverage: 'whole' })).toEqual(texts({ ...run, state: 'green' }))
+    expect(texts({ ...run, state: 'green' }).at(-1)).toBe('  ✓')
+    for (const t of [{ ...run, state: 'stale' as const }, { ...run, failed: 1, state: 'red' as const }]) expect(texts({ ...t, coverage: 'partial' })).toEqual(texts(t))
+  })
+  test('M5: a partial run is amber only when the state is green', async () => {
+    const colour = (t: TestRun) => testsColour({ ...t, coverage: 'partial' })
+    expect([colour({ ...run, state: 'green' }), colour({ ...run, state: 'stale' }), colour({ ...run, failed: 1, state: 'red' })]).toEqual([AMBER, AMBER, CORAL])
+    expect(testsColour({ ...run, state: 'green', coverage: 'whole' })).toBe(GREEN)
   })
 })

@@ -2,6 +2,7 @@ import type { RenderChildren, RenderElement } from 'claude-code'
 
 import type { Activity, Board, Lane, Question, TestRun } from '../types'
 import { fit, laneName, minutes, seconds } from './format'
+import { isPartial } from './health-view'
 import type { Icons } from './icons'
 import { ACCENT, AMBER, CORAL, MUTED, STEEL, VIOLET } from './palette'
 import type { El, PanelSpec } from './panel'
@@ -165,12 +166,17 @@ export type SessionData = {
 
 const GATE_LOOK = { green: { icon: 'ok', colour: ACCENT }, red: { icon: 'error', colour: CORAL }, stale: { icon: 'warn', colour: AMBER }, none: { icon: 'warn', colour: AMBER } } as const
 
+type GateIcons = Pick<Icons, 'ok' | 'warn' | 'error'> & Partial<Pick<Icons, 'half'>>
+
+const gateMark = (run: TestRun, I: GateIcons) => (isPartial(run) ? I.half : I[GATE_LOOK[run.state ?? 'stale'].icon])
+
 /** The gate's text and colour from the kit's test state; a run that is not of the code as it is now is stale. */
-export function gateText(run: TestRun | null, I: Pick<Icons, 'ok' | 'warn' | 'error'>): { text: string; colour: string | undefined } {
+export function gateText(run: TestRun | null, I: GateIcons): { text: string; colour: string | undefined } {
   if (run === null) return { text: 'none yet', colour: undefined }
   const state = run.state ?? 'stale'
   const time = state === 'green' || state === 'red' ? (run.ms === undefined ? '' : `  ${seconds(run.ms)}`) : '  stale'
-  return { text: `${I[GATE_LOOK[state].icon]} ${run.command}${time}`, colour: GATE_LOOK[state].colour }
+  const text = [gateMark(run, I), `${run.command}${time}`].filter(Boolean).join(' ')
+  return isPartial(run) ? { text: `${text} · part`, colour: AMBER } : { text, colour: GATE_LOOK[state].colour }
 }
 
 function gateLine(el: El, I: Icons, d: SessionData): RenderChildren {
@@ -270,10 +276,10 @@ export function topHeader(el: El, d: TopData): RenderChildren {
 /** The desktop widget: one glance line. */
 export function widgetLine(el: El, I: Icons, open: number, running: number, gate: TestRun | null): RenderElement {
   const { Text } = el
-  const gateMark = gate === null ? '–' : I[GATE_LOOK[gate.state ?? 'stale'].icon]
+  const mark = gate === null ? '–' : gateMark(gate, I)
   return (
     <Text color={open > 0 ? AMBER : STEEL}>
-      {`${open > 0 ? `${I.waiting} ${open} waiting` : 'nothing waiting'} · ${running} lanes · gate ${gateMark}`}
+      {`${open > 0 ? `${I.waiting} ${open} waiting` : 'nothing waiting'} · ${running} lanes · gate ${mark}`}
     </Text>
   )
 }

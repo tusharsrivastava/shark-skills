@@ -116,8 +116,19 @@ export function dimensionRow(el: El, I: Icons, d: GradeDimension, i: number, bar
 const isRedRun = (t: TestRun | null) => t !== null && ((t.failed ?? 0) > 0 || t.failing === true)
 const isOldRun = (t: TestRun) => t.state === 'stale' || (t.cut === true && t.exit !== 'ok')
 
-/** The colour of the tests row: red on a failure, amber when the run does not stand for the code as it is now. */
-export const testsColour = (t: TestRun | null) => (t === null ? MUTED : isRedRun(t) ? CORAL : isOldRun(t) ? AMBER : GREEN)
+/** Whether the code is green from runs of some tests only (D-20261201-dfbb). */
+export const isPartial = (t: TestRun) => t.state === 'green' && t.coverage === 'partial'
+
+/** The colour of the tests row: red on a failure, amber when the run does not stand for the whole of the code as it is now. */
+export const testsColour = (t: TestRun | null) => (t === null ? MUTED : isRedRun(t) ? CORAL : isOldRun(t) || isPartial(t) ? AMBER : GREEN)
+
+/** The mark of the tests row; a partial run has the word too. */
+function testsMark(t: TestRun | null, I: Icons): string {
+  if (t === null) return '—'
+  if (isRedRun(t)) return I.error
+  if (isOldRun(t)) return I.warn
+  return isPartial(t) ? `${I.half} part` : I.ok
+}
 
 /**
  * The tests row: the last recorded test run (the kit grade's `tests`) as a pass share and a mark; `--` before any.
@@ -128,11 +139,10 @@ export function testsRow(el: El, I: Icons, t: TestRun | null, barCells: number):
   const total = t === null || t.passed === null || t.failed === null ? 0 : t.passed + t.failed
   const score = t === null || total === 0 ? null : Math.floor(((t.passed ?? 0) / total) * 100)
   const bar = scoreBar(score, barCells)
-  const isRed = isRedRun(t)
   const colour = testsColour(t)
   const percent = t?.cut === true ? '   ?' : score === null ? '  --' : `${String(score).padStart(3)}%`
   // Only the mark: a count next to the error icon read as "10" on screen; the header names the count.
-  const mark = t === null ? '—' : isRed ? I.error : isOldRun(t) ? I.warn : I.ok
+  const mark = testsMark(t, I)
   return (
     <Text key="tests" wrap="truncate-end">
       <Text color={colour}>{`${I.gate} `}</Text>

@@ -3,7 +3,7 @@ import { describe, expect, test } from 'claude-code/testing'
 import { answerLine, appended, explainAllLine, explainLine, handoffOf, layoutOf, parseSections, storeQuestions, touchesStore } from '../hooks/board-pane'
 import { iconSet } from '../hooks/icons'
 import { hasRoomForFooter } from '../hooks/panel'
-import { gateText, waitingPanel } from '../hooks/panel-views'
+import { gateText, waitingPanel, widgetLine } from '../hooks/panel-views'
 import { ACCENT, AMBER, CORAL } from '../hooks/palette'
 import { base64, brailleCell, sparkText } from '../hooks/sonar'
 
@@ -69,6 +69,25 @@ describe('gateText', () => {
     expect(gateText(run('red'), icons)).toEqual({ text: 'x gate:fast  3 s', colour: CORAL })
     expect(gateText(run('stale'), icons)).toEqual({ text: '! gate:fast  stale', colour: AMBER })
     expect(gateText(null, icons)).toEqual({ text: 'none yet', colour: undefined })
+  })
+
+  // D-20261201-dfbb; the look is the owner's answer of 2026-12-01 to D3.1.
+  test('M1: a partial green gate is amber with a half mark and the word', async () => {
+    const partial = { ...run('green'), coverage: 'partial' as const, command: 'pytest tests/test_a.py' }
+    expect(gateText(partial, { ...icons, half: '◐' })).toEqual({ text: '◐ pytest tests/test_a.py  3 s · part', colour: AMBER })
+    expect(gateText({ ...partial, ms: undefined }, { ...icons, half: '◐' })).toEqual({ text: '◐ pytest tests/test_a.py · part', colour: AMBER })
+    expect(gateText(partial, icons)).toEqual({ text: 'pytest tests/test_a.py  3 s · part', colour: AMBER })
+  })
+  test('M2: a whole or unknown coverage adds no word', async () => {
+    expect(gateText({ ...run('green'), coverage: 'whole' }, icons)).toEqual({ text: 'ok gate:fast  3 s', colour: ACCENT })
+    expect(gateText(run('green'), { ...icons, half: '◐' })).toEqual({ text: 'ok gate:fast  3 s', colour: ACCENT })
+  })
+  test('M3: only a green gate can be partial', async () => {
+    for (const state of ['red', 'stale'] as const) expect(gateText({ ...run(state), coverage: 'partial' }, icons)).toEqual(gateText(run(state), icons))
+  })
+  test('the desktop widget shows the half mark of a partial gate', async () => {
+    const text = (coverage?: 'whole' | 'partial') => JSON.stringify(widgetLine({ Text: 'Text' } as never, iconSet('plain'), 0, 0, { ...run('green'), coverage }))
+    expect([text('partial').includes('gate ◐'), text('whole').includes('gate ✓'), text().includes('gate ✓')]).toEqual([true, true, true])
   })
 })
 
