@@ -248,6 +248,28 @@ describe("the scope of a run", () => {
     for (const [command, scope] of table) assert.equal(runOf(command, rows).scope, scope, command);
   };
 
+  test("T7, T8, T11, T12: without a gate row", () => {
+    scopes([], [
+      ["pytest", "whole"], ["pytest -q --tb=short", "whole"], ["npx vitest run --coverage", "whole"], ["npm test", "whole"], ["npm test --silent --", "whole"], ["go test ./...", "whole"], ["claude plugin test .", "whole"], ["CI=1 npm test", "whole"],
+      ["pytest -k one", "part"], ["pytest 'tests/a b.py'", "part"], ['pytest "$FILE"', "part"], ["npm test -- -t one", "part"], ["npm test -- src/a.test.ts", "part"], ["go test", "part"], ["npx vitest run src", "part"], ["npm run test:unit", "part"], ["make test-unit", "part"],
+      ["pytest --lf", "unknown"], ["PYTEST_ADDOPTS=--co pytest", "unknown"], ['FOO="a b" pytest', "unknown"], ["FOO=$X pytest -k one", "unknown"],
+    ]);
+  });
+  test("T8, T9, T18: with a gate row", () => {
+    scopes(ROWS, [["pytest", "whole"], ["pytest -q", "whole"], ["uv run pytest", "whole"], ["pytest tests/a.py", "part"], ["pytest --lf", "unknown"], ["npm test", "part"]]);
+    scopes([{ key: "gate:fast", command: "RUN_SLOW=1 CI=1 pytest" }], [["RUN_SLOW=1 pytest", "whole"], ["pytest", "part"], ["RUN_SLOW=2 pytest", "unknown"]]);
+    const open = [{ key: "gate:scoped", command: "make scoped PATHS=", open: true }];
+    scopes(open, [["make scoped PATHS=src/a", "part"], ["make scoped PATHS=", "part"]]);
+    assert.deepEqual(runOf("make scoped PATHS='src/a b' x", open).args, ["src/a b", "x"]);
+  });
+  test("a word that the shell fills in matches only the row with the same text", () => {
+    const rows = [{ key: "gate:fast", command: "go test $(go list ./...)" }];
+    assert.equal(runOf("go test $(go list ./...)", rows).scope, "whole");
+    assert.deepEqual(readTestRuns('node "$X" --cmd "node --test"', "", [{ key: "gate:fast", command: "node --test" }]).map((r) => r.name), []);
+    const open = [{ key: "gate:scoped", command: "make scoped PATHS=", open: true }];
+    assert.deepEqual([runOf('make scoped PATHS="$P"', open).name, runOf('make scoped PATHS="$P"', open).args], ["gate:scoped", [null]]);
+    assert.deepEqual([runOf("go test $(cat x)", rows).name, runOf("go test $(cat x)", rows).scope], ["go test", "part"]);
+  });
   test("two paths that the shell fills in are not the same path", () => {
     assert.equal(covers(runOf('pytest -q "$A"'), runOf('pytest "$A"')), false);
     assert.equal(covers(runOf('pytest "$A"'), runOf('pytest "$A"')), true, "the same text");

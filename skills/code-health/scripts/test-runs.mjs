@@ -212,7 +212,7 @@ function runnerOf(text) {
 const readRows = (rows) =>
   rows.map((row) => {
     const step = stepsOf(row.command, "/").findLast((s) => s.raw === row.command);
-    return { ...row, words: ownWords(step?.words ?? []) };
+    return { ...row, words: ownWords(step?.words ?? []), env: step?.env ?? {} };
   });
 
 /**
@@ -245,6 +245,29 @@ function nameOf(row, runner, { steps, rows }) {
   return { name: row.key, base: row.command, ...(isSureRunner(runner) || isWholeRow(steps, rows, row.key) ? {} : { part: true }) };
 }
 
+const isGate = (row) => row.key.startsWith("gate:");
+
+// Assignments that change no choice of tests.
+const HARMLESS_ENV = new Set(["CI", "NODE_ENV", "FORCE_COLOR", "TZ", "LANG", "LC_ALL"]);
+
+/** Whether a step sets a variable that can choose the tests and that its row does not set. */
+const hasUnknownEnv = (env, rowEnv = {}) => Object.entries(env).some(([name, value]) => !HARMLESS_ENV.has(name) && rowEnv[name] !== value);
+
+/**
+ * How much of the tests a run covers: "whole" (a step of a row as it is, or a bare runner in a project without a gate
+ * row), "part", or "unknown". `paths` is the paths after the row or the runner; `canBeWhole` is false for a run that is never whole.
+ */
+function scopeOf({ narrow, idle }, unknown, paths, canBeWhole) {
+  if (unknown) return "unknown";
+  return canBeWhole && !narrow && !idle && !paths.length ? "whole" : "part";
+}
+
+/** Whether a step sets what its row sets (a row with a placeholder has no whole run), or is a runner in a project without a gate row. */
+function canBeWhole(step, row, runner, rows) {
+  if (row) return !row.open && !hasUnknownEnv(row.env, step.env);
+  return isSureRunner(runner) && !rows.some(isGate);
+}
+
 /** The test run of one step, or null: its name (nameOf), the kind of its summary, and what it covers. */
 function testOf(step, rows, steps) {
   const { words, raw, dir } = step;
@@ -255,9 +278,12 @@ function testOf(step, rows, steps) {
   const more = row ? wordsAfter(words, row) : words.slice(size);
   const { prints, ...flags } = flagsOf(runner, words, more);
   if (prints) return null;
+  const unknown = flags.unknown || hasUnknownEnv(step.env, row?.env);
   const name = nameOf(row, runner, { steps, rows });
   const args = pathsOf(runner, isRunnerCall(runner, row) ? words.slice(size) : more);
-  return { ...name, kind, key: `${dir}|${raw}`, dir, args, ...flags };
+  const paths = row ? pathsIn(more) : args;
+  const scope = scopeOf(flags, unknown, paths, canBeWhole(step, row, runner, rows));
+  return { ...name, kind, key: `${dir}|${raw}`, dir, args, ...flags, unknown, scope };
 }
 
 /** Whether the paths of a step come after the call of its runner, and not after the command of its row. */
