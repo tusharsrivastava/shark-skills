@@ -136,7 +136,7 @@ export function projectPanel(el: El, I: Icons, d: ProjectData): PanelSpec {
     key: 'waiting',
     icon: I.waiting,
     title: 'PROJECT',
-    status: { text: open > 0 ? `${open} open` : 'nothing open' },
+    ...(open > 0 ? { status: { text: `${open} open` } } : {}),
     colour: AMBER,
     hasContent: rows.length > 0,
     footer: d.tab === 'questions' ? questionsFooter(el, d) : <Text key="footer" dimColor>1-9 start one</Text>,

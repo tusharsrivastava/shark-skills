@@ -230,6 +230,11 @@ describe('the PROJECT block, Questions tab', () => {
     expect(JSON.stringify(spec.keys ?? null)).not.toContain('explain-all')
   })
 
+  // Owner, 2026-12-02: "nothing open" read as a project without work.
+  test('the header shows the open count, and nothing without a question', async () => {
+    expect([2, 0].map(n => projectPanel(el as never, iconSet('plain'), data(n)).status?.text)).toEqual(['2 open', undefined])
+  })
+
   // Owner, 2026-11-30: without a question the block had no footer, unlike the block above it.
   test('without a question the footer stays, with the same words and no key to press', async () => {
     const footer = JSON.stringify(projectPanel(el as never, iconSet('plain'), data(0)).footer ?? null)
