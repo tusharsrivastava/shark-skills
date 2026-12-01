@@ -12,6 +12,7 @@ const setup = (on: On, beneath: () => object) => {
   on('session.id', () => ({ value: 's1' }))
   on('session.model', () => ({ value: 'claude-opus-5-5' }))
   on('agent.spawn', beneath as never)
+  on('agent.report', () => ({ text: '' }))
   on('skill.prompt', () => ({ text: '' }))
   on('ui.render', { component: 'StatusLine' }, ($, e) => {
     drawn.text = String(e.props.text)
@@ -37,5 +38,32 @@ describe('an agent spawn and the status line', () => {
     await $.agent.spawn(INPUT).catch(() => undefined)
     await (await $.ui.mount({ ...STATUS })).unmount()
     expect(drawn.text).toContain('1 lane')
+  })
+
+  // Review round 2, lane 4 Q1: a report that is raised before the spawn answer comes back must still end its lane.
+  test('a report that comes before the spawn answer leaves no lane counted', async ($, on) => {
+    let release: () => void = () => undefined
+    const held = new Promise<void>(resolve => { release = resolve })
+    const drawn = setup(on, async () => {
+      await held
+      return { model: 'claude-opus-5-5', agentId: 'a1' }
+    })
+    await $.skill.prompt({ skill: 'shark:operator', text: '' } as never)
+    const spawning = $.agent.spawn(INPUT).catch(() => undefined)
+    await $.agent.report({ agentId: 'a1', subagentType: 'shark:code-writer', status: 'failed', text: '' } as never)
+    release()
+    await spawning
+    await (await $.ui.mount({ ...STATUS })).unmount()
+    expect(drawn.text).not.toContain('1 lane')
+  })
+
+  test('a spawn that throws leaves no lane counted', async ($, on) => {
+    const drawn = setup(on, () => {
+      throw new Error('spawn failed')
+    })
+    await $.skill.prompt({ skill: 'shark:operator', text: '' } as never)
+    await $.agent.spawn(INPUT).catch(() => undefined)
+    await (await $.ui.mount({ ...STATUS })).unmount()
+    expect(drawn.text).not.toContain('orchestrated')
   })
 })

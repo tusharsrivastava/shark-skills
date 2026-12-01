@@ -284,14 +284,25 @@ export const register: Register = (on, options) => {
 
   // Agents: every one goes to the side panel; shark:* ones also set the mode.
   on('agent.spawn', async ($, e, next) => {
-    const started = await next(e)
-    if ('deny' in started && started.deny !== undefined) return started
-    // The side panel shows every agent; the status line's mode counts shark ones.
+    // Count first: a report can come before the answer. A refusal or a throw undoes the count.
     await laneStarted($, e.subagentType, e.description)
     if (isShark(e.subagentType)) {
       facts.sharkAgents += 1
       $.ui.invalidate('ui.render')
     }
+    const undo = async () => {
+      await laneEnded($, e.subagentType, 'stopped')
+      if (isShark(e.subagentType)) facts.sharkAgents = Math.max(0, facts.sharkAgents - 1)
+      $.ui.invalidate('ui.render')
+    }
+    let started
+    try {
+      started = await next(e)
+    } catch (err) {
+      await undo()
+      throw err
+    }
+    if ('deny' in started && started.deny !== undefined) await undo()
     return started
   }).catch(($, e, next) => next(e)) // an observer: a failure here never blocks the agent
 
