@@ -32,6 +32,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { nameStatusZ } from "./git-paths.mjs";
 import { DEFAULT_TESTS } from "../../commit-blocks/scripts/split-check.mjs";
 import { junitOutcomesBy, runJunit } from "../../code-health/scripts/junit.mjs";
 import { isMain } from "../../code-health/scripts/main.mjs";
@@ -58,18 +59,17 @@ function git(args, cwd) {
  *   the head, test-support files, and production files with their status (A, M, D).
  */
 export function splitChanges(root, base, head, testsPattern = new RegExp(DEFAULT_TESTS), supportPattern = new RegExp(DEFAULT_SUPPORT)) {
-  const out = git(["diff", "--name-status", "--no-renames", `${base}...${head}`], root);
+  const out = git(["diff", "--name-status", "-z", "--no-renames", `${base}...${head}`], root);
   const tests = [];
   const support = [];
   const prod = [];
-  for (const line of out.split("\n").filter(Boolean)) {
-    const [status, path] = line.split("\t");
+  for (const { status, path } of nameStatusZ(out)) {
     if (testsPattern.test(path)) {
       if (status !== "D") tests.push(path);
     } else if (supportPattern.test(path)) {
       support.push(path);
     } else {
-      prod.push({ path, status: status[0] });
+      prod.push({ path, status });
     }
   }
   return { tests, support, prod };
