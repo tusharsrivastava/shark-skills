@@ -148,7 +148,8 @@ export function scoreOverall(dimensions) {
 /**
  * All grades from gathered inputs. A dimension without data has score null and names what adds it.
  * inputs: { functions?, securityFindings?, securityGaps?, archBreaks?, queued?, accepted?, markers?, failures? }; a
- * missing input is undefined or null. `failures` gives, for a dimension whose check failed, the reason.
+ * missing input is undefined or null. `failures` gives, for a dimension whose check failed, the reason; `absent` gives,
+ * for a dimension that no command of its row checks, what to add.
  */
 /** Why security has no score: the languages that no analyzer covers (languages.mjs), or no analyze:full row. */
 const securityMissing = (gaps) => (gaps?.length ? `not checked for ${gaps.join(", ")}: no security analyzer in analyze:full covers it` : "add the analyze:full row");
@@ -167,7 +168,7 @@ const notPerformedIn = (inputs) =>
 export function grade(inputs, budgets = {}) {
   const failed = inputs.failures ?? {};
   // A language that no analyzer checks says more than a command that failed.
-  const reasonOf = (name, missing) => (name === "security" && inputs.securityGaps?.length ? missing : (failed[name] ?? missing));
+  const reasonOf = (name, missing) => (name === "security" && inputs.securityGaps?.length ? missing : (failed[name] ?? inputs.absent?.[name] ?? missing));
   const dims = [
     ["quality", scoreQuality(inputs.functions ?? [], budgets, inputs.duplicateRate), inputs.functions ? "no functions found" : "add the analyze:full row"],
     ["architecture", scoreArchitecture(inputs.archBreaks, budgets), "add the arch:check row"],

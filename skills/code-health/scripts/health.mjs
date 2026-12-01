@@ -300,7 +300,7 @@ function writeJson(p, obj) {
 }
 
 /** The format of the cached analyses. Change it when the function keys or the fingerprints change. */
-const CACHE_FORMAT = "3"; // 3: the key holds the path, and the working copy is cached too
+const CACHE_FORMAT = "4"; // 4: the result says whether a complexity command ran
 
 /**
  * Function keys: file + name + order among the functions of the same name in that file. `source` is the text of the
@@ -409,6 +409,9 @@ function prepareSide(project, relPath, ref, cmds) {
   return { target, text, tmp, cacheFile };
 }
 
+/** Whether a log has the result of a complexity command, also one that found no function. */
+const isMeasured = (log) => log.runs.some((run) => run?.properties?.sharkFunctions);
+
 function finishSide(project, relPath, side, run) {
   const { root } = project;
   const remap = [[side.target, relPath]];
@@ -419,7 +422,7 @@ function finishSide(project, relPath, side, run) {
     read,
     functions,
   );
-  const result = { findings, functions, errors: run.errors, failedCmds: run.failedCmds, failed: run.failed };
+  const result = { findings, functions, errors: run.errors, failedCmds: run.failedCmds, failed: run.failed, isMeasured: isMeasured(run.log) };
   if (side.cacheFile && !run.failed && !run.errors.length) writeJson(side.cacheFile, result);
   return result;
 }
@@ -743,13 +746,15 @@ function fullFindings(project) {
     const flat = fingerprint(flatten(run.log, { root: project.root }), read, fns);
     const marked = generatedPaths(project.root, [...new Set([...flat, ...fns].map((x) => x.file))]);
     const kept = (x) => !marked.has(x.file);
-    return { findings: flat.filter(kept), functions: fns.filter(kept), errors: run.errors, failedCmds: run.failedCmds, duplicateRate: run.duplicateRate, failed: run.failed };
+    return { findings: flat.filter(kept), functions: fns.filter(kept), errors: run.errors, failedCmds: run.failedCmds, duplicateRate: run.duplicateRate, failed: run.failed, isMeasured: isMeasured(run.log) };
   }
   const cmds = project.commands["analyze:file"];
   if (!cmds) return null;
-  const out = { findings: [], functions: [], errors: [], failedCmds: [], failed: false };
-  for (const f of trackedSources(project)) {
+  const files = trackedSources(project);
+  const out = { findings: [], functions: [], errors: [], failedCmds: [], failed: false, isMeasured: files.length === 0 && cmds.some((c) => checksOf(c).complexity) };
+  for (const f of files) {
     const r = analyzeFile(project, f, { cmds });
+    out.isMeasured ||= r.isMeasured;
     out.findings.push(...r.findings);
     out.functions.push(...r.functions);
     out.errors.push(...r.errors.map((e) => `${f}: ${e}`));
@@ -1271,27 +1276,32 @@ function issueMarkers(project) {
 }
 
 /**
- * The quality and security inputs of the full scan. A failed Lizard command leaves quality without data, and any
- * other failed command leaves security without data: a scan that did not run never counts as "no findings".
+ * The quality and security inputs of the full scan. A failed complexity command, or none in the row, leaves quality
+ * without data; a failed security command, or none, leaves security without data: a scan that did not run never counts
+ * as "no findings".
  */
 function addFullScan(project, inputs, notVerified) {
   const full = fullFindings(project);
   if (!full) return;
+  const key = project.commands["analyze:full"] ? "analyze:full" : "analyze:file";
+  const hasSecurity = project.commands[key].some((c) => checksOf(c).security);
   const reason = [...new Set(full.errors)].slice(0, 2).join("; ");
   const hasFailed = (check) => full.failed || full.failedCmds.some((c) => checksOf(c)[check]);
   notVerified.push(...full.errors);
   if (hasFailed("complexity")) inputs.failures.quality = reason;
+  else if (!full.isMeasured) inputs.absent.quality = `add a complexity command (Lizard) to the ${key} row`;
   else {
     inputs.functions = full.functions;
     inputs.duplicateRate = full.duplicateRate ?? null;
   }
   if (hasFailed("security")) inputs.failures.security = reason;
+  else if (!hasSecurity) inputs.absent.security = `add a security analyzer to the ${key} row`;
   else inputs.securityFindings = full.findings.filter((f) => category(f) === "sec");
 }
 
 /** The facts that grade() scores: null for a dimension that has no data. */
 function gradeInputs(project, notVerified) {
-  const inputs = { functions: null, securityFindings: null, archBreaks: null, queued: queuedItems(project), accepted: null, markers: issueMarkers(project), failures: {} };
+  const inputs = { functions: null, securityFindings: null, archBreaks: null, queued: queuedItems(project), accepted: null, markers: issueMarkers(project), failures: {}, absent: {} };
   addFullScan(project, inputs, notVerified);
   const arch = project.commands["arch:check"];
   if (arch) {

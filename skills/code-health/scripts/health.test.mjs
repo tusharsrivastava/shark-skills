@@ -640,6 +640,42 @@ describe("a grade with a failed check", () => {
   });
 });
 
+// Found 2026-12-01 (review F4): without a complexity command the functions were an empty list, so quality counted as
+// performed and the overall grade was A+.
+describe("a row that has no command for a dimension (D-20261130-e1c0)", () => {
+  const LIZARD = `1,1,5,0,1,"f@1-1@a.py","a.py","f","f( )",1,1`;
+  const graded = (key, cells) => {
+    const dir = repo({ "a.py": SAFE, "sec.sh": `${NO_BREAKS}\n`, "lizard.sh": "cat lizard.csv\n", "lizard.csv": `${LIZARD}\n`, "empty-lizard.sh": "true\n", ...rows(`| \`${key}\` | ${cells} | |\n`) });
+    return main(["grade", "--force"], dir).grade;
+  };
+
+  for (const key of ["analyze:full", "analyze:file"]) {
+    test(`${key} without a complexity command: quality is not performed`, () => {
+      const g = graded(key, "`sh sec.sh`");
+      assert.equal(dimOf(g, "quality").score, null);
+      assert.match(dimOf(g, "quality").reason, /complexity command/);
+      assert.deepEqual([g.overall.grade, g.overall.notPerformed], ["C", ["quality"]]);
+    });
+  }
+
+  test("a row with only Lizard in a project without a tracked source file: security is not performed", () => {
+    const dir = repo({ "lizard.sh": "cat lizard.csv\n", "lizard.csv": `${LIZARD}\n`, ...rows("| `analyze:full` | `sh lizard.sh` | |\n") });
+    write(dir, { "a.py": UNSAFE });
+    const g = main(["grade", "--force"], dir).grade;
+    assert.deepEqual([dimOf(g, "security").score, g.overall.grade, g.overall.notPerformed], [null, "C", ["security"]]);
+  });
+
+  test("a complexity command that ran and found no functions is performed", () => {
+    const g = graded("analyze:full", "`sh sec.sh` and `sh empty-lizard.sh`");
+    assert.equal(dimOf(g, "quality").reason, "no functions found");
+    assert.equal(g.overall.grade, "A+");
+  });
+
+  test("both commands: no cap", () => {
+    assert.equal(graded("analyze:full", "`sh sec.sh` and `sh lizard.sh`").overall.grade, "A+");
+  });
+});
+
 // Owner decision D-20261130-fe1a: the known-issues check scans the code, so it runs in every repository.
 describe("the known-issues scan", () => {
   const issues = (dir) => dimOf(main(["grade", "--force"], dir).grade, "known issues");
