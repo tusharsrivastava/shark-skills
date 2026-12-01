@@ -248,7 +248,10 @@ function wordsAfter(words, row) {
 
 /** Whether a command has every command of the row of a key. A runner in the row stands for its tests alone (D-20261201-7580). */
 const isWholeRow = (steps, rows, key) =>
-  rows.filter((r) => r.key === key).every((r) => steps.some((s) => rowOf(s, rows) === r) && !isSureRunner(runnerOf(textOf(r.words)).runner));
+  rows.filter((r) => r.key === key).every((r) => steps.some((s) => isCommandOf(s, r, rows)) && !isSureRunner(runnerOf(textOf(r.words)).runner));
+
+/** Whether a step is the command of a row, and no longer row is its row (the same command can be in two rows). */
+const isCommandOf = (step, row, rows) => isRowOf(step, row) && rowOf(step, rows).words.length === row.words.length;
 
 /** Whether a runner is known to run tests; a name with a suffix, such as `make check-format`, is not (D-20261201-4efe). */
 const isSureRunner = (runner) => runner !== "" && !/^(npm|pnpm|yarn|make) \w+[:.-]/.test(runner);

@@ -2029,6 +2029,28 @@ describe("what a test run covers", () => {
     });
   });
 
+  // Review of 0480aad, lane 2 F2: another row that holds one command of the whole row.
+  describe("the whole row in one command, next to a row with one of its commands", () => {
+    const WHOLE = "bundle exec rubocop && bundle exec rspec";
+    for (const other of [["test", "bundle exec rspec"], ["gate:full", "bundle exec rubocop && bundle exec rspec spec/unit"]])
+      for (const isFirst of [true, false])
+        test(`${other[0]} ${isFirst ? "first" : "last"}: a green run of the row is whole`, () => {
+          const rows = [["gate:fast", WHOLE]];
+          const dir = project(...(isFirst ? [other, ...rows] : [...rows, other]));
+          ok(dir, WHOLE, "12 examples, 0 failures\n");
+          assert.deepEqual(both(dir), ["green", "whole"]);
+        });
+
+    test("a command of the row alone, or with a longer row in its place, is not the whole row", () => {
+      const alone = project(["gate:fast", "tox && tox -e e2e"]);
+      ok(alone, "tox -e e2e", "ok\n");
+      assert.notEqual(coverage(alone), "whole");
+      const longer = project(["gate:fast", "ruff . && tox"], ["test", "tox -e e2e"]);
+      ok(longer, "ruff . && tox -e e2e", "ok\n");
+      assert.notEqual(coverage(longer), "whole");
+    });
+  });
+
   describe("a suffixed script name", () => {
     for (const command of ["npm run test:types", "make check-x"])
       for (const rows of [[], [["test", "pytest"]]])
