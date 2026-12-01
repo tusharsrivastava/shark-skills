@@ -177,7 +177,8 @@ Read the replies (`pr:comments` or `mcp:comments`, or the owner relays them) and
 ## 9. Clean up
 
 - **After each round** (the owner has the verdict, and the post needs no tree), remove the review worktree:
-  `node ${CLAUDE_PLUGIN_ROOT}/skills/review/scripts/review-tree.mjs remove <tree path> --root <repository>`. A next round
+  `node ${CLAUDE_PLUGIN_ROOT}/skills/review/scripts/review-tree.mjs remove <tree path> --root <repository>`. Give the absolute path that `create` printed:
+  `remove` deletes only a folder that `create` made, and exits 2 with the reason for any other path. A next round
   makes a new tree. The review file stays: the next round reads it.
 - **When the review ends** (the change is merged or closed, or the owner says the review is done), remove its review
   files (`<out>/<repository>-<pr or sha>-r*.md`). Record the calibration rows (step 6) first: they keep the review
