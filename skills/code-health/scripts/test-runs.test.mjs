@@ -331,3 +331,20 @@ describe("the row of a step", () => {
     assert.equal(nameIn("pytest tests", rows), "gate:fast");
   });
 });
+
+describe("cargo and mocha failures are failures with a result", () => {
+  const CARGO = "running 2 tests\ntest a ... ok\ntest b ... FAILED\n\ntest result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n";
+  const MOCHA = "  3 passing (12ms)\n  1 failing\n\n  1) suite\n       test:\n     Error: x\n";
+
+  test("a failed run has its counts, and its exit code is not the only sign", () => {
+    for (const [command, output, passed] of [["cargo test --all-features", CARGO, 1], ["mocha --config slow.json", MOCHA, 3]]) {
+      const run = readTestRuns(command, output, [], "/", "failed")[0];
+      assert.deepEqual([run.passed, run.failed, run.exitOnly], [passed, 1, undefined], command);
+    }
+  });
+
+  test("cargo adds up the summaries of its test binaries", () => {
+    const run = readTestRuns("cargo test", `${CARGO}\n${CARGO.replace("FAILED. 1 passed; 1 failed", "ok. 4 passed; 0 failed")}`, [], "/", "failed")[0];
+    assert.deepEqual([run.passed, run.failed], [5, 1]);
+  });
+});

@@ -1925,6 +1925,22 @@ describe("what a test run covers", () => {
     });
   });
 
+  describe("a red cargo or mocha run with a result is not cleared by the whole row", () => {
+    const CARGO = "test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n";
+    for (const [row, red, green] of [
+      ["cargo test", "cargo test --all-features", "test result: ok. 2 passed; 0 failed; 0 ignored\n"],
+      ["mocha", "mocha --config slow.json", "  4 passing (3ms)\n"],
+    ])
+      test(red, () => {
+        const dir = gate(row);
+        fail(dir, red, row === "mocha" ? "  3 passing (12ms)\n  1 failing\n" : CARGO);
+        ok(dir, row, green);
+        assert.equal(state(dir), "red");
+        ok(dir, red, green);
+        assert.equal(state(dir), "green");
+      });
+  });
+
   test("T23: one whole run makes the coverage whole", () => {
     const dir = gate("pytest");
     ok(dir, "pytest -k one");
