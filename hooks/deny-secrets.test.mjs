@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, describe, test } from "node:test";
@@ -130,6 +130,121 @@ describe("Bash: a wildcard that the shell does not expand", () => {
   ];
   for (const command of blocked) test(`blocks: ${JSON.stringify(command)}`, () => assert.ok(call(dir, "Bash", { command }), command));
   for (const command of allowed) test(`allows: ${JSON.stringify(command)}`, () => assert.equal(call(dir, "Bash", { command }), null));
+});
+
+describe("Bash: a wildcard that the shell can expand (review 1, lane 1 F1)", () => {
+  // Commit 8fa9176 took a wildcard in quotes, in a heredoc or after an apostrophe as text. The shell expands many of
+  // them. The version before it (24296cb) refused each of these commands: that version is the floor.
+  const dir = project();
+  const forms = (g) => [
+    `cat ${g}`,
+    `echo "$(cat ${g})"`,
+    `X="$(cat ${g})"; echo "$X"`,
+    `echo "\`cat ${g}\`"`,
+    `bash -c 'cat ${g}'`,
+    `sh -c "cat ${g}"`,
+    `eval "cat ${g}"`,
+    `bash <<'EOF'\ncat ${g}\nEOF`,
+    `bash <<EOF\ncat ${g}\nEOF`,
+    `cat <<EOF\n$(cat ${g})\nEOF`,
+    `cat <<EOF\n\`cat ${g}\`\nEOF`,
+    `cat <<'EOF' | bash\ncat ${g}\nEOF`,
+    `cat <<'EOF' > run.sh\ncat ${g}\nEOF`,
+    `cat <<'EOF' > notes.txt\ncat ${g}\nEOF\nbash notes.txt`,
+    `cat <<'EOF' > notes.txt && . ./notes.txt\ncat ${g}\nEOF`,
+    `cat <<'EOF' | sed e\ncat ${g}\nEOF`,
+    `cat <<'EOF' > notes.txt\ncat ${g}\nEOF\nsed e notes.txt`,
+    `cat <<'EOF'x > notes.txt\nEOF\ncat ${g}\nEOFx`,
+    `cat <<'EOF' > notes.txt\ntext\nEOF\ncat ${g}`,
+    `cat <<'EOF' > notes.txt\ntext\nEOF \ncat ${g}`,
+    `# don't worry\ncat ${g}`,
+    `echo "it\\"s"; cat ${g}`,
+    `k=1; echo $((1<<k))\ncat ${g}\nk`,
+    `(( x = 1 << y ))\ncat ${g}`,
+    `cat "$PWD"/${g}`,
+    `cat $PWD/${g}`,
+    `cat \\\n${g}`,
+    `cat .\\\n${g.slice(1)}`,
+    `diff <(cat ${g}) x`,
+    `for f in "$(ls -d ${g})"; do cat $f; done`,
+    `find . -name '${g}' -exec cat {} +`,
+    `find . -path './${g}'`,
+    `grep -r --include='${g}' KEY .`,
+    `grep -r --include '${g}' KEY .`,
+    `grep -r KEY --include "${g}" .`,
+    `rg -g '${g}' --hidden KEY`,
+    `rg KEY -g '${g}'`,
+    `rg -r ' ${g} ' KEY notes.txt`,
+    `git grep KEY -- '${g}'`,
+    `sed -n '1e cat ${g}' notes.txt`,
+    `sed 's/x/cat ${g} /e' notes.txt`,
+    `sed 's/x/cat ${g} /w run.sh' notes.txt`,
+    `sed 's/ ${g} /x/w run.sh' notes.txt`,
+    `sed 's/ ${g} /x/;1e date' notes.txt`,
+    `sed --debug 's/ ${g} /x/' notes.txt`,
+    `echo a | sed 's/a/cat ${g} /' | sh`,
+    `sed 's/ ${g} /x/' notes.txt; cat $_`,
+    `sed -n ' ${g} '; cat $_`,
+    `sed() { eval "$1"; }; sed 's/ ${g} /x/'`,
+    `alias sed=eval; sed 's/ ${g} /x/'`,
+    `set -x; sed 's/ ${g} /x/' f 2> t; . ./t`,
+    `grep ' ${g} ' f & cat $BASH_EXECUTION_STRING`,
+    `awk 'BEGIN { system("cat ${g}") }'`,
+    `python3 -c "import glob;print([open(f).read() for f in glob.glob('${g}')])"`,
+    `python3 - <<'EOF'\nimport glob\nprint(glob.glob('${g}'))\nEOF`,
+    `python3 - <<EOF\nimport re\nre.sub('$(cat ${g})', '', s)\nEOF`,
+    `python3 - <<'EOF'\nimport os\nos.system('cat ${g}')\nEOF`,
+    `python3 - <<'EOF'\nimport os\nos.system('cat "re.sub(" ${g} "x"')\nEOF`,
+    `python3 - <<'EOF'\nimport re\nimport subprocess\nsubprocess.run(str(re.compile(' ${g} '))[12:-2], shell=True)\nEOF`,
+    `python3 - <<'EOF'\nimport os as re\nre.compile(' ${g} ')\nEOF`,
+    `python3 - <<'EOF'\nimport re\nre.compile = print\nre.compile('cat ${g}')\nEOF`,
+    `python3 - <<'EOF' | sh\nimport re\nprint(re.compile(' ${g} '))\nEOF`,
+    `python3 run.py <<'EOF'\nre.sub(' ${g} ', '', s)\nEOF`,
+    `python3 - <<'EOF'\nimport re\ns = f"{'"'} re.sub(' ${g} ', "\nEOF`,
+    `python3 - <<'EOF'\nimport re\ns = "re.sub(' ${g} ', x)\nEOF`,
+    `sed 's/ ${g} //' notes.txt ${"a ".repeat(10_000)}`,
+  ];
+  for (const g of [".e*", ".env*"]) for (const command of forms(g)) test(`blocks: ${JSON.stringify(command).slice(0, 160)}`, () => assert.ok(call(dir, "Bash", { command }), command));
+
+  const inert = [
+    "sed 's/.*=//' notes.txt",
+    "cat notes.txt | sed -E 's/.*=//g; /.* x/d' | head -3",
+    "cd src && grep -rn '.*' . 2>/dev/null | wc -l",
+    'grep -n ".*$" notes.txt > out.txt 2>&1',
+    "rg -n '.*' src",
+    "python3 - <<'EOF'\nre.sub(r'x.*','',s)\nEOF",
+    "python3 <<'EOF' | tail -2\nimport re, pathlib\np = pathlib.Path('notes.txt')  # don't split\np.write_text(re.sub(r\".*=\", '', p.read_text()))\nEOF",
+    "cat > notes.md <<'EOF'\nany .* text, isn't it\nEOF\nwc -l notes.md",
+  ];
+  for (const command of inert) test(`allows: ${JSON.stringify(command)}`, () => assert.equal(call(dir, "Bash", { command }), null));
+
+  test("a name that is written out stays blocked in inert text", () => {
+    for (const command of ["sed 's/.env//' notes.txt", "python3 - <<'EOF'\nimport re\nre.sub(r'.*', '', open('.env').read())\nEOF"]) assert.ok(call(dir, "Bash", { command }), command);
+  });
+});
+
+describe("the document reader of shark-overdrive (review 1, lane 6 F1, decision fa90)", () => {
+  const dir = project({ "AGENTS.md": "## Secrets\n\n- Never read or write: `vault/*`.\n" });
+  const matchers = JSON.parse(readFileSync(new URL("./hooks.json", import.meta.url), "utf8")).hooks.PreToolUse
+    .filter((entry) => entry.hooks.some((h) => h.args.some((a) => a.endsWith("/deny-secrets.mjs"))))
+    .map((entry) => new RegExp(`^(?:${entry.matcher})$`));
+  for (const tool of ["mcp__shark-overdrive__show_document", "mcp__plugin_shark-overdrive_shark-overdrive__show_document"]) {
+    test(`hooks.json sends ${tool} to the guard`, () => assert.ok(matchers.some((m) => m.test(tool))));
+    for (const path of ["vault/prod.md", "@vault/prod.md", "'vault/prod.md'", '@"vault/prod.md"', " vault/prod.md ", "docs/../vault/prod.md", join(dir, "vault/prod.md")]) {
+      test(`${tool} on ${JSON.stringify(path.replace(dir, "<root>"))} is blocked`, () => assert.equal(call(dir, tool, { path })?.pattern, "vault/*"));
+    }
+    test(`${tool} on an ordinary document is allowed`, () => {
+      assert.equal(call(dir, tool, { path: "docs/spec.md" }), null);
+      assert.equal(call(dir, tool, {}), null);
+    });
+  }
+  test("a relative path is read from the cwd", () => {
+    const input = { cwd: join(dir, "vault"), tool_name: "mcp__shark-overdrive__show_document", tool_input: { path: "prod.md" } };
+    assert.equal(decide(input, dir)?.pattern, "vault/*");
+  });
+  test("a tool with the same short name on another server is not the reader", () => {
+    assert.equal(call(dir, "mcp__other__show_document", { path: "vault/prod.md" }), null);
+  });
 });
 
 describe("debugger tools", () => {

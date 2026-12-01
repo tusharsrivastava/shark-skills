@@ -127,13 +127,16 @@ function listAfter(label, text) {
   return items;
 }
 
+/** The section under a heading that is exactly `## Secrets`, up to the next `## `, or null. sectionOf also takes `##  Secrets`. */
+const exactSecretsSection = (text) => /^## Secrets\s*\n([\s\S]*?)(?=^## |(?![\s\S]))/m.exec(text)?.[1] ?? null;
+
 /**
  * The secrets policy of a folder: the first root file with a filled list, else the shark default list. The heading must
  * be exactly `## Secrets`: a loose match could replace the default list by a shorter one.
  */
 export function readSecretsPolicy(dir) {
   for (const { file, text } of filesIn(dir, ROOT_FILES)) {
-    const own = /^## Secrets\s*$/m.test(text) ? sectionOf(text, "Secrets") : null;
+    const own = exactSecretsSection(text);
     const secrets = own === null ? null : listAfter("never read or write:", own);
     if (secrets !== null) return { secrets, exceptions: listAfter("exception:", own) ?? [], source: `${file} › ## Secrets` };
   }

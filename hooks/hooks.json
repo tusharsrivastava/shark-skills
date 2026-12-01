@@ -16,7 +16,7 @@
         ]
       },
       {
-        "matcher": "mcp__.*mcp-debugger.*__.*",
+        "matcher": "mcp__.*mcp-debugger.*__.*|mcp__(plugin_.+_)?shark-overdrive__show_document",
         "hooks": [
           {
             "type": "command",
