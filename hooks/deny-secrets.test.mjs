@@ -136,7 +136,7 @@ describe("Bash: a wildcard that the shell can expand (review 1, lane 1 F1)", () 
   // Commit 8fa9176 took a wildcard in quotes, in a heredoc or after an apostrophe as text. The shell expands many of
   // them. The version before it (24296cb) refused each of these commands: that version is the floor.
   const dir = project();
-  const forms = (g) => [
+  const shellForms = (g) => [
     `cat ${g}`,
     `echo "$(cat ${g})"`,
     `X="$(cat ${g})"; echo "$X"`,
@@ -167,6 +167,8 @@ describe("Bash: a wildcard that the shell can expand (review 1, lane 1 F1)", () 
     `cat .\\\n${g.slice(1)}`,
     `diff <(cat ${g}) x`,
     `for f in "$(ls -d ${g})"; do cat $f; done`,
+  ];
+  const programForms = (g) => [
     `find . -name '${g}' -exec cat {} +`,
     `find . -path './${g}'`,
     `grep -r --include='${g}' KEY .`,
@@ -204,7 +206,7 @@ describe("Bash: a wildcard that the shell can expand (review 1, lane 1 F1)", () 
     `python3 - <<'EOF'\nimport re\ns = "re.sub(' ${g} ', x)\nEOF`,
     `sed 's/ ${g} //' notes.txt ${"a ".repeat(10_000)}`,
   ];
-  for (const g of [".e*", ".env*"]) for (const command of forms(g)) test(`blocks: ${JSON.stringify(command).slice(0, 160)}`, () => assert.ok(call(dir, "Bash", { command }), command));
+  for (const g of [".e*", ".env*"]) for (const command of [...shellForms(g), ...programForms(g)]) test(`blocks: ${JSON.stringify(command).slice(0, 160)}`, () => assert.ok(call(dir, "Bash", { command }), command));
 
   const inert = [
     "sed 's/.*=//' notes.txt",
