@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import { covers, readTestRuns } from "./test-runs.mjs";
+import { covers, readTestRuns, rowsOf } from "./test-runs.mjs";
 
 // `npm test` can print any summary, so it reads each format.
 const readTestRun = (output) => {
@@ -302,5 +302,32 @@ describe("the scope of a run", () => {
     const exit = (command) => runOf(command, [], "").exit ?? null;
     for (const command of ["pytest", "cd . && pytest", "pytest  -q", "pytest -k 'a; b|c'", 'pytest -k "a \\" ; b"', "pytest >log 2>&1", "time pytest"]) assert.equal(exit(command), "ok", command);
     for (const command of ["pytest | tail", "pytest; x", "pytest -k it\\'s; echo 'x'", "pytest || true", "pytest &", "(pytest)", "! pytest", "pytest $(x)"]) assert.equal(exit(command), null, command);
+  });
+});
+
+describe("the row of a step", () => {
+  const nameIn = (command, rows) => readTestRuns(command, "", rows, "/", "ok")[0]?.name;
+  const orders = (rows) => [rows, [...rows].reverse()];
+
+  test("the longest row that a step starts with is its row", () => {
+    const rows = [...rowsOf("gate:fast", "npx vitest run"), ...rowsOf("gate:e2e", "npx vitest run --config e2e.config.ts")];
+    for (const order of orders(rows)) {
+      assert.equal(nameIn("npx vitest run --config e2e.config.ts", order), "gate:e2e");
+      assert.equal(nameIn("npx vitest run --config e2e.config.ts src", order), "gate:e2e");
+      assert.equal(nameIn("npx vitest run src", order), "gate:fast");
+    }
+  });
+
+  test("a closed row wins over an open one", () => {
+    const rows = [...rowsOf("gate:pkg", "make test-<pkg>"), ...rowsOf("gate:all", "make test-all")];
+    for (const order of orders(rows)) {
+      assert.equal(nameIn("make test-all", order), "gate:all");
+      assert.equal(nameIn("make test-core", order), "gate:pkg");
+    }
+  });
+
+  test("the first of two rows with the same words is the row", () => {
+    const rows = [...rowsOf("gate:fast", "pytest"), ...rowsOf("gate:scoped", "pytest <paths>")];
+    assert.equal(nameIn("pytest tests", rows), "gate:fast");
   });
 });

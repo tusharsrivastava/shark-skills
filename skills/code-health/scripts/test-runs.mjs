@@ -228,6 +228,15 @@ function isRowOf({ words, raw }, row) {
   return row.words.length > 0 && row.words.every(isSame);
 }
 
+/**
+ * The row of a step: the row with most words that the step is the command of. A closed row wins over a row with a
+ * placeholder, and then the first row wins.
+ */
+function rowOf(step, rows) {
+  const isBetter = (row, best) => !best || row.words.length > best.words.length || (row.words.length === best.words.length && best.open && !row.open);
+  return rows.filter((row) => isRowOf(step, row)).reduce((best, row) => (isBetter(row, best) ? row : best), undefined);
+}
+
 const isValueAt = (row, i) => row.open === true && i === row.words.length - 1;
 
 /** The words after the command of a row; for a row with a placeholder its value comes first. */
@@ -238,7 +247,7 @@ function wordsAfter(words, row) {
 
 /** Whether a command has every command of the row of a key. A runner in the row stands for its tests alone (D-20261201-7580). */
 const isWholeRow = (steps, rows, key) =>
-  rows.filter((r) => r.key === key).every((r) => steps.some((s) => isRowOf(s, r)) && !isSureRunner(runnerOf(textOf(r.words)).runner));
+  rows.filter((r) => r.key === key).every((r) => steps.some((s) => rowOf(s, rows) === r) && !isSureRunner(runnerOf(textOf(r.words)).runner));
 
 /** Whether a runner is known to run tests; a name with a suffix, such as `make check-format`, is not (D-20261201-4efe). */
 const isSureRunner = (runner) => runner !== "" && !/^(npm|pnpm|yarn|make) \w+[:.-]/.test(runner);
@@ -276,7 +285,7 @@ function canBeWhole(step, row, runner, rows) {
 function testOf(step, rows, steps) {
   const { words, raw, dir } = step;
   if (/\bverify-staged\.mjs\b/.test(raw)) return null; // it runs tests on the staged part, and records them itself
-  const row = rows.find((r) => isRowOf(step, r));
+  const row = rowOf(step, rows);
   const { runner, kind, size } = runnerOf(textOf(words));
   if (!row && !runner) return null;
   const more = row ? wordsAfter(words, row) : words.slice(size);

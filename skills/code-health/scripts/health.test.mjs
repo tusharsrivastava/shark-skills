@@ -1904,6 +1904,27 @@ describe("what a test run covers", () => {
     });
   });
 
+  describe("the row of a step is the longest row that the step starts with", () => {
+    const FAST = ["gate:fast", "npx vitest run"];
+    const E2E = ["gate:e2e", "npx vitest run --config e2e.config.ts"];
+    for (const rows of [[FAST, E2E], [E2E, FAST]])
+      test(`a red e2e run is not cleared by the fast run (${rows[0][0]} first)`, () => {
+        const dir = project(...rows);
+        fail(dir, E2E[1], "boom\n");
+        assert.equal(state(dir), "red");
+        ok(dir, FAST[1], VITEST);
+        assert.equal(state(dir), "red");
+        ok(dir, E2E[1], VITEST);
+        assert.equal(state(dir), "green");
+      });
+
+    test("a second row with the same start is whole", () => {
+      const dir = project(["gate:fast", "pytest"], ["gate:slow", "pytest --runslow"]);
+      ok(dir, "pytest --runslow");
+      assert.deepEqual(both(dir), ["green", "whole"]);
+    });
+  });
+
   test("T23: one whole run makes the coverage whole", () => {
     const dir = gate("pytest");
     ok(dir, "pytest -k one");
