@@ -344,6 +344,14 @@ describe("cargo and mocha failures are failures with a result", () => {
     }
   });
 
+  test("a run that prints `0 failing` is no failure", () => {
+    for (const [command, output] of [["npm test", "  3 passing (10ms)\n  0 failing\n"], ["npx mocha", "  0 failing\n"], ["npm test", "00 failing\n"]]) {
+      const { failing, failed } = run(command, output, "ok");
+      assert.deepEqual([failing, failed], [false, null], JSON.stringify(output));
+    }
+    for (const n of [1, 10, 205]) assert.equal(run("npx mocha", `  ${n} failing\n`, "failed").exitOnly, undefined, String(n));
+  });
+
   test("a filtered summary of a passing run stays cut", () => {
     const CARGO_OK = "test result: ok. 4 passed; 0 failed; 0 ignored\n";
     const MOCHA_OK = "  3 passing (10ms)\n";
