@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, describe, test } from "node:test";
@@ -213,6 +213,24 @@ describe("remove", () => {
     const r = run("remove", tree.path);
     assert.equal(r.status, 0, r.out);
     assert.equal(existsSync(dirname(tree.path)), false);
+  });
+});
+
+describe("a create that throws", () => {
+  // Round 2 lane 3 N2 (round 1 N3): the temporary folder and its marker stayed after a later step threw.
+  test("removes its temporary folder", () => {
+    const { dir } = repo();
+    const scratch = mkdtempSync(join(tmpdir(), "review-tree-scratch-"));
+    made.push(scratch);
+    const before = process.env.TMPDIR;
+    process.env.TMPDIR = scratch;
+    try {
+      assert.throws(() => create(dir, { head: "no-such-ref" }));
+      assert.deepEqual(readdirSync(scratch), []);
+    } finally {
+      if (before === undefined) delete process.env.TMPDIR;
+      else process.env.TMPDIR = before;
+    }
   });
 });
 

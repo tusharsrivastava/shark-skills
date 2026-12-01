@@ -64,15 +64,20 @@ export function uncommitted(root) {
 export function create(root, { head = "HEAD", link = [], id } = {}) {
   const parent = mkdtempSync(join(tmpdir(), `review-${id ?? ""}`));
   const path = join(parent, "tree");
-  writeFileSync(join(parent, MARKER), MARKER_TEXT);
-  const sha = git(["rev-parse", "--verify", `${head}^{commit}`], root).trim();
-  git(["clone", "--quiet", "--shared", "--no-checkout", root, path], parent);
-  git(["fetch", "--quiet", "--no-tags", "--update-head-ok", "origin", "+refs/heads/*:refs/heads/*", "+refs/tags/*:refs/tags/*"], path);
-  git(["checkout", "--detach", "--quiet", sha], path);
-  linkFolders(root, path, link);
-  const work = head === "HEAD" ? snapshotWork(root, path) : { snapshot: false, skipped: [] };
-  copyLocalFiles(root, path);
-  return { path, head: git(["rev-parse", "HEAD"], path).trim(), snapshot: work.snapshot, skipped: work.skipped };
+  try {
+    writeFileSync(join(parent, MARKER), MARKER_TEXT);
+    const sha = git(["rev-parse", "--verify", `${head}^{commit}`], root).trim();
+    git(["clone", "--quiet", "--shared", "--no-checkout", root, path], parent);
+    git(["fetch", "--quiet", "--no-tags", "--update-head-ok", "origin", "+refs/heads/*:refs/heads/*", "+refs/tags/*:refs/tags/*"], path);
+    git(["checkout", "--detach", "--quiet", sha], path);
+    linkFolders(root, path, link);
+    const work = head === "HEAD" ? snapshotWork(root, path) : { snapshot: false, skipped: [] };
+    copyLocalFiles(root, path);
+    return { path, head: git(["rev-parse", "HEAD"], path).trim(), snapshot: work.snapshot, skipped: work.skipped };
+  } catch (err) {
+    rmSync(parent, { recursive: true, force: true });
+    throw err;
+  }
 }
 
 /** Copies the rows of this machine (the LOCAL_FILES of health.mjs) after the snapshot, so that no commit holds them. */

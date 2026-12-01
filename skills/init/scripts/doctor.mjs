@@ -123,6 +123,28 @@ function checkPythonVenv(env, lacking) {
   });
 }
 
+const BANDIT_PYTHON = "3.10.0";
+
+/** The version of the Python that install-tools.sh uses for bandit: the shark environment if it exists, else python3. */
+function banditPythonVersion(env, data) {
+  const venvPython = join(data, "venv", "bin", "python");
+  const r = run(existsSync(venvPython) ? venvPython : "python3", ["-c", "import sys; print(sys.version.split()[0])"], { env });
+  return r.ok ? versionOf(r.out) : null;
+}
+
+/**
+ * Replaces the bandit install by the need of Python 3.10 when the Python that would run it is older.
+ * Decision D-20261201-343a: the fix that cannot work is not offered.
+ */
+function needPython310(checks, env, data) {
+  const isBandit = (i) => i.fix?.command.includes("install-tools.sh") && / bandit(;|$)/.test(i.fix.command);
+  if (!checks.some(isBandit)) return checks;
+  const version = banditPythonVersion(env, data);
+  if (version === null || cmpVersion(version, BANDIT_PYTHON) >= 0) return checks;
+  const fix = { kind: "install", command: `Install Python 3.10 or later (python3 is ${version}), then run the doctor again`, scope: "machine" };
+  return checks.map((i) => (isBandit(i) ? { ...i, detail: `${i.detail}; bandit needs Python 3.10 or later, but python3 is ${version}`, fix } : i));
+}
+
 // ---------------------------------------------------------------- checks
 
 const item = (area, name, status, detail, fix = null) => ({ area, item: name, status, detail, ...(fix ? { fix } : {}) });
@@ -578,7 +600,7 @@ export function doctor(root, opts = {}) {
   const o = { ...opts, env, data: opts.data ?? dataDir(env) };
   const files = listFiles(root);
   const langs = detectLanguages(files);
-  const checks = [...checkDebugger(root, langs, o), ...checkCodeHealth(root, langs, { ...o, files })];
+  const checks = needPython310([...checkDebugger(root, langs, o), ...checkCodeHealth(root, langs, { ...o, files })], env, o.data);
   // install-tools.sh needs python3 with venv only for Lizard, debugpy and bandit.
   const needVenv = checks.filter((i) => i.fix?.command.includes("install-tools.sh") && / (lizard|debugpy|bandit)(;|$)/.test(i.fix.command));
   const lacking = needVenv.every((i) => i.status === "warn") ? "warn" : "missing";
