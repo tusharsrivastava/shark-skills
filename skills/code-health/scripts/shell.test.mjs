@@ -339,6 +339,16 @@ describe("a cd to a folder that is not there", () => {
     assert.deepEqual(dirsOf("cd /nope && p"), ["/nope"]);
     assert.deepEqual(dirsOf("cd nope && p"), ["/A/work/nope"]);
   });
+  test("S1: a step after a failed cd with `||` later in the list, or after a subshell and a line end, has no known folder", () => {
+    for (const command of ["cd nope && true || p", "cd nope && { true; } || p", "cd nope && ( true ) || p", "cd nope && ( true )\np", "cd nope && true | true || p"]) {
+      assert.deepEqual(dirsOf(command), [null], JSON.stringify(command));
+    }
+  });
+  test("a step after `||` or after a subshell and a line end keeps a folder that is there", () => {
+    for (const command of ["cd sub && true || p", "cd sub && ( true )\np", "true && ( true )\ncd sub\np", "cd sub &&\np", "cd sub && ( true ) &&\np"]) {
+      assert.deepEqual(dirsOf(command), ["/A/work/sub"], JSON.stringify(command));
+    }
+  });
   test("a folder that is there stays known, and a stepsOf without the disk reads each folder as there", () => {
     assert.deepEqual(dirsOf("cd sub; p"), ["/A/work/sub"]);
     assert.deepEqual(stepsOf("cd nope; p", CWD).map((s) => s.dir), [CWD, "/A/work/nope"]);
@@ -370,7 +380,7 @@ function scriptMaker(root, seed) {
   const script = (depth) => {
     const group = () => pick([() => `( ${script(depth - 1)} )`, () => `{ ${script(depth - 1)}; }`, () => `if ${script(depth - 1)}; then ${script(depth - 1)}; fi`])();
     let text = depth > 0 && random(4) === 0 ? group() : atom();
-    for (let more = random(3); more > 0; more--) text += pick([" && ", " || ", "; ", "\n"]) + (depth > 0 && random(5) === 0 ? `{ ${script(depth - 1)}; }` : atom());
+    for (let more = random(3); more > 0; more--) text += pick([" && ", " || ", "; ", "\n"]) + (depth > 0 && random(5) === 0 ? pick([() => `( ${script(depth - 1)} )`, () => `{ ${script(depth - 1)}; }`])() : atom());
     return text;
   };
   return () => ((id = 0), script(2));

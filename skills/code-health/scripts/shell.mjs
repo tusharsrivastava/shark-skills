@@ -466,6 +466,7 @@ class Walker {
     if (op === ")") return this.close("shell", op);
     this.list.before = op;
     if (op === "||" && this.list.isOnlyCd) this.failedCd();
+    if (op === "||" && this.list.isGone) this.dir = null;
     if (isInList(op)) return;
     if (op === "&" && this.moves !== this.list.moves) this.dir = null;
     else this.endList();
@@ -517,7 +518,7 @@ class Walker {
     this.dir = folderAfterFrame(frame, { dir: this.dir, isMoved, after });
     if (kind === "shell") this.moves = frame.moves;
     if (kind !== "shell" && isMoved) this.markChange(frame.list);
-    this.list = { ...frame.list, isOnlyCd: false };
+    this.list = { ...frame.list, isOnlyCd: false, before: ";" };
   }
 }
 
