@@ -43,7 +43,7 @@ export function rule(el: El, key: string, columns: number): RenderChildren {
   )
 }
 
-/** A tab of a strip. A tab with `press` that is not open is a button; any other tab is text. */
+/** A tab of a strip. A tab with `press` that is not open is a button, drawn unpadded because the engine adds the hotkey before it; any other tab is text. Keys follow the id, not the label. */
 export type Tab = { id: string; label: string; press?: { hotkey?: string; onPress: () => void } }
 
 /** Draws a row of tabs: the open one in inverse text, the others dim. */
@@ -54,9 +54,9 @@ export function tabStrip(el: El, key: string, tabs: Tab[], open: string): Render
       {tabs.map(t => {
         const isOpen = t.id === open
         return t.press !== undefined && !isOpen ? (
-          <Button key={`tab-${t.label}`} plain dimColor hotkey={t.press.hotkey} label={` ${t.label} `} onPress={t.press.onPress} />
+          <Button key={`tab-${t.id}`} plain dimColor hotkey={t.press.hotkey} label={t.label} onPress={t.press.onPress} />
         ) : (
-          <Text key={`tab-${t.label}`} inverse={isOpen} color={isOpen ? ACCENT : undefined} dimColor={!isOpen}>
+          <Text key={`tab-${t.id}`} inverse={isOpen} color={isOpen ? ACCENT : undefined} dimColor={!isOpen}>
             {` ${t.label} `}
           </Text>
         )

@@ -25,7 +25,7 @@ const setup = (on: On, box = '') => {
   return calls
 }
 const todoTab = async (ui: Mounted<'terminal', 'Pane'>) => {
-  if (await ui.find({ key: 'tab-Todo' })) await ui.press({ key: 'tab-Todo' })
+  if (await ui.find({ key: 'tab-todo' })) await ui.press({ key: 'tab-todo' })
 }
 
 describe('the PROJECT block', () => {
@@ -41,17 +41,37 @@ describe('the PROJECT block', () => {
   })
 
   test('w switches the tabs and the count stays', async ($, on) => {
-    board = { ...baseBoard, next: ['Ship A'] }
+    board = { ...baseBoard, next: ['Ship A'], backlog: ['Add B', 'Add C'] }
     setup(on)
-    const ui = await $.ui.mount(pane(60))
+    const ui = await $.ui.mount(pane(60, 46))
+    const strip = async () => (await ui.find({ key: 'project-tabs' }))?.text.replace(/\s+/g, ' ').trim()
     expect((await ui.find({ type: 'Text', text: /PROJECT/ }))?.text).toContain('1 open')
-    expect((await ui.find({ key: 'tab-Todo' }))?.props.hotkey).toBe('w')
-    await ui.press({ key: 'tab-Todo' })
+    expect(await strip()).toBe('Questions · 1 Todo · 3')
+    const todo = await ui.find({ key: 'tab-todo' })
+    expect([todo?.props.hotkey, todo?.props.label]).toEqual(['w', 'Todo · 3'])
+    await ui.press({ key: 'tab-todo' })
     expect((await ui.find({ type: 'Text', text: /PROJECT/ }))?.text).toContain('1 open')
-    expect((await ui.find({ key: 'tab-Questions' }))?.props.hotkey).toBe('w')
-    expect(await ui.find({ key: 'tab-Todo' })).toBeUndefined()
-    await ui.press({ key: 'tab-Questions' })
+    expect(await strip()).toBe('Questions · 1 Todo · 3')
+    const questions = await ui.find({ key: 'tab-questions' })
+    expect([questions?.props.hotkey, questions?.props.label]).toEqual(['w', 'Questions · 1'])
+    expect(await ui.find({ key: 'tab-todo' })).toBeUndefined()
+    await ui.press({ key: 'tab-questions' })
     expect(await ui.find({ key: 'explain-0' })).toBeDefined()
+    await ui.unmount()
+  })
+
+  test('the tabs fit the width at 46 columns on both tabs, and an empty list says 0', async ($, on) => {
+    board = { ...baseBoard, questions: [] }
+    setup(on)
+    const ui = await $.ui.mount(pane(60, 46))
+    for (const open of ['questions', 'todo']) {
+      const strip = await ui.find({ key: 'project-tabs' })
+      const other = open === 'todo' ? 'tab-questions' : 'tab-todo'
+      const label = String((await ui.find({ key: other }))?.props.label)
+      const cells = [...(strip?.text.replace(label, `w: ${label}`) ?? '')].length + 1
+      expect([open, cells <= 42, strip?.text.replace(/\s+/g, ' ').trim()]).toEqual([open, true, 'Questions · 0 Todo · 0'])
+      await ui.press({ key: other })
+    }
     await ui.unmount()
   })
 
@@ -85,6 +105,8 @@ describe('the PROJECT block', () => {
     const labels = (await ui.findAll({ type: 'Button' })).filter(b => String(b.key).startsWith('todo-')).map(b => String(b.props.label).trim())
     expect(labels).toEqual(['n1', 'n2', 'n3', 'n4', 'n5', 'n6', 'n7', 'b1', 'b2'].map(t => expect.stringContaining(t)))
     expect((await ui.find({ type: 'Text', text: /more/ }))?.text).toBe('+3 more')
+    expect((await ui.find({ key: 'tab-questions' }))?.props.label).toBe('Questions · 1')
+    expect((await ui.find({ key: 'project-tabs' }))?.text).toContain('Todo · 12')
     expect((await ui.findAll({ type: 'Text', text: /next|backlog/ })).map(t => t.text.replace(/^\S+ /, '')).filter(t => /^(next|backlog)$/.test(t))).toEqual(['next', 'next', 'next', 'next', 'next', 'next', 'next', 'backlog', 'backlog'])
     await ui.unmount()
   })

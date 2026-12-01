@@ -111,7 +111,7 @@ export function projectPanel(el: El, I: Icons, d: ProjectData): PanelSpec {
   const open = d.questions.length
   const isTodo = d.tab === 'todo'
   const press = { hotkey: 'w', onPress: d.onTab }
-  const strip = tabStrip(el, 'project-tabs', [{ id: 'questions', label: 'Questions', press }, { id: 'todo', label: 'Todo', press }], d.tab)
+  const strip = tabStrip(el, 'project-tabs', [{ id: 'questions', label: `Questions · ${open}`, press }, { id: 'todo', label: `Todo · ${d.todo.length}`, press }], d.tab)
   const questionsArea = open > 0 ? questionTable(el, I, d) : <Text dimColor>{`${I.ok} No questions wait for you.`}</Text>
   const todoArea = d.todo.length > 0 ? todoTable(el, I, d) : <Text dimColor>{`${I.ok} Nothing is planned in the handoff file.`}</Text>
   return {
