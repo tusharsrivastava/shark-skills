@@ -46,11 +46,11 @@ export function rule(el: El, key: string, columns: number): RenderChildren {
 /** A tab of a strip. A tab with `press` that is not open is a button, drawn unpadded because the engine adds the hotkey before it; any other tab is text. Keys follow the id, not the label. */
 export type Tab = { id: string; label: string; press?: { hotkey?: string; onPress: () => void } }
 
-/** Draws a row of tabs: the open one in inverse text, the others dim. */
-export function tabStrip(el: El, key: string, tabs: Tab[], open: string): RenderChildren {
+/** Draws a row of tabs, `gap` cells apart: the open one in inverse text, the others dim. */
+export function tabStrip(el: El, key: string, tabs: Tab[], open: string, gap = 1): RenderChildren {
   const { Box, Text, Button } = el
   return (
-    <Box key={key} flexDirection="row" gap={1}>
+    <Box key={key} flexDirection="row" gap={gap}>
       {tabs.map(t => {
         const isOpen = t.id === open
         return t.press !== undefined && !isOpen ? (

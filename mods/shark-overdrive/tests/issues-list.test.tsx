@@ -52,7 +52,7 @@ describe('the known defects in the pane', () => {
     on('state.get', (_, e) => ({ value: stored(e.key) }))
     const ui = await $.ui.mount(pane(24))
     expect((await ui.find({ type: 'Text', text: /PROJECT/ }))?.text).not.toContain('open')
-    expect(await ui.find({ type: 'Text', text: /No questions wait/ })).toBeUndefined()
+    expect(await ui.find({ type: 'Text', text: /No open questions/ })).toBeUndefined()
     expect(await ui.find({ type: 'Text', text: /known issues +/ })).toBeDefined()
     await ui.unmount()
   })

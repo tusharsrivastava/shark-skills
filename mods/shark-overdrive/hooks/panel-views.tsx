@@ -26,6 +26,7 @@ export type ProjectData = {
   backlog: TodoItem[]
   tab: ProjectTab
   width: number
+  height?: number // the rows of the block; none when it is not docked
   selected: number // the row that `a` answers
   onTab: (tab: ProjectTab) => () => void // a click, or `w` for the next tab
   onExplain: (i: number, q: Question) => () => void // a click or its number
@@ -114,17 +115,28 @@ function tabList(d: ProjectData, tab: 'todo' | 'backlog') {
 
 function tabArea(el: El, I: Icons, d: ProjectData): RenderChildren {
   const { Text } = el
-  if (d.tab === 'questions') return d.questions.length > 0 ? questionTable(el, I, d) : <Text dimColor>{`${I.ok} No questions wait for you.`}</Text>
+  if (d.tab === 'questions') return d.questions.length > 0 ? questionTable(el, I, d) : <Text dimColor>{`${I.ok} No open questions`}</Text>
   const { items, title, empty } = tabList(d, d.tab)
   return items.length > 0 ? todoTable(el, I, d, items, title) : <Text dimColor>{`${I.ok} ${empty}`}</Text>
 }
 
+const TAB_GAP = 3 // less reads as one text: "4 Backlog"
+const GAP_MIN_ROWS = 12 // a shorter block keeps its rows for the list
+
+/** The labels of the tabs with their counts; without the spaces around the dot when the strip is too wide. */
+function tabLabels(d: ProjectData): Record<ProjectTab, string> {
+  const labels = (dot: string) => ({ questions: `Questions${dot}${d.questions.length}`, todo: `Todo${dot}${d.todo.length}`, backlog: `Backlog${dot}${d.backlog.length}` })
+  const spaced = labels(' · ')
+  const cells = Object.values(spaced).join('').length + '  w: '.length + TAB_GAP * (PROJECT_TABS.length - 1)
+  return cells <= d.width ? spaced : labels('·')
+}
+
 /** The tab strip; `w` is on the tab after the open one. */
 function projectTabs(el: El, d: ProjectData): RenderChildren {
-  const counts = { questions: `Questions · ${d.questions.length}`, todo: `Todo · ${d.todo.length}`, backlog: `Backlog · ${d.backlog.length}` }
+  const counts = tabLabels(d)
   const next = PROJECT_TABS[(PROJECT_TABS.indexOf(d.tab) + 1) % PROJECT_TABS.length]
   const tabs = PROJECT_TABS.map(id => ({ id, label: counts[id], press: { ...(id === next ? { hotkey: 'w' } : {}), onPress: d.onTab(id) } }))
-  return tabStrip(el, 'project-tabs', tabs, d.tab)
+  return tabStrip(el, 'project-tabs', tabs, d.tab, TAB_GAP)
 }
 
 /** The PROJECT block: a tab strip, then the questions of the decisions store, or the items of the handoff file. */
@@ -143,7 +155,9 @@ export function projectPanel(el: El, I: Icons, d: ProjectData): PanelSpec {
     area: (
       <Box flexDirection="column">
         {projectTabs(el, d)}
-        {tabArea(el, I, d)}
+        <Box key="project-list" flexDirection="column" marginTop={d.height !== undefined && d.height < GAP_MIN_ROWS ? 0 : 1}>
+          {tabArea(el, I, d)}
+        </Box>
       </Box>
     ),
   }

@@ -1,6 +1,9 @@
 import type { On } from 'claude-code'
 import { describe, expect, test, type Mounted } from 'claude-code/testing'
 
+import { iconSet } from '../hooks/icons'
+import { projectPanel } from '../hooks/panel-views'
+
 // Owner request 2026-12-01: the PROJECT block has three tabs: Questions, Todo (the handoff Next) and Backlog (D-20261201-d74f).
 const QUESTION = { id: 'D-20261201-aaaa', text: 'Cap the grade?', isDefault: false }
 const baseBoard = { questions: [QUESTION], next: [], queue: 0, handoffPath: 'HANDOFF.md', branch: 'next', changed: 0 }
@@ -62,6 +65,23 @@ describe('the PROJECT block', () => {
     await ui.unmount()
   })
 
+  // Seen 2026-12-02: "Todo · 4 Backlog · 2" read as "4 Backlog", and the list had no line above it.
+  test('three cells between the tabs, and an empty line under them where the block has the room', async ($, on) => {
+    board = { ...baseBoard, questions: [], next: ['n'], backlog: ['b'] }
+    setup(on)
+    for (const [columns, label] of [[60, 'Todo · 1'], [46, 'Todo·1']] as const) {
+      const ui = await $.ui.mount(pane(60, columns))
+      await openTab(ui, 'questions')
+      expect((await ui.find({ key: 'project-tabs' }))?.props.gap).toBe(3)
+      expect((await ui.find({ key: 'tab-todo' }))?.props.label).toBe(label)
+      expect((await ui.find({ key: 'project-list' }))?.props.marginTop).toBe(1)
+      expect(await ui.find({ type: 'Text', text: /No open questions$/ })).toBeDefined()
+      await ui.unmount()
+    }
+    const short = projectPanel({ Box: 'Box', Text: 'Text', Button: 'Button' } as never, iconSet('plain'), { questions: [], todo: [], backlog: [], tab: 'todo', width: 50, height: 11, selected: 0, onTab: () => () => {}, onStart: () => () => {}, onExplain: () => () => {}, onExplainAll: () => {}, onAnswer: () => {} })
+    expect(JSON.stringify(short.area)).toContain('"marginTop":0')
+  })
+
   test('the tabs fit the width at 46 columns on each tab, with counts of two digits; an empty list says 0', async ($, on) => {
     const many = (n: number) => Array.from({ length: n }, (_, i) => `x${i}`)
     setup(on)
@@ -72,7 +92,7 @@ describe('the PROJECT block', () => {
         await openTab(ui, open)
         const text = (await ui.find({ key: 'project-tabs' }))?.text ?? ''
         const labels = (await ui.findAll({ type: 'Button' })).filter(b => String(b.key).startsWith('tab-')).map(b => String(b.props.label))
-        const cells = [...text].length + 'w: '.length + (TABS.length - 1)
+        const cells = [...text].length + 'w: '.length + 3 * (TABS.length - 1)
         expect([open, labels.length, cells <= 42, text.replace(/\s+/g, '')]).toEqual([open, 2, true, `Questions·${n}Todo·${n}Backlog·${n}`])
       }
       await ui.unmount()

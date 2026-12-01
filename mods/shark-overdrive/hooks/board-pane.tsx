@@ -481,6 +481,7 @@ export const registerBoard = (on: On, chosen: Layout, openAtStart: boolean, orde
           backlog: backlogOf(board),
           tab: projectTab,
           width,
+          height: lay.heightOf('waiting'),
           selected: selectedQuestion,
           onTab: tab => () => {
             projectTab = tab
