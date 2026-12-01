@@ -77,10 +77,38 @@ async function openFile($: Engine, arg: string): Promise<{ ok: boolean; text: st
   return { ok: true, text: `shark-overdrive: reading ${shown}. The band above the prompt picks a section; c starts a comment.${await itermNote($)}` }
 }
 
-/** The tool call: a Markdown path opens in the reader; anything else is refused with the reason. */
+/**
+ * The directories that the model's tool may open files from (decision 4919): the session root, and the directories added
+ * to the session, as the engine states them (`rules.directories`). The engine keeps no list when the rules are held on
+ * another machine or are too large (`undefined`): then the root alone. Each is resolved like the file is.
+ */
+async function sessionDirectories($: Engine): Promise<string[]> {
+  const { value } = await $.state.get({ plugin: 'engine', key: 'rules' })
+  const added = value === undefined ? [] : value.directories.map(d => d.path)
+  const real: string[] = []
+  for (const dir of [await $.session.root(), ...added]) {
+    const stat = await $.fs.stat(dir, { resolve: true }).catch(() => undefined)
+    if (stat?.realPath !== undefined) real.push(stat.realPath.replace(/\/+$/, ''))
+  }
+  return real
+}
+
+/** True when `path` leads, every link followed, to a place inside the session's directories; a path that leads nowhere is not. */
+async function isInsideSession($: Engine, path: string): Promise<boolean> {
+  const stat = await $.fs.stat(path, { resolve: true }).catch(() => undefined)
+  const real = stat?.realPath
+  if (real === undefined) return false
+  return (await sessionDirectories($)).some(dir => real === dir || real.startsWith(`${dir}/`))
+}
+
+/** The tool call: a Markdown path inside the session opens in the reader; anything else is refused with the reason. */
 async function showTool($: Engine, path: unknown) {
   if (typeof path !== 'string' || path.trim() === '') return { deny: `${SHOW_TOOL} needs a path.` }
   if (!isMarkdown(path)) return { deny: `${SHOW_TOOL} opens Markdown files only; show ${path} the usual way.` }
+  // The model chooses this path; the user's own /shark-read is not held to the session (decision 4919).
+  if (!(await isInsideSession($, docPath(path, await $.session.cwd())))) {
+    return { deny: `${SHOW_TOOL} opens files inside the project or its added directories only; ${path} is not one, or does not exist.` }
+  }
   const opened = await openFile($, path)
   return opened.ok ? { result: `${opened.text} It is open in the transcript; do not repeat it.` } : { deny: opened.text }
 }
