@@ -14,7 +14,7 @@
  *   LIMIT_MS is over. With more than MAX_CANDIDATES the user is asked.
  * - The decision runs in a child process. At DEADLINE_MS the child and its children are killed: before a commit the user
  *   is asked, before a push or a pull request the hook is silent. A fault of the child is silent. The limit stays under
- *   the timeout of hooks/hooks.json.
+ *   the timeout of hooks/hooks.json. A child whose hook is killed ends itself (hooks/parent-watch.mjs).
  *
  * Not seen: a commit in `sh -c "..."`, `eval`, an alias, a function of a file, or `"$(...)"` in double quotes; a commit
  * that another program starts (`env git commit`, `command git commit`); and a folder that `command cd` changes.
@@ -24,6 +24,7 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { Worker } from "node:worker_threads";
 import { findRoot } from "../skills/code-health/scripts/project.mjs";
 import { stepsOf } from "../skills/code-health/scripts/shell.mjs";
 import { gitStepsOf, isFolder, shellStepsOf } from "./git-steps.mjs";
@@ -36,7 +37,8 @@ const MAX_CANDIDATES = 5;
 const LIMIT_MS = 4000;
 export const DEADLINE_MS = 12_000;
 const FILE = fileURLToPath(import.meta.url);
-const CHILD_ARGS = [FILE, "--decide"];
+const DECIDE = "--decide";
+const CHILD_ARGS = [FILE, DECIDE, String(process.pid)];
 
 /** The steps that this hook checks: one for each kind and folder, in the order of KINDS. */
 function checkedSteps(steps) {
@@ -340,8 +342,16 @@ function readInput(onEnd) {
   process.stdin.on("end", () => onEnd(raw));
 }
 
-/** The child process: decides, and prints the hook output. */
-function decideMain() {
+/** Ends this process and its git calls when the hook that started it is gone. */
+function endWithParent(parent) {
+  const watch = new Worker(new URL("./parent-watch.mjs", import.meta.url), { workerData: parent });
+  watch.on("error", () => {});
+  watch.unref();
+}
+
+/** The child process: decides, and prints the hook output. `parent`: the id of the hook process. */
+function decideMain(parent) {
+  if (parent) endWithParent(Number(parent));
   readInput(async (raw) => {
     let answer = null;
     try {
@@ -356,7 +366,8 @@ function decideMain() {
 
 /** The hook: the decision runs in a child process, so that a slow git call ends at DEADLINE_MS. */
 function main() {
-  if (process.argv.includes("--decide")) return decideMain();
+  const [mode, parent] = process.argv.slice(2);
+  if (mode === DECIDE) return decideMain(parent);
   readInput(async (raw) => {
     let text = "";
     try {

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
-import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, describe, test } from "node:test";
@@ -556,5 +556,38 @@ describe("the time limit of the hook", () => {
     const state = () => spawnSync("ps", ["-o", "stat=", "-p", pid], { encoding: "utf8" }).stdout.trim();
     for (let i = 0; i < 40 && state() !== ""; i++) await new Promise((done) => setTimeout(done, 50));
     assert.equal(state(), "", `process ${pid} is still there`);
+  });
+
+  for (const signal of ["SIGTERM", "SIGKILL"])
+    test(`${signal} of the hook leaves no child and no git`, async () => {
+      const dir = mkdtempSync(join(tmpdir(), "stale-checks-orphan-"));
+      dirs.push(dir);
+      git(dir, "init", "-q");
+      const bin = join(dir, "bin");
+      write(dir, { "bin/git": `#!/bin/sh\necho "$PPID $$" > "${dir}/pids"\nexec sleep 300\n` });
+      chmodSync(join(bin, "git"), 0o755);
+      const hook = spawn("node", [HOOK], { env: { ...process.env, PATH: `${bin}:${process.env.PATH}` }, stdio: ["pipe", "ignore", "ignore"] });
+      hook.stdin.end(JSON.stringify(call(dir, "git commit -m x")));
+      const until = async (isDone) => {
+        for (let i = 0; i < 100 && !isDone(); i++) await new Promise((done) => setTimeout(done, 50));
+      };
+      const pids = () => (existsSync(join(dir, "pids")) ? readFileSync(join(dir, "pids"), "utf8").trim().split(" ").filter(Boolean) : []);
+      await until(() => pids().length === 2);
+      const [child, slowGit] = pids();
+      hook.kill(signal);
+      const alive = () => [child, slowGit].filter((pid) => spawnSync("ps", ["-o", "stat=", "-p", pid], { encoding: "utf8" }).stdout.trim() !== "");
+      await until(() => alive().length === 0);
+      const left = alive();
+      for (const pid of left) process.kill(Number(pid), "SIGKILL");
+      assert.deepEqual(left, []);
+    });
+
+  test("an input over the size of a pipe reaches the child, and a child that does not read it is no fault", async () => {
+    const big = raw(`git commit -m "${"é".repeat(1_000_000)}"`);
+    const reply = JSON.stringify({ hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: "r" } });
+    const reads = `let n = ""; process.stdin.setEncoding("utf8").on("data", (c) => (n += c)).on("end", () => process.stdout.write(JSON.stringify({ hookSpecificOutput: { permissionDecision: String(n.length) } })))`;
+    assert.equal(decisionOf(await guarded(big, { limitMs: 5000, args: ["-e", reads] })).permissionDecision, String(big.length));
+    assert.equal(await guarded(big, { limitMs: 5000, args: ["-e", `process.stdout.write(${JSON.stringify(reply)}, () => process.exit(0))`] }), reply);
+    assert.equal(await guarded(big, { limitMs: 5000, args: ["-e", "process.exit(0)"] }), "");
   });
 });
