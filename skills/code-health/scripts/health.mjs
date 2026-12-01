@@ -1201,7 +1201,8 @@ export function treeFingerprint(root) {
  */
 function inputsFingerprint(project) {
   const rows = ["analyze:full", "analyze:file", "arch:check"].flatMap((key) => project.commands[key] ?? []);
-  const accepted = loadBaseline(project.root).allow.length;  return hash(JSON.stringify([rows, project.budgets, analysisInputs(project.root, rows).stamp, queuedItems(project), accepted]));
+  const accepted = loadBaseline(project.root).allow.length;
+  return hash(JSON.stringify([rows, project.budgets, analysisInputs(project.root, rows).stamp, queuedItems(project), accepted]));
 }
 
 /** The last grade, however old, with `stale` when its key is another one now; null without one of this format. */
