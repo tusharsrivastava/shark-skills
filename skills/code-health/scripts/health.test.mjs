@@ -490,6 +490,24 @@ describe("security grade: languages no analyzer covers", () => {
       process.env.PATH = path;
     }
   });
+  // Found 2026-12-01 (review F5): `python3 -m lizard` counted as an unknown tool that covers every language.
+  for (const cmd of ["python3 -m lizard --csv .", "uv run lizard --csv .", "bash -c 'lizard --csv .'"]) {
+    test(`\`${cmd}\` alone: security is not checked, and caps the grade`, () => {
+      const csv = `3,1,10,0,2,"a@1-2@./a.py","./a.py","a","a( )",1,2`;
+      const dir = repo({ "a.py": SAFE, ...rows(`| \`analyze:full\` | \`${cmd}\` | |\n`) });
+      const bin = shim();
+      for (const name of ["python3", "uv", "lizard"]) writeFileSync(join(bin, name), `#!/bin/sh\necho '${csv}'\n`, { mode: 0o755 });
+      const path = process.env.PATH;
+      process.env.PATH = `${bin}:${path}`;
+      try {
+        const g = main(["grade", "--force"], dir).grade;
+        assert.deepEqual([dimOf(g, "security").score, dimOf(g, "quality").grade, g.overall.grade], [null, "A+", "C"]);
+        assert.deepEqual(g.overall.cappedBy, ["security not checked for python"]);
+      } finally {
+        process.env.PATH = path;
+      }
+    });
+  }
 });
 
 // Owner decision 2026-11-29: the kit owns the test results and the handoff facts; the side pane only draws them.

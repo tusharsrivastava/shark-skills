@@ -35,7 +35,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { depcruiseToSarif, isDepcruise } from "./depcruise2sarif.mjs";
 import { importLinterToSarif, isImportLinter, unreadContracts } from "./importlinter2sarif.mjs";
-import { isSource, securityGaps, starterRule } from "./languages.mjs";
+import { checksOf, isSource, securityGaps, starterRule } from "./languages.mjs";
 import { COMPLEXITY_DEFAULTS, isBlocking, isWorse, metricsOf } from "./limits.mjs";
 import { scanMarkers } from "./markers.mjs";
 import { cells, findRoot, projectFile, projectText, readCommands, repositories, sectionOf, unquote } from "./project.mjs";
@@ -149,7 +149,7 @@ const shq = (s) => `'${String(s).replace(/'/g, `'\\''`)}'`;
 function parseOutput({ text, cmd, status, stderr, budgets, cwd }) {
   const sarif = parseSarif(text);
   if (sarif) return { log: sarif };
-  if (isLizard(text) || (status === 0 && /lizard/.test(cmd) && !String(text).trim())) {
+  if (isLizard(text) || (status === 0 && checksOf(cmd).complexity && !String(text).trim())) {
     const fns = String(text).trim() ? parseLizard(text) : [];
     if (fns === null) return { error: `\`${cmd.split(" ")[0]}\` output could not be read` };
     return { log: lizardToSarif(fns, budgets), duplicateRate: duplicateRateIn(text) };
@@ -1161,7 +1161,8 @@ const gradeText = (g) =>
 // 5: the key holds the rows, the budgets and the other inputs that git can ignore (`inputs`).
 // 4: a check that was not performed caps the grade, and known issues scans the code (D-20261130-e1c0, -fe1a).
 // 6: a score rounds down, and `limitedBy` names the dimension that limits the overall grade.
-const GRADE_FORMAT = 6;
+// 7: a dimension without its check caps the grade, also behind a runner (review F4, F5, F6).
+const GRADE_FORMAT = 7;
 
 /**
  * A fingerprint of the uncommitted state: each changed or untracked path with its size and change time. An edit, a
@@ -1277,14 +1278,14 @@ function addFullScan(project, inputs, notVerified) {
   const full = fullFindings(project);
   if (!full) return;
   const reason = [...new Set(full.errors)].slice(0, 2).join("; ");
-  const hasFailed = (isQuality) => full.failed || full.failedCmds.some((c) => /\blizard\b/i.test(c) === isQuality);
+  const hasFailed = (check) => full.failed || full.failedCmds.some((c) => checksOf(c)[check]);
   notVerified.push(...full.errors);
-  if (hasFailed(true)) inputs.failures.quality = reason;
+  if (hasFailed("complexity")) inputs.failures.quality = reason;
   else {
     inputs.functions = full.functions;
     inputs.duplicateRate = full.duplicateRate ?? null;
   }
-  if (hasFailed(false)) inputs.failures.security = reason;
+  if (hasFailed("security")) inputs.failures.security = reason;
   else inputs.securityFindings = full.findings.filter((f) => category(f) === "sec");
 }
 
