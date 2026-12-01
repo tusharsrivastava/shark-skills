@@ -817,6 +817,15 @@ describe("review: what is stale", () => {
     assert.deepEqual(status(dir).review.stale, []);
   });
 
+  // D-20261201-0bd7: no cross-file staleness. Round 2 F4: a source folder in a row made each reviewed file stale.
+  test("a source folder in a row is not a tool input", () => {
+    const dir = repo({ "src/q.py": SAFE, "src/r.py": SAFE, ...rows(`| \`arch:check\` | \`${NO_BREAKS}; true src\` | |\n`) });
+    write(dir, { "src/q.py": SAFE + "# a\n", "src/r.py": SAFE + "# b\n" });
+    assert.equal(main(["review"], dir).code, 0);
+    write(dir, { "src/r.py": SAFE + "# c\n" });
+    assert.deepEqual(status(dir).review.stale, ["src/r.py"]);
+  });
+
   test("a commit of reviewed work keeps it reviewed", () => {
     const dir = changedRepo();
     const base = git(dir, "rev-parse", "HEAD");

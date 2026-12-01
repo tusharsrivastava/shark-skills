@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, describe, test } from "node:test";
@@ -78,5 +78,64 @@ describe("analysisInputs: the stamp changes with", () => {
   test("not with source code, documents or the kit's own records", () => {
     for (const name of ["a.py", "README.md", ".shark/health-baseline.json"]) assert.equal(changes("npx eslint {file}", { [name]: "a\n" }, (d) => write(d, { [name]: "b\n" })), false, name);
     assert.equal(changes("lizard --csv .", { "a.json": "a\n" }, (d) => write(d, { "a.json": "b\n" })), false, "a tool without such a configuration");
+  });
+});
+
+// D-20261201-0bd7, round 2 F4, round 1 F8: the stamp reads the content of the inputs, and never source code.
+describe("analysisInputs: what the stamp reads", () => {
+  const DEPCRUISE = "npx depcruise --output-type sarif src";
+  const stampAfter = (cmd, files, edit) => {
+    const root = folder(files);
+    const before = analysisInputs(root, [cmd]).stamp;
+    edit(root);
+    return [before, analysisInputs(root, [cmd]).stamp];
+  };
+  const touch = (root, name) => utimesSync(join(root, name), new Date(1e12), new Date(1e12));
+
+  test("a source folder in a row is not a tool input", () => {
+    const [before, after] = stampAfter(DEPCRUISE, { "src/a.ts": "a\n", "src/b.ts": "b\n" }, (d) => write(d, { "src/b.ts": "changed\n" }));
+    assert.equal(after, before);
+  });
+
+  test("the stamp reads content, not time", () => {
+    const files = { "src/a.ts": "a\n", ".shark/rules/x.yml": "x\n", "src/data.json": "{}\n" };
+    const [before, after] = stampAfter(DEPCRUISE, files, (d) => ["src/a.ts", ".shark/rules/x.yml", "src/data.json"].forEach((f) => touch(d, f)));
+    assert.equal(after, before);
+  });
+
+  test("a changed rule makes each review stale", () => {
+    const files = { ".shark/rules/x.yml": "x\n", "own/r.yml": "r\n" };
+    for (const edited of [".shark/rules/x.yml", "own/r.yml"]) {
+      const [before, after] = stampAfter("opengrep scan -f own {file}", files, (d) => write(d, { [edited]: "changed\n" }));
+      assert.notEqual(after, before, edited);
+    }
+  });
+
+  test("a configuration inside a source folder is an input", () => {
+    const [before, after] = stampAfter(DEPCRUISE, { "src/a.ts": "a\n", "src/.dependency-cruiser.json": "{}\n" }, (d) => write(d, { "src/.dependency-cruiser.json": '{"a":1}\n' }));
+    assert.notEqual(after, before);
+  });
+
+  test("a file too large to hash keeps size and time", () => {
+    const big = "x".repeat(2 * 1024 * 1024);
+    const [before, after] = stampAfter("opengrep scan -f own {file}", { "own/big.yml": big }, (d) => touch(d, "own/big.yml"));
+    assert.notEqual(after, before);
+  });
+
+  test("thousands of source files in a folder do not make the list incomplete, thousands of data files do", () => {
+    const root = folder({ "src/a.ts": "a\n" });
+    for (let i = 0; i < 6000; i++) writeFileSync(join(root, "src", `f${i}.ts`), "x\n");
+    assert.equal(analysisInputs(root, ["cat src"]).isListed, true);
+    for (let i = 0; i < 6000; i++) writeFileSync(join(root, "src", `f${i}.json`), "{}\n");
+    assert.equal(analysisInputs(root, ["cat src"]).isListed, false);
+  });
+
+  test("the stamp is computed one time for each run", () => {
+    const root = folder({ "tool.json": "a\n", "d/a.json": "a\n" });
+    const run = {};
+    const first = analysisInputs(root, [DEPCRUISE], run).stamp;
+    write(root, { "tool.json": "changed\n" });
+    assert.equal(analysisInputs(root, [DEPCRUISE], run).stamp, first, "the same run keeps its value");
+    assert.notEqual(analysisInputs(root, [DEPCRUISE], {}).stamp, first, "another run reads again");
   });
 });
