@@ -11,6 +11,7 @@ import { EMPTY_HEALTH, runHealth, sharkDataDir, switchScope } from './health'
 import { EMPTY_GRADES, nextTab, overviewTab, refreshAndFollow, refreshGrades } from './grades'
 import { fixIssueLine, healthModel, healthPanel } from './health-view'
 import { panel, type El, type PanelSpec } from './panel'
+import { liveAgents, oldestRunning, sessionLook } from './session-state'
 import { lanesPanel, sessionPanel, sonarRow, topHeader, waitingPanel, widgetLine } from './panel-views'
 
 // The side panel (`/shark-pane`): stacked blocks, like split panes in an IDE.
@@ -430,6 +431,9 @@ export const registerBoard = (on: On, chosen: Layout, openAtStart: boolean, orde
       return widgetLine(el, I, qs.length, lanes.filter(l => l.status === 'running').length, lastGate)
     }
     redrawLater($)
+    const agents = await liveAgents($)
+    const now = Date.now()
+    const look = sessionLook({ working: facts.working, needsYou: facts.needsYou, agents, oldest: oldestRunning(lanes, agents), now })
 
     // Adds a line after what the box already holds (never replaces it).
     const addLine = async (line: string) => {
@@ -468,7 +472,7 @@ export const registerBoard = (on: On, chosen: Layout, openAtStart: boolean, orde
         sessionPanel(el, I, {
           board,
           lastGate,
-          working: facts.working,
+          look,
           width,
           sonar: sonarRow(el, I, { activity, width, isRaster: e.surface === 'terminal' }),
           refresh: <el.Button key="refresh" hotkey="r" plain dimColor label="refresh" onPress={() => void refreshBoard($)} />,
@@ -503,7 +507,7 @@ export const registerBoard = (on: On, chosen: Layout, openAtStart: boolean, orde
     const model = prettyModel(await $.session.model().catch(() => '')).toUpperCase() || 'CLAUDE'
     const header = topHeader(el, {
       model,
-      working: facts.working,
+      look,
       mode: modeWord().toUpperCase(),
       modeColour: modeColour(),
       legend: lay.order.map(name => ({ name: legendName[name], colour: legendColour[name] })),

@@ -5,6 +5,7 @@ export const facts = {
   manualOperator: null as string | null, // the session where the person started shark:operator
   sharkAgents: 0, // shark:* agents that run now
   working: false, // a main-session turn runs now
+  needsYou: null as string | null, // what a prompt that waits for the person is about
 }
 
 // "claude-opus-5-5" -> "Opus 5.5"; any other name stays as it is.

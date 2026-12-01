@@ -6,6 +6,7 @@ import type { Icons } from './icons'
 import { ACCENT, AMBER, CORAL, MUTED, STEEL, VIOLET } from './palette'
 import type { El, PanelSpec } from './panel'
 import { rule, table } from './panel'
+import type { SessionLook } from './session-state'
 import { BUCKET_MS, chartCells, samplesOf, sparkText } from './sonar'
 
 // One function per block: each returns the block's PanelSpec from plain data
@@ -156,7 +157,7 @@ export function sonarRow(el: El, I: Icons, d: SonarData): RenderChildren {
 export type SessionData = {
   board: Board
   lastGate: TestRun | null // the kit's test record
-  working: boolean
+  look: SessionLook
   width: number
   sonar: RenderChildren
   refresh: RenderChildren // the refresh key, made by the board (it needs `$`)
@@ -196,6 +197,9 @@ function changedLine(el: El, I: Icons, b: Board): RenderChildren {
   )
 }
 
+const LOOK_COLOUR = { working: ACCENT, background: AMBER, needs: AMBER, idle: MUTED } as const
+const LOOK_ICON: Record<SessionLook['kind'], (I: Icons) => string> = { working: I => `${I.running} `, background: I => `${I.running} `, needs: I => `${I.warn} `, idle: () => '' }
+
 export function sessionPanel(el: El, I: Icons, d: SessionData): PanelSpec {
   const { Box, Text } = el
   const next =
@@ -209,7 +213,7 @@ export function sessionPanel(el: El, I: Icons, d: SessionData): PanelSpec {
     key: 'session',
     icon: I.session,
     title: 'SESSION',
-    status: { text: d.working ? `${I.running} working` : 'idle', colour: d.working ? ACCENT : MUTED },
+    status: { text: `${LOOK_ICON[d.look.kind](I)}${d.look.text}`, colour: LOOK_COLOUR[d.look.kind] },
     colour: ACCENT,
     hasContent: true,
     keys: d.refresh,
@@ -228,7 +232,7 @@ export function sessionPanel(el: El, I: Icons, d: SessionData): PanelSpec {
 
 export type TopData = {
   model: string
-  working: boolean
+  look: SessionLook
   mode: string
   modeColour: string
   legend: { name: string; colour: string }[]
@@ -245,7 +249,7 @@ export function topHeader(el: El, d: TopData): RenderChildren {
         <Text weight="bold" color={ACCENT}>▲ SHARK</Text>
         <Text dimColor>{' · '}</Text>
         <Text weight="bold" color={STEEL}>{d.model}</Text>
-        <Text weight="bold" color={d.working ? ACCENT : MUTED}>{d.working ? ' WORKS' : ' READY'}</Text>
+        <Text weight="bold" color={LOOK_COLOUR[d.look.kind]}>{` ${d.look.word}`}</Text>
         <Text dimColor>{' · '}</Text>
         <Text weight="bold" color={d.modeColour}>{d.mode}</Text>
       </Box>

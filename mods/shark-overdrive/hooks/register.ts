@@ -265,6 +265,13 @@ export const register: Register = (on, options) => {
     return done
   })
 
+  // The engine's own view: a prompt that waits for the person, and each change of what runs.
+  on('session.state', ($, e, next) => {
+    facts.needsYou = e.status === 'waiting' ? (e.waitingFor ?? 'input needed') : null
+    $.ui.invalidate('ui.render')
+    return next(e)
+  }).catch(($, e, next) => next(e))
+
   // Operator mode: on once shark:operator loads.
   on('skill.prompt', async ($, e, next) => {
     if (e.skill === 'shark:operator' || (e.pluginName === 'shark' && e.skill.endsWith('operator'))) {
