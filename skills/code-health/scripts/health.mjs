@@ -40,7 +40,7 @@ import { COMPLEXITY_DEFAULTS, isBlocking, isWorse, metricsOf } from "./limits.mj
 import { scanMarkers } from "./markers.mjs";
 import { cells, findRoot, projectFile, projectText, readCommands, repositories, sectionOf, unquote } from "./project.mjs";
 import { readReviewed, recordReviewed, reviewState, signatures } from "./reviewed.mjs";
-import { covers, isOnlyStep, readTestRuns, UNKNOWN } from "./test-runs.mjs";
+import { covers, isOnlyStep, isRowPart, readTestRuns, rowsOf, UNKNOWN } from "./test-runs.mjs";
 // Other skills reach languages.mjs through this shared file (.dependency-cruiser.cjs, SHARED): doctor uses them.
 export { readCommands, repositories } from "./project.mjs";
 export { coveredLanguages, isSource, LANGS, mainLanguages, SECURITY_TOOLS, securityProgram, STARTER_RULES } from "./languages.mjs";
@@ -999,10 +999,10 @@ export function testState(project) {
   return runs.some((run) => isCounted(run) && isGateRun(project, run)) ? "green" : "stale";
 }
 
-/** Whether a run counts for the state: a run of a `gate:*` row, in a project that has one. */
+/** Whether a run counts for the state: a run of a `gate:*` row, in a project that has one; never a part that is no test. */
 function isGateRun(project, run) {
   const gates = Object.keys(project.commands).filter((key) => key.startsWith("gate:"));
-  return !gates.length || gates.includes(run.name);
+  return !isRowPart(run) && (!gates.length || gates.includes(run.name));
 }
 
 const STAGED_KEPT = 20; // the staged parts that the record keeps
@@ -1067,8 +1067,7 @@ export function recordTestRun(cwd, command, output, { exit = null, ms } = {}) {
 const testRows = (project) =>
   Object.entries(project.commands)
     .filter(([key]) => isTestKey(key))
-    .flatMap(([key, cmds]) => cmds.map((c) => ({ key, command: c.split(/[<{]/)[0].trim() })))
-    .filter((row) => row.command !== "");
+    .flatMap(([key, cmds]) => cmds.flatMap((c) => rowsOf(key, c)));
 
 const realRoot = (dir) => (existsSync(dir) ? realpathSync(dir) : dir);
 

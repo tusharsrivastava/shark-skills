@@ -181,18 +181,25 @@ function runnerOf(text) {
   return { runner: "", kind: "any" };
 }
 
-/** The test run of one step, or null: its name, the kind of its summary, and what it covers. */
-function testOf({ text, dir }, rows) {
+/** Whether a step is the command of a row, also with more words; a row with a placeholder stands for any value. */
+const isRowOf = (text, { command, open }) => text === command || text.startsWith(open ? command : `${command} `);
+
+/** Whether a command has every command of the row of a key: the whole row. */
+const hasWholeRow = (steps, rows, key) => rows.filter((r) => r.key === key).every((r) => steps.some((s) => isRowOf(s.text, r)));
+
+/** The test run of one step, or null: its name, the kind of its summary, what it covers, and `part`: not the whole row. */
+function testOf({ text, dir }, rows, steps) {
   if (/\bverify-staged\.mjs\b/.test(text)) return null; // it runs tests on the staged part, and records them itself
-  const keyed = rows.find((r) => text.startsWith(r.command));
+  const keyed = rows.find((r) => isRowOf(text, r));
   const { runner, kind } = runnerOf(text);
   if (!keyed && !runner) return null;
   const own = runner === "node --test" ? 1 : runner.split(" ").length + (text.startsWith("npx ") ? 1 : 0);
   const args = text.replace(NARROW_VALUE, "").split(" ").slice(own).filter((w) => !w.startsWith("-") && !EVERYTHING.has(w));
-  return { name: keyed?.key ?? runner, kind, key: `${dir}|${text}`, dir, args, narrow: NARROW.test(` ${text}`) };
+  const part = keyed && !runner && !hasWholeRow(steps, rows, keyed.key) ? { part: true } : {};
+  return { name: keyed?.key ?? runner, base: keyed?.command ?? runner, ...part, kind, key: `${dir}|${text}`, dir, args, narrow: NARROW.test(` ${text}`) };
 }
 
-const testsOf = (command, rows, cwd) => stepsOf(command, cwd).map((step) => testOf(step, rows)).filter(Boolean);
+const testsOf = (command, rows, cwd) => stepsOf(command, cwd).map((step, _, steps) => testOf(step, rows, steps)).filter(Boolean);
 
 /**
  * The counts of each step of one kind: one summary for each step. With fewer summaries, a step that runs again and
@@ -235,6 +242,17 @@ function readCounts(counts, { isFailing, isTrouble, exit }) {
 /** A step that only reads the output of the step before it. */
 const isFilter = (text) => /^(tail|head|grep|tee|cat|sed|awk)\b/.test(text);
 
+/**
+ * The rows of one command of a `## Commands` row: one for each step, without its folder and its filters. `open` when a
+ * placeholder continues the last word of the command, so that the row stands for any value.
+ */
+export function rowsOf(key, command) {
+  const text = command.split(/[<{]/)[0];
+  const steps = stepsOf(text, "/").map((s) => s.text).filter((t) => /\w/.test(t) && !isFilter(t));
+  const isOpen = text !== command && !/\s$/.test(text);
+  return steps.map((step, i) => ({ key, command: step, open: isOpen && i === steps.length - 1 }));
+}
+
 /** Whether a command does nothing but its one test run, so that its time is the time of the run. */
 export const isOnlyStep = (command) => stepsOf(command, "/").filter((s) => /\w/.test(s.text) && !isFilter(s.text)).length === 1; // the steps hold the separators too
 
@@ -264,10 +282,13 @@ export function readTestRuns(command, output, rows = [], cwd = "/", exit = null)
 
 const globOf = (arg) => new RegExp(`^${arg.replace(/[.+^$(){}|[\]\\]/g, "\\$&").replace(/\*\*/g, "\u0000").replace(/\*/g, "[^/]*").replace(/\u0000/g, ".*")}(/.*)?$`);
 
+/** Whether a run is only a part of its row that no summary shows to be tests (D-20261201-53a2). */
+export const isRowPart = (run) => run.part === true && run.passed === null;
+
 /** Whether a run tested at least what another run tested: the same runner and folder, and all of its paths. */
 export function covers(wide, small) {
   if (wide.key === small.key) return true;
-  if (wide.narrow || wide.dir !== small.dir || wide.name !== small.name) return false;
+  if (wide.narrow || wide.dir !== small.dir || wide.name !== small.name || wide.base !== small.base) return false;
   if (!wide.args.length) return true;
   return small.args.length > 0 && small.args.every((a) => wide.args.some((w) => w === a || globOf(w).test(a)));
 }

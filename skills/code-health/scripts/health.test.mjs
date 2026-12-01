@@ -1271,3 +1271,63 @@ describe("a run with errors and no failed test", () => {
     assert.equal(staged("pytest | tail -1", "==== 3 passed in 0.1s ====\n"), "green");
   });
 });
+
+// Review 0.4.0, lane 2, F2 (D-20261201-53a2): a lint part of a gate row counted as a run of the gate.
+describe("a part of a gate row", () => {
+  const state = (dir) => testState(loadProject(dir));
+  const gate = (row, key = "gate:fast") => repo({ "a.py": SAFE, "AGENTS.md": `## Commands\n\n| Key | Command | Note |\n| --- | --- | --- |\n| \`${key}\` | ${row} | |\n` });
+  const README_ROW = "`pnpm lint && pnpm tsc --noEmit && vitest run`";
+  const afterRun = (row, command, output = "ok\n", key = undefined) => {
+    const dir = gate(row, key);
+    recordTestRun(dir, command, output, { exit: "ok" });
+    return state(dir);
+  };
+  const staged = (row, command, output = "ok\n") => {
+    const dir = gate(row);
+    const project = loadProject(dir);
+    return recordStagedRun(project, { code: stagedFingerprint(project), command, output, exit: 0, dir });
+  };
+
+  test("a part that is no runner and prints no summary does not make the code tested", () => {
+    assert.equal(afterRun(README_ROW, "pnpm lint"), "stale");
+    assert.equal(afterRun(README_ROW, "pnpm lint && pnpm tsc --noEmit"), "stale");
+    assert.equal(afterRun("`./lint.sh` and `./unit.sh`", "./lint.sh"), "stale");
+    assert.equal(afterRun("`pnpm lint && vitest run`", "pnpm lint", "ok\n", "test"), "stale", "a test row, in a project without a gate row");
+    assert.equal(staged(README_ROW, "pnpm lint"), "partial");
+  });
+
+  test("a part that is a known runner or prints a summary does", () => {
+    assert.equal(afterRun(README_ROW, "vitest run"), "green");
+    assert.equal(afterRun("`pnpm lint && pnpm vitest run`", "pnpm vitest run", " Test Files  1 passed (1)\n      Tests  3 passed (3)\n"), "green");
+    assert.equal(staged(README_ROW, "vitest run"), "green");
+  });
+
+  test("the whole row in one command always does", () => {
+    assert.equal(afterRun(README_ROW, "pnpm lint && pnpm tsc --noEmit && vitest run"), "green");
+    assert.equal(afterRun("`./lint.sh && ./unit.sh`", "./lint.sh && ./unit.sh"), "green");
+    assert.equal(staged("`./lint.sh && ./unit.sh`", "./lint.sh && ./unit.sh"), "green");
+    assert.equal(afterRun("`./gate.sh`", "./gate.sh"), "green", "a row of one command");
+    assert.equal(afterRun("`cd . && ./gate.sh`", "cd . && ./gate.sh"), "green", "a folder is no part");
+    assert.equal(afterRun("`uv run ./lint.sh && CI=1 ./unit.sh`", "uv run ./lint.sh && CI=1 ./unit.sh"), "green");
+  });
+
+  test("a part that fails is red", () => {
+    const dir = gate(README_ROW);
+    recordTestRun(dir, "pnpm lint", "boom\n", { exit: "failed" });
+    assert.equal(state(dir), "red");
+  });
+
+  test("a green part does not clear a red run of another part", () => {
+    const dir = gate("`./lint.sh && ./unit.sh`");
+    recordTestRun(dir, "./unit.sh", "boom\n", { exit: "failed" });
+    recordTestRun(dir, "./lint.sh", "ok\n", { exit: "ok" });
+    assert.equal(state(dir), "red");
+  });
+
+  test("a command that only starts with the text of a row is not the row", () => {
+    assert.equal(afterRun("`npm run test`", "npm run test:unit"), "stale");
+    assert.equal(afterRun("`make test`", "make test-lint"), "stale");
+    assert.equal(afterRun("`make test`", "make test V=1"), "green");
+    assert.equal(afterRun("`make test PATHS=<paths>`", "make test PATHS=src"), "green");
+  });
+});
