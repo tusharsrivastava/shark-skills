@@ -465,6 +465,40 @@ describe("the analyzer cache", () => {
     write(dir, { "rules.yaml": "rules: [x]\n" });
     assert.equal(counted(() => main(["diff"], dir)).length, 2, "both sides of the file: the working copy and the base");
   });
+
+  // Found 2026-12-01 (review F8): the key held only files that the row names, so a new rule in a folder, or in a
+  // configuration file that the tool finds itself, kept an old clean result.
+  const clean = `{"version":"2.1.0","runs":[{"tool":{"driver":{"name":"opengrep"}},"results":[]}]}`;
+  const bad = clean.replace('"results":[]', '"results":[{"ruleId":"sec-x","level":"error","message":{"text":"bad"},"locations":[{"physicalLocation":{"artifactLocation":{"uri":"src/a.py"},"region":{"startLine":2}}}]}]');
+  for (const [what, cmd, config] of [["a rule folder that the row names", "sh sec.sh -f rules {file}", "rules/out.json"], ["a configuration file that the tool finds", "sh sec.sh {file}", "tool.json"]]) {
+    test(`an edit of ${what}: the next check finds it, and the review is stale`, () => {
+      const dir = repo({ "src/a.py": "def a():\n    return 1\n", "sec.sh": `cat ${config}\n`, [config]: clean, ...rows(`| \`analyze:file\` | \`${cmd}\` | |\n`) });
+      write(dir, { "src/a.py": "def a():\n    return 2\n" });
+      assert.equal(main(["review"], dir).code, 0);
+      assert.deepEqual(main(["review", "--status"], dir).review.stale, []);
+      write(dir, { [config]: bad });
+      assert.deepEqual(main(["review", "--status"], dir).review.stale, ["src/a.py"]);
+      assert.deepEqual([main(["file", "src/a.py"], dir).code, main(["diff"], dir).code], [1, 1]);
+    });
+  }
+
+  test("a script of the project can read any file: its results are not cached", () => {
+    const dir = repo({ "src/a.py": SAFE, "sec.sh": "cat src/out.py\n", "src/out.py": clean, ...rows("| `analyze:file` | `sh sec.sh {file}` | |\n") });
+    write(dir, { "src/a.py": "def a():\n    return 2\n" });
+    assert.equal(main(["file", "src/a.py"], dir).code, 0);
+    write(dir, { "src/out.py": bad });
+    assert.equal(main(["file", "src/a.py"], dir).code, 1);
+  });
+
+  test("a rule folder outside .shark/rules that only the grade row names grades again", () => {
+    const dir = repo({ "a.py": SAFE, "sec.sh": `${NO_BREAKS}\n`, ".gitignore": "rules/\n", ...rows("| `analyze:full` | `sh sec.sh -f rules` | |\n") });
+    write(dir, { "rules/a.yaml": "x\n" });
+    const isStale = () => main(["grade", "--cached"], dir).grade.stale;
+    main(["grade", "--force"], dir);
+    assert.equal(isStale(), false);
+    write(dir, { "rules/new.yaml": "x\n" });
+    assert.equal(isStale(), true);
+  });
 });
 
 describe("security grade: languages no analyzer covers", () => {

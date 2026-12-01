@@ -35,6 +35,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { depcruiseToSarif, isDepcruise } from "./depcruise2sarif.mjs";
 import { importLinterToSarif, isImportLinter, unreadContracts } from "./importlinter2sarif.mjs";
+import { analysisInputs } from "./inputs.mjs";
 import { checksOf, isSource, securityGaps, starterRule } from "./languages.mjs";
 import { COMPLEXITY_DEFAULTS, isBlocking, isWorse, metricsOf } from "./limits.mjs";
 import { scanMarkers } from "./markers.mjs";
@@ -331,51 +332,22 @@ function cacheDir(project) {
   return project.gitDir ? join(project.gitDir, "shark-health") : join(project.root, ".shark", ".cache");
 }
 
-function rulesStamp(root) {
-  const dir = join(root, ".shark", "rules");
-  if (!existsSync(dir)) return "";
-  const parts = [];
-  const walk = (d) => {
-    for (const e of readdirSync(d, { withFileTypes: true })) {
-      const p = join(d, e.name);
-      if (e.isDirectory()) walk(p);
-      else parts.push(`${p}:${statSync(p).mtimeMs}:${statSync(p).size}`);
-    }
-  };
-  walk(dir);
-  return hash(parts.sort().join("\n"));
-}
-
 const EMPTY = { findings: [], functions: [], errors: [], failed: false };
 
 /**
  * The cache file of one analysis: the content (a blob id or a hash of the text), the path (the findings carry it),
- * the commands, the rules and the budgets. A change to any of them is another file.
+ * the commands, the rules, the tool configuration and the budgets. A change to any of them is another file. Null when
+ * the commands can read other files too (inputs.mjs): the result is then not cached.
  */
 function cacheFileOf(project, relPath, content, cmds) {
-  const key = [CACHE_FORMAT, content, relPath, cmds.join("\n"), rulesStamp(project.root), commandFilesStamp(project.root, cmds), JSON.stringify(project.budgets)].join("|");
-  return join(cacheDir(project), "cache", `${hash(key)}.json`);
-}
-
-/** The size and time of each file that the commands name (for example `-f rules/x.yaml`): an edited rule is another key. */
-function commandFilesStamp(root, cmds) {
-  const parts = [];
-  for (const token of new Set(cmds.join(" ").split(/\s+/).map((t) => t.replace(/^['"]|['"]$/g, "").replace(/^--?[\w-]+=/, "")))) {
-    if (!token || token.includes("{")) continue;
-    const p = resolve(root, token);
-    try {
-      const s = statSync(p);
-      if (s.isFile()) parts.push(`${token}:${s.mtimeMs}:${s.size}`);
-    } catch {
-      /* not a file */
-    }
-  }
-  return hash(parts.sort().join("\n"));
+  const inputs = analysisInputs(project.root, cmds);
+  const key = [CACHE_FORMAT, content, relPath, cmds.join("\n"), inputs.stamp, JSON.stringify(project.budgets)].join("|");
+  return inputs.isListed ? join(cacheDir(project), "cache", `${hash(key)}.json`) : null;
 }
 
 /** The cached result in `cacheFile`, or null. */
 function cached(cacheFile) {
-  if (!existsSync(cacheFile)) return null;
+  if (!cacheFile || !existsSync(cacheFile)) return null;
   try {
     return JSON.parse(readFileSync(cacheFile, "utf8"));
   } catch {
@@ -661,7 +633,7 @@ const reviewedFile = (project) => join(cacheDir(project), "reviewed.json");
 function reviewInputs(project) {
   const rows = ["analyze:file", "analyze:diff", "arch:check"].flatMap((key) => project.commands[key] ?? []);
   const accepted = loadBaseline(project.root).allow.map((a) => a.id).sort();
-  return hash(JSON.stringify([rows, project.budgets, rulesStamp(project.root), commandFilesStamp(project.root, rows), accepted]));
+  return hash(JSON.stringify([rows, project.budgets, analysisInputs(project.root, rows).stamp, accepted]));
 }
 
 /** Appends one line to `.git/shark-health/events.log`: what the review or its hook did (never in a diff). */
@@ -1197,8 +1169,7 @@ export function treeFingerprint(root) {
  */
 function inputsFingerprint(project) {
   const rows = ["analyze:full", "analyze:file", "arch:check"].flatMap((key) => project.commands[key] ?? []);
-  const accepted = loadBaseline(project.root).allow.length;
-  return hash(JSON.stringify([rows, project.budgets, rulesStamp(project.root), commandFilesStamp(project.root, rows), queuedItems(project), accepted]));
+  const accepted = loadBaseline(project.root).allow.length;  return hash(JSON.stringify([rows, project.budgets, analysisInputs(project.root, rows).stamp, queuedItems(project), accepted]));
 }
 
 /** The last grade, however old, with `stale` when its key is another one now; null without one of this format. */

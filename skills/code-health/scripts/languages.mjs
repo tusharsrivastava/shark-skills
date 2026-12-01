@@ -71,7 +71,7 @@ export const SECURITY_TOOLS = {
 };
 
 const TOOL_LANGS = { bandit: ["python"], gosec: ["go"], lizard: [] };
-const RULE_TOOLS = new Set(["opengrep", "semgrep"]);
+export const RULE_TOOLS = new Set(["opengrep", "semgrep"]);
 
 /** Whether a program measures complexity: Lizard, or a tool that is not known and names Lizard (`make lizard`). */
 function isComplexity({ name, words }) {
@@ -92,7 +92,7 @@ export function securityProgram(cmd) {
 }
 
 /** The rule files and folders that the words of a rule command name (`-f`, `--config`, `-c`). */
-function rulePaths(words) {
+export function rulePaths(words) {
   return words.flatMap((w, i) => {
     const eq = /^(--config|-f|-c)=(.+)$/.exec(w);
     if (eq) return [eq[2]];

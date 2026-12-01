@@ -100,6 +100,9 @@ function unwrap(words) {
 
 const programsIn = (text) => simpleCommands(text).flatMap(unwrap);
 
+/** Every program that a command starts, the shell's utilities too. */
+export const allPrograms = programsIn;
+
 /**
  * The programs that a command starts, without the shell's utilities.
  *
