@@ -38,7 +38,8 @@ counts, with its own project file. `hook.review: off` turns both hooks off.
 
 When the main session ends its turn with no notice and no pending task, the same hook starts `health.mjs grade` in the
 background if the last grade is stale. It costs no tokens and the turn does not wait; `hook.grade: off` turns it off, and it
-never starts before the first grade of a repository. A grade does not replace the review or the tests.
+never starts before the first grade of a repository. A grade and its analyzers end after 20 minutes, and no second one
+starts while one lives. A grade does not replace the review or the tests.
 
 The review prints its result and the next step:
 

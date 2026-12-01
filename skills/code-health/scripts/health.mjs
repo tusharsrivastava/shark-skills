@@ -212,6 +212,33 @@ function addOutput(side, cmd, f, { timedOut, budgets, cwd }) {
   if (out.error) failed(side, cmd, out.error);
 }
 
+const ROW_LIMIT_MS = 10 * 60_000;
+const HAS_GROUPS = process.platform !== "win32";
+
+/** The shell text that ends the process group of the shell when this process is gone (killed, or stopped by the user). */
+const WATCHER = `( while kill -0 ${process.pid}; do sleep 1; done; kill -KILL -$$ ) > /dev/null 2>&1 &`;
+
+/**
+ * Runs shell parts at the same time, in a process group of their own, and waits for them. True when the time was over.
+ * No analyzer outlives the limit or this process; Windows has no process groups, so there only the shell ends.
+ */
+function runParts(parts, { cwd, env, timeoutMs }) {
+  const started = parts.map((part) => `${part}\nparts="$parts $!"`);
+  const script = [...started, ...(HAS_GROUPS ? [WATCHER, "watcher=$!"] : []), "wait $parts", ...(HAS_GROUPS ? ["kill $watcher"] : [])].join("\n");
+  const r = spawnSync("sh", ["-c", script], { cwd, env, encoding: "utf8", timeout: timeoutMs, killSignal: "SIGKILL", detached: HAS_GROUPS });
+  const timedOut = r.error?.code === "ETIMEDOUT" || r.signal === "SIGKILL";
+  if (timedOut && HAS_GROUPS && r.pid) endGroup(r.pid);
+  return timedOut;
+}
+
+function endGroup(pid) {
+  try {
+    process.kill(-pid, "SIGKILL");
+  } catch {
+    /* every process of the group ended */
+  }
+}
+
 /** Programs that only read the code, so their order does not matter. */
 const ANALYZERS = /^(opengrep|semgrep|lizard)\s[^;&|\n]*$/;
 
@@ -238,7 +265,7 @@ function groupsOf(cmds, sides) {
  * @returns {{ log: object, errors: string[], failedCmds: string[], failed: boolean }[]} One result for each side:
  *   `failedCmds` is the command of each error; `failed` when no command gave a log.
  */
-export function runSides(cmds, sides, { cwd, timeoutMs = 600000, budgets = DEFAULT_BUDGETS, env = toolEnv() } = {}) {
+export function runSides(cmds, sides, { cwd, timeoutMs = ROW_LIMIT_MS, budgets = DEFAULT_BUDGETS, env = toolEnv() } = {}) {
   const deadline = Date.now() + timeoutMs;
   const res = sides.map(() => ({ logs: [], errors: [], failedCmds: [], duplicateRate: null }));
   const tmp = mkdtempSync(join(tmpdir(), "shark-health-"));
@@ -251,8 +278,7 @@ export function runSides(cmds, sides, { cwd, timeoutMs = 600000, budgets = DEFAU
       }
       const file = (i, k, name) => join(tmp, `${name}-${i}-${k}`);
       const parts = group.flatMap(([cmd, i]) => sides.map((vars, k) => shellPart(cmd, vars, (name) => file(i, k, name))));
-      const r = spawnSync("sh", ["-c", `${parts.join("\n")}\nwait`], { cwd, env, encoding: "utf8", timeout: left, killSignal: "SIGKILL" });
-      const timedOut = r.error?.code === "ETIMEDOUT" || r.signal === "SIGKILL";
+      const timedOut = runParts(parts, { cwd, env, timeoutMs: left });
       for (const [cmd, i] of group) res.forEach((side, k) => addOutput(side, cmd, (name) => file(i, k, name), { timedOut, budgets, cwd }));
     }
   } finally {
@@ -709,11 +735,12 @@ function trackedSources(project) {
   return withoutGenerated(project.root, (git(project.root, ["ls-files"]) ?? "").split("\n").filter((p) => p && isSource(p)));
 }
 
-function fullFindings(project) {
+/** The result of the full scan, or null without a row. `timeLeft` gives the limit in ms of the next run; undefined is the default. */
+function fullFindings(project, timeLeft = () => undefined) {
   const full = project.commands["analyze:full"];
   const read = (f) => (existsSync(join(project.root, f)) ? readFileSync(join(project.root, f), "utf8") : null);
   if (full) {
-    const run = runRow(full, {}, { cwd: project.root, budgets: project.budgets });
+    const run = runRow(full, {}, { cwd: project.root, budgets: project.budgets, timeoutMs: timeLeft() });
     const fns = functionKeys(functionsOf(run.log, { root: project.root }), read);
     const flat = fingerprint(flatten(run.log, { root: project.root }), read, fns);
     const marked = generatedPaths(project.root, [...new Set([...flat, ...fns].map((x) => x.file))]);
@@ -725,7 +752,7 @@ function fullFindings(project) {
   const files = trackedSources(project);
   const out = { findings: [], functions: [], errors: [], failedCmds: [], failed: false, isMeasured: files.length === 0 && cmds.some((c) => checksOf(c).complexity) };
   for (const f of files) {
-    const r = analyzeFile(project, f, { cmds });
+    const r = analyzeFile(project, f, { cmds, timeoutMs: timeLeft() });
     out.isMeasured ||= r.isMeasured;
     out.findings.push(...r.findings);
     out.functions.push(...r.functions);
@@ -1185,20 +1212,42 @@ function lastGrade(file, key) {
 
 /** The file that names the process of a running grade. */
 const gradeRunFile = (project) => join(cacheDir(project), "grade-run.json");
-const GRADE_RUN_MS = 10 * 60_000; // longer than any scan: after it, the pid can belong to another process
+/** The total limit of a grade (decision 4ab5): its two rows of ROW_LIMIT_MS. All its commands end by then. */
+const GRADE_LIMIT_MS = 2 * ROW_LIMIT_MS;
+const GRADE_END_MS = 60_000; // the time that a grade needs after its last command
 
-/** Whether a grade of this repository runs now: its process lives. */
-function isGrading(project) {
+/** The recorded run { pid, at }, or null without one or with a broken file. */
+function gradeRun(project) {
   try {
-    const run = JSON.parse(readFileSync(gradeRunFile(project), "utf8"));
-    process.kill(run.pid, 0);
-    return Date.now() - run.at < GRADE_RUN_MS;
+    return JSON.parse(readFileSync(gradeRunFile(project), "utf8"));
   } catch {
-    return false; // no run, a broken file, or a process that ended
+    return null;
   }
 }
 
-const recordGradeRun = (project, pid) => writeJson(gradeRunFile(project), { pid, at: Date.now() });
+/** Whether a grade of this repository runs now: its process lives, and the total limit is not over (the pid can then be another process). */
+function isGrading(project) {
+  try {
+    const run = gradeRun(project);
+    process.kill(run.pid, 0);
+    return Date.now() - run.at < GRADE_LIMIT_MS + GRADE_END_MS;
+  } catch {
+    return false; // no run, or a process that ended
+  }
+}
+
+/** Records the run of a process, and returns the record. */
+function recordGradeRun(project, pid) {
+  const run = { pid, at: Date.now() };
+  writeJson(gradeRunFile(project), run);
+  return run;
+}
+
+/** Removes the run file when it still holds this run; another grade owns it otherwise. */
+function removeGradeRun(project, own) {
+  const run = gradeRun(project);
+  if (run?.pid === own.pid && run.at === own.at) rmSync(gradeRunFile(project), { force: true });
+}
 
 /** Starts `health.mjs grade` as a process that outlives this one; its pid, or undefined when it did not start. */
 function spawnGrade(project) {
@@ -1218,7 +1267,7 @@ export function startGrade(project, start = spawnGrade) {
   if (!last?.stale || isGrading(project)) return false;
   const pid = start(project);
   if (pid === undefined) return false;
-  recordGradeRun(project, pid);
+  if (gradeRun(project)?.pid !== pid) recordGradeRun(project, pid); // the process can have recorded itself already
   return true;
 }
 
@@ -1251,8 +1300,8 @@ function issueMarkers(project) {
  * without data; a failed security command, or none, leaves security without data: a scan that did not run never counts
  * as "no findings".
  */
-function addFullScan(project, inputs, notVerified) {
-  const full = fullFindings(project);
+function addFullScan(project, inputs, notVerified, timeLeft) {
+  const full = fullFindings(project, timeLeft);
   if (!full) return;
   const key = project.commands["analyze:full"] ? "analyze:full" : "analyze:file";
   const hasSecurity = project.commands[key].some((c) => checksOf(c).security);
@@ -1270,13 +1319,13 @@ function addFullScan(project, inputs, notVerified) {
   else inputs.securityFindings = full.findings.filter((f) => category(f) === "sec");
 }
 
-/** The facts that grade() scores: null for a dimension that has no data. */
-function gradeInputs(project, notVerified) {
+/** The facts that grade() scores: null for a dimension that has no data. `timeLeft` gives the limit in ms of the next run. */
+function gradeInputs(project, notVerified, timeLeft) {
   const inputs = { functions: null, securityFindings: null, archBreaks: null, queued: queuedItems(project), accepted: null, markers: issueMarkers(project), failures: {}, absent: {} };
-  addFullScan(project, inputs, notVerified);
+  addFullScan(project, inputs, notVerified, timeLeft);
   const arch = project.commands["arch:check"];
   if (arch) {
-    const run = runRow(arch, {}, { cwd: project.root, budgets: project.budgets });
+    const run = runRow(arch, {}, { cwd: project.root, budgets: project.budgets, timeoutMs: timeLeft() });
     if (run.errors.length) {
       notVerified.push(...run.errors);
       inputs.failures.architecture = run.errors.join("; ");
@@ -1294,17 +1343,20 @@ function gradeKey(project) {
   return { format: GRADE_FORMAT, head, tree: treeFingerprint(project.root), inputs: inputsFingerprint(project) };
 }
 
-/** The inputs of a grade; while the scan runs, the run file names this process. */
-function scanForGrade(project, notVerified) {
-  recordGradeRun(project, process.pid);
+/** The inputs of a grade; while the scan runs, the run file names this process, unless another grade owns it. */
+function scanForGrade(project, notVerified, limitMs) {
+  const deadline = Date.now() + limitMs;
+  const timeLeft = () => Math.min(ROW_LIMIT_MS, deadline - Date.now());
+  const isOther = isGrading(project) && gradeRun(project)?.pid !== process.pid;
+  const own = isOther ? null : recordGradeRun(project, process.pid);
   try {
-    return gradeInputs(project, notVerified);
+    return gradeInputs(project, notVerified, timeLeft);
   } finally {
-    rmSync(gradeRunFile(project), { force: true });
+    if (own) removeGradeRun(project, own);
   }
 }
 
-export function cmdGrade(project, { force = false, cachedOnly = false } = {}) {
+export function cmdGrade(project, { force = false, cachedOnly = false, limitMs = GRADE_LIMIT_MS } = {}) {
   const file = join(cacheDir(project), "grade.json");
   const key = gradeKey(project);
   if (cachedOnly) return lastGradeResult(project, lastGrade(file, key));
@@ -1315,7 +1367,7 @@ export function cmdGrade(project, { force = false, cachedOnly = false } = {}) {
     return { code: EXIT.CLEAN, grade: graded, text: gradeText(graded) };
   }
   const notVerified = [];
-  const inputs = scanForGrade(project, notVerified);
+  const inputs = scanForGrade(project, notVerified, limitMs);
   const result = { ...grade(inputs, project.budgets), ...key, at: Date.now(), notVerified };
   if (Object.keys(inputs.failures).length) rmSync(file, { force: true });
   else writeJson(file, result);

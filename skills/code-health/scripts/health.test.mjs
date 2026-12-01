@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { DEFAULT_BUDGETS, delta, digest, functionKeys, generatedPaths, handoffFacts, lastTestRun, loadProject, main, projectOptedIn, readBudgets, readCommands, recordTestRun, runRow, startGrade, testState } from "./health.mjs";
+import { cmdGrade, DEFAULT_BUDGETS, delta, digest, functionKeys, generatedPaths, handoffFacts, lastTestRun, loadProject, main, projectOptedIn, readBudgets, readCommands, recordTestRun, runRow, startGrade, testState } from "./health.mjs";
 
 const SCRIPT = fileURLToPath(new URL("./health.mjs", import.meta.url));
 const SAST = fileURLToPath(new URL("./testdata/fake-sast.mjs", import.meta.url));
@@ -963,6 +963,43 @@ describe("startGrade", () => {
     assert.equal(startGrade(loadProject(failed), () => undefined), false, "the process did not start");
     assert.equal(running(failed), false);
   });
+  // Found 2026-12-01 (review F7, decision 4ab5): a second grade started after 10 minutes while the first one lived, and a
+  // grade that ended removed the run file of another.
+  const runFile = (dir) => join(dir, ".git/shark-health/grade-run.json");
+  const recordRun = (dir, pid, minutesAgo) => writeFileSync(runFile(dir), JSON.stringify({ pid, at: Date.now() - minutesAgo * 60_000 }));
+  test("the live process of a grade blocks the next one until the total limit; after it, the pid can be another process", () => {
+    const dir = graded();
+    recordRun(dir, process.ppid, 11);
+    assert.equal(run(dir), false);
+    recordRun(dir, process.ppid, 22);
+    assert.equal(run(dir), true);
+  });
+  test("a grade keeps the run file of another live grade, and removes its own", () => {
+    const dir = graded();
+    recordRun(dir, process.ppid, 1);
+    const other = readFileSync(runFile(dir), "utf8");
+    main(["grade", "--force"], dir);
+    assert.equal(readFileSync(runFile(dir), "utf8"), other);
+    recordRun(dir, spawnSync("true").pid, 1);
+    main(["grade", "--force"], dir);
+    assert.equal(existsSync(runFile(dir)), false);
+  });
+  test("a run file that another grade writes during this one stays", () => {
+    const later = { pid: process.ppid, at: 1 };
+    const dir = graded({ "arch.sh": `printf '%s' '${JSON.stringify(later)}' > .git/shark-health/grade-run.json\n${NO_BREAKS}\n`, "AGENTS.local.md": rows()["AGENTS.local.md"].replace(NO_BREAKS, "sh arch.sh") });
+    assert.deepEqual(JSON.parse(readFileSync(runFile(dir), "utf8")), later);
+  });
+  test("one limit for all checks of a grade: a check after it is not performed, and none runs for a full row limit each", () => {
+    const slow = rows(`| \`analyze:full\` | \`sleep 48\` | |\n`)["AGENTS.local.md"].replace(NO_BREAKS, "sleep 48");
+    const dir = repo({ "a.py": SAFE, "AGENTS.local.md": slow });
+    const t0 = Date.now();
+    const g = cmdGrade(loadProject(dir), { force: true, limitMs: 1500 }).grade;
+    assert.ok(Date.now() - t0 < 30_000, "one limit, not one for each row");
+    assert.equal(g.overall, null);
+    assert.ok(g.notVerified.every((x) => /timed out/.test(x)) && g.notVerified.length === 2, g.notVerified.join());
+    assert.equal(existsSync(runFile(dir)), false);
+  });
+
   test("the real run writes a grade of the code as it is now", async () => {
     const dir = graded();
     assert.equal(startGrade(loadProject(dir)), true);
@@ -1250,6 +1287,41 @@ describe("a row of analyzers", () => {
     assert.equal(r.errors.length, 2);
     assert.equal(r.failed, false);
     assert.deepEqual(r.failedCmds, ["lizard wait", "opengrep-missing scan"]);
+  });
+});
+
+// Found 2026-12-01 (review F7): only the shell of a row was killed, and its analyzers ran on.
+describe("the processes of a row", { skip: process.platform === "win32" }, () => {
+  const isAlive = (pid) => {
+    try {
+      process.kill(pid, 0);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  const until = async (check, ms) => {
+    const end = Date.now() + ms;
+    while (!check() && Date.now() < end) await new Promise((r) => setTimeout(r, 100));
+    return check();
+  };
+  const ANALYZER = "sh -c 'sleep 47 & echo $! > child.tmp; mv child.tmp child; wait'";
+  const childOf =(dir) => Number(readFileSync(join(dir, "child"), "utf8"));
+
+  test("a row that times out ends its analyzers and their children", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "health-kill-"));
+    dirs.push(dir);
+    const r = runRow([ANALYZER], {}, { cwd: dir, timeoutMs: 3000 });
+    assert.match(r.errors[0], /timed out/);
+    assert.ok(await until(() => !isAlive(childOf(dir)), 5000));
+  });
+
+  test("a killed health.mjs leaves no analyzer behind", async () => {
+    const dir = repo({ "a.py": SAFE, "slow.sh": `${ANALYZER}\n`, ...rows("| `analyze:full` | `sh slow.sh` | |\n") });
+    const grade = spawn(process.execPath, [SCRIPT, "grade", "--force"], { cwd: dir, stdio: "ignore" });
+    assert.ok(await until(() => existsSync(join(dir, "child")), 30_000), "the analyzer runs");
+    grade.kill("SIGKILL");
+    assert.ok(await until(() => !isAlive(childOf(dir)), 15_000));
   });
 });
 
