@@ -140,6 +140,31 @@ describe("a summary without a failed test, in a run that failed", () => {
     assert.equal(isGreen(runOf("pytest | tail", "==== 3 passed, 1 xfailed, 1 warning in 0.1s ====\n")), true);
   });
 
+  const PARTS = {
+    "node with the pass line only": ["node --test | tail", "ℹ pass 3\n"],
+    "node with the fail line only": ["node --test | tail", "ℹ fail 0\n"],
+    "TAP with the pass line only": ["node --test --test-reporter=tap | tail", "# pass 3\n"],
+    "TAP with the fail line only": ["node --test --test-reporter=tap | tail", "# fail 0\n"],
+    "bun with the pass line only": ["bun test | tail", " 3 pass\n"],
+    "vitest with no Tests line": ["npx vitest run | tail", " Test Files  3 passed (3)\n"],
+    "jest with no Tests line": ["npx jest | tail", "Test Suites: 3 passed, 3 total\n"],
+  };
+  for (const [name, [command, output]] of Object.entries(PARTS)) {
+    test(`a part of a summary through a pipe is not green: ${name}`, () => {
+      const run = runOf(command, output);
+      assert.deepEqual([run.cut, run.failing, isGreen(run)], [true, false, false]);
+    });
+  }
+
+  test("a part of a summary with its own exit code ok is green", () => {
+    assert.equal(isGreen(runOf("node --test", "ℹ pass 3\n", "ok")), true);
+    assert.equal(isGreen(runOf("npx vitest run", " Test Files  3 passed (3)\n", "ok")), true);
+  });
+
+  test("a red summary is red also with exit ok", () => {
+    assert.equal(runOf("node --test", "ℹ pass 3\nℹ fail 1\n", "ok").failed, 1);
+  });
+
   // The refuter's narrowing: these have no summary that a reader knows, so they were never green.
   test("pytest -q and go test without -v stay as they were", () => {
     assert.deepEqual(readTestRun("3 passed, 2 errors in 0.50s\n"), { passed: null, failed: null, cut: true, failing: false });

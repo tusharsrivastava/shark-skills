@@ -43,7 +43,7 @@ const summaryLines = (...fields) => (t) => {
 };
 
 /** A field of a summary that is one number on a line of its own. */
-const field = (key, line) => ({ line, [key]: line });
+const field = (key, line) => ({ line, [key]: line, required: key !== "broken" });
 
 /** go test -v has no summary: one line for each test, and one for each package that failed or did not build. */
 function goSummary(t) {
@@ -66,7 +66,7 @@ const READERS = [
     kind: "vitest",
     read: summaryLines(
       { line: /^\s*Test Files\s+\d+ /, broken: /(\d+) failed/, required: true },
-      { line: /^\s*Tests\s+\d+ /, passed: /(\d+) passed/, failed: /(\d+) failed/ },
+      { line: /^\s*Tests\s+\d+ /, passed: /(\d+) passed/, failed: /(\d+) failed/, required: true },
       { line: /^\s*(Type )?Errors\s+\d+ error/, broken: /(\d+) error/ },
     ),
     time: /^\s*Duration\s+([\d.]+)(ms|s)\b/gm,
@@ -76,7 +76,7 @@ const READERS = [
     kind: "jest",
     read: summaryLines(
       { line: /^Test Suites:\s+/, broken: /(\d+) failed/, required: true },
-      { line: /^Tests:\s+/, passed: /(\d+) passed/, failed: /(\d+) failed/ },
+      { line: /^Tests:\s+/, passed: /(\d+) passed/, failed: /(\d+) failed/, required: true },
     ),
     time: /^Time:\s+([\d.]+) ?(ms|s)\b/gm,
   },
