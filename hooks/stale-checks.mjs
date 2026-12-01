@@ -42,13 +42,15 @@ function checkedSteps(steps) {
 /** What the command does that this hook checks: "commit", "push", "pr". */
 export const kindsOf = (command) => [...new Set(checkedSteps(gitStepsOf(stepsOf(command, "/"))).map(({ kind }) => kind))];
 
-function git(cwd, args) {
+function gitOutput(cwd, args) {
   const r = spawnSync("git", args, { cwd, encoding: "utf8" });
-  return r.status === 0 ? r.stdout.trim() : "";
+  return r.status === 0 ? r.stdout : "";
 }
 
+const git = (cwd, args) => gitOutput(cwd, args).trim();
+
 /** The paths that a git list gives. */
-const paths = (root, args) => git(root, args).split("\n").filter(Boolean);
+const paths = (root, [name, ...args]) => gitOutput(root, [name, "-z", ...args]).split("\0").filter(Boolean);
 const untrackedPaths = (root) => paths(root, ["ls-files", "--others", "--exclude-standard"]);
 const changedPaths = (root, ...args) => paths(root, ["diff", "--name-only", "--no-renames", ...args]);
 

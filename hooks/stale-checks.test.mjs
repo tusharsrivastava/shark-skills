@@ -427,6 +427,18 @@ describe("the commit gate", () => {
       git(dir, "reset", "-q");
       assert.equal(await commit(dir, 'git add "src/q.py" && git commit -m x'), null);
     });
+    test("C15: a file name that git quotes is still checked", async () => {
+      const dir = work();
+      write(dir, { "src/café.py": SAFE });
+      tested(reviewed(dir));
+      git(dir, "reset", "-q");
+      assert.match((await commit(dir, "git add src/q.py && git commit -m x"))?.reason ?? "silent", /git add in its own command/);
+      const named = idle();
+      write(named, { "src/café.py": SAFE });
+      git(named, "add", "-A");
+      recordTestRun(named, "pytest", "==== 1 failed in 0.1s ====");
+      assert.match((await commit(named))?.reason ?? "silent", /tests fail/);
+    });
   });
 
   test("a review that cannot run does not lock the commit: the second try asks", async () => {
