@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { appendFileSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, describe, test } from "node:test";
@@ -105,6 +105,36 @@ describe("fold", () => {
 });
 
 describe("render", () => {
+  // Owner decision 0103: the first answer counts, a superseded entry stays superseded, list prints the conflict.
+  describe("two branches that closed one entry (merge=union keeps both lines)", () => {
+    const e = (o) => JSON.stringify({ v: 1, at: "2026-12-01T00:00:00Z", ...o });
+    const ask = e({ id: "D-1", op: "ask", question: "q" });
+
+    test("the first answer counts; the second is kept as a conflict", () => {
+      const [d] = fold([ask, e({ id: "D-1", op: "answer", answer: "yes", by: "owner" }), e({ id: "D-1", op: "answer", answer: "no", by: "ann" })].join("\n")).decisions;
+      assert.deepEqual([d.status, d.answer], ["answered", "yes"]);
+      assert.deepEqual(d.conflicts.map((c) => [c.op, c.answer, c.by]), [["answer", "no", "ann"]]);
+    });
+
+    test("an answer after a supersede does not bring the entry back", () => {
+      const old = fold([ask, e({ id: "D-2", op: "decide", question: "q2", answer: "a", supersedes: "D-1" }), e({ id: "D-1", op: "answer", answer: "late" })].join("\n")).decisions[0];
+      assert.deepEqual([old.status, old.supersededBy, old.answer], ["superseded", "D-2", undefined]);
+      assert.equal(old.conflicts.length, 1);
+    });
+
+    test("a withdraw after an answer is a conflict too, and list prints each conflict", () => {
+      const cwd = repo();
+      const id = ok(cwd, "ask", "--question", "Cap?");
+      ok(cwd, "answer", id, "--answer", "yes");
+      appendFileSync(join(cwd, STORE), `${e({ id, op: "answer", answer: "no", by: "ann" })}\n${e({ id, op: "withdraw", reason: "moot" })}\n`);
+      const listed = ok(cwd, "list");
+      assert.match(listed, /answered .*Cap\?  -> yes/);
+      assert.match(listed, /conflict: answer "no" by ann/);
+      assert.match(listed, /conflict: withdraw "moot"/);
+      assert.equal(JSON.parse(ok(cwd, "list", "--json"))[0].conflicts.length, 2);
+    });
+  });
+
   test("Markdown for people: open questions first, then the decisions, newest first", () => {
     const cwd = repo();
     const a = ok(cwd, "decide", "--question", "Grade cap", "--answer", "C in the kit");
