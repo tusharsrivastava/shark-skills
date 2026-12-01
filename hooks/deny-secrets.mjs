@@ -7,6 +7,8 @@ import { isMain } from "../skills/code-health/scripts/main.mjs";
 
 const EXAMPLE_FILES = ["*.example", "*.sample", "*.template"];
 const DEBUGGER_TOOL = /^mcp__.*mcp-debugger.*__/;
+/** The document reader of shark-overdrive: a mod's tool is `mcp__<plugin>__<name>`, a plugin's server has a prefix. */
+const READER_TOOL = /^mcp__(plugin_.+_)?shark-overdrive__show_document$/;
 const FILE_TOOLS = { Read: "file_path", Edit: "file_path", MultiEdit: "file_path", Write: "file_path", NotebookEdit: "notebook_path" };
 
 export function globToRegExp(glob) {
@@ -181,14 +183,20 @@ function checker(projectDir, cwd) {
   };
 }
 
+/** The file that a call of a file tool or of the document reader names, or undefined. The reader takes `@path` and quotes. */
+function filePathOf(tool, args) {
+  if (FILE_TOOLS[tool]) return args[FILE_TOOLS[tool]];
+  if (!READER_TOOL.test(tool) || typeof args.path !== "string") return undefined; // the reader refuses a call without a path
+  return args.path.trim().replace(/^@/, "").replace(/^(["'])(.*)\1$/, "$2");
+}
+
 export function decide(input, projectDir) {
   const cwd = input.cwd || projectDir;
   const check = checker(projectDir, cwd);
   const tool = input.tool_name;
   const args = input.tool_input || {};
-  if (FILE_TOOLS[tool]) {
-    const path = args[FILE_TOOLS[tool]];
-    if (!path) return null;
+  const path = filePathOf(tool, args);
+  if (path) {
     const hit = check.path(path);
     return hit ? { tool, path, ...hit } : null;
   }

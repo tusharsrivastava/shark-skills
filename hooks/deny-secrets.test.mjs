@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, describe, test } from "node:test";
@@ -220,6 +220,30 @@ describe("Bash: a wildcard that the shell can expand (review 1, lane 1 F1)", () 
 
   test("a name that is written out stays blocked in inert text", () => {
     for (const command of ["sed 's/.env//' notes.txt", "python3 - <<'EOF'\nimport re\nre.sub(r'.*', '', open('.env').read())\nEOF"]) assert.ok(call(dir, "Bash", { command }), command);
+  });
+});
+
+describe("the document reader of shark-overdrive (review 1, lane 6 F1, decision fa90)", () => {
+  const dir = project({ "AGENTS.md": "## Secrets\n\n- Never read or write: `vault/*`.\n" });
+  const matchers = JSON.parse(readFileSync(new URL("./hooks.json", import.meta.url), "utf8")).hooks.PreToolUse
+    .filter((entry) => entry.hooks.some((h) => h.args.some((a) => a.endsWith("/deny-secrets.mjs"))))
+    .map((entry) => new RegExp(`^(?:${entry.matcher})$`));
+  for (const tool of ["mcp__shark-overdrive__show_document", "mcp__plugin_shark-overdrive_shark-overdrive__show_document"]) {
+    test(`hooks.json sends ${tool} to the guard`, () => assert.ok(matchers.some((m) => m.test(tool))));
+    for (const path of ["vault/prod.md", "@vault/prod.md", "'vault/prod.md'", '@"vault/prod.md"', " vault/prod.md ", "docs/../vault/prod.md", join(dir, "vault/prod.md")]) {
+      test(`${tool} on ${JSON.stringify(path.replace(dir, "<root>"))} is blocked`, () => assert.equal(call(dir, tool, { path })?.pattern, "vault/*"));
+    }
+    test(`${tool} on an ordinary document is allowed`, () => {
+      assert.equal(call(dir, tool, { path: "docs/spec.md" }), null);
+      assert.equal(call(dir, tool, {}), null);
+    });
+  }
+  test("a relative path is read from the cwd", () => {
+    const input = { cwd: join(dir, "vault"), tool_name: "mcp__shark-overdrive__show_document", tool_input: { path: "prod.md" } };
+    assert.equal(decide(input, dir)?.pattern, "vault/*");
+  });
+  test("a tool with the same short name on another server is not the reader", () => {
+    assert.equal(call(dir, "mcp__other__show_document", { path: "vault/prod.md" }), null);
   });
 });
 
