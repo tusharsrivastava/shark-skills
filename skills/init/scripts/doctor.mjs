@@ -110,12 +110,15 @@ function toolFix(tool, data) {
   return { kind: "install", command: `sh "${join(PLUGIN_ROOT, "skills/init/scripts/install-tools.sh")}" --dir "${data}" ${tool}`, scope: "shark tool folder" };
 }
 
-/** The check of the one machine need of install-tools.sh: python3 3.9 or later, with the venv module. */
-function checkPythonVenv(env) {
+/**
+ * The check of the one machine need of install-tools.sh: python3 3.9 or later, with the venv module. Without it the item
+ * has the status `lacking`: the worst status of the items whose install needs it, so a warn (bandit) never becomes more.
+ */
+function checkPythonVenv(env, lacking) {
   const r = run("python3", ["-c", "import sys, venv, ensurepip; print(sys.version.split()[0]); sys.exit(0 if sys.version_info >= (3, 9) else 3)"], { env });
   if (r.ok) return item("tools", "python3 venv", "ok", `python3 ${versionOf(r.out)} with venv: install-tools.sh makes the shark environment`);
   const why = r.missing ? "python3 not found" : r.status === 3 ? `python3 ${versionOf(r.out)} is older than 3.9` : "python3 has no venv module";
-  return item("tools", "python3 venv", "missing", `${why}: Lizard, debugpy and bandit install into a shark virtual environment`, {
+  return item("tools", "python3 venv", lacking, `${why}: Lizard, debugpy and bandit install into a shark virtual environment`, {
     kind: "install", command: "Install Python 3.9 or later with venv (Debian and Ubuntu: the python3-venv package)", scope: "machine",
   });
 }
@@ -577,8 +580,9 @@ export function doctor(root, opts = {}) {
   const langs = detectLanguages(files);
   const checks = [...checkDebugger(root, langs, o), ...checkCodeHealth(root, langs, { ...o, files })];
   // install-tools.sh needs python3 with venv only for Lizard, debugpy and bandit.
-  const needsVenv = checks.some((i) => i.fix?.command.includes("install-tools.sh") && / (lizard|debugpy|bandit)(;|$)/.test(i.fix.command));
-  const items = [...(needsVenv ? [checkPythonVenv(env)] : []), ...checks, ...checkOverdrive({ ...o, root }), ...checkGuards(root, files)];
+  const needVenv = checks.filter((i) => i.fix?.command.includes("install-tools.sh") && / (lizard|debugpy|bandit)(;|$)/.test(i.fix.command));
+  const lacking = needVenv.every((i) => i.status === "warn") ? "warn" : "missing";
+  const items = [...(needVenv.length ? [checkPythonVenv(env, lacking)] : []), ...checks, ...checkOverdrive({ ...o, root }), ...checkGuards(root, files)];
   const count = (s) => items.filter((i) => i.status === s).length;
   return {
     root,

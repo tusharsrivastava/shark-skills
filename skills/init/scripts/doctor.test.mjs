@@ -408,6 +408,18 @@ describe("security analyzer for each main language", () => {
     const r = doctor(repo({ ...pyFiles, "AGENTS.md": AGENTS(row) }), { env: bin({}, { data: tmp() }), smoke: false });
     assert.ok(byItem(r, "python3 venv"));
   });
+  // D-20261201-09a1: a security item is only a warn, so what its install needs is not more than that.
+  test("no python3: only a warn while bandit is the one install that needs it, missing when debugpy needs it too", () => {
+    const files = { ...pyFiles, "AGENTS.md": AGENTS("| `analyze:full` | `bandit -f sarif -q -r .` | |") };
+    const missing = doctor(repo(files), { env: bin({}), smoke: false });
+    assert.equal(byItem(missing, "python: debugpy").status, "missing");
+    assert.equal(byItem(missing, "python3 venv").status, "missing");
+    const dir = repo({ ...files, ".venv/bin/python": "#!/bin/sh\necho 1.8.22\n" });
+    chmodSync(join(dir, ".venv/bin/python"), 0o755);
+    const suggested = doctor(dir, { env: bin({}), smoke: false });
+    assert.equal(byItem(suggested, "python: debugpy").status, "ok");
+    assert.equal(byItem(suggested, "python3 venv").status, "warn");
+  });
   test("a language with no tested analyzer: warn that security is not checked, and how to add rules", () => {
     const r = doctor(repo({ "a.rs": "fn a() {}\n", "b.rs": "fn b() {}\n", "c.rs": "fn c() {}\n" }), { env: bin({}), smoke: false });
     assert.equal(sec(r, "rust").status, "warn");
