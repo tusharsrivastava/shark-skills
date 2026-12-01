@@ -748,6 +748,28 @@ describe("the known-issues scan", () => {
   });
 });
 
+// Round 2 lane 3 FYI1, row H1: git quotes a non-ASCII name in a list without -z.
+describe("H1: a file name that git quotes", () => {
+  test("the review lists it, tracked and new", () => {
+    const dir = repo({ "src/café.py": SAFE });
+    write(dir, { "src/café.py": `${SAFE}# edited\n`, "src/é new.py": UNSAFE });
+    const r = main(["review", "--base", "HEAD"], dir);
+    assert.deepEqual([...r.files].sort(), ["src/café.py", "src/é new.py"]);
+    assert.equal(r.findings[0]?.file, "src/é new.py");
+  });
+  test("the baseline holds its findings", () => {
+    const dir = repo({ "src/café.py": UNSAFE });
+    main(["baseline", "record"], dir);
+    assert.match(readFileSync(join(dir, ".shark", "health-baseline.json"), "utf8"), /src\/café\.py/);
+  });
+  test("the known-issues scan reads it, tracked and new", () => {
+    const marker = `# ${"FIXME"}: x\n`;
+    const dir = repo({ "src/café.py": marker, ...ARCH_OK });
+    write(dir, { "é.py": marker });
+    assert.match(dimOf(main(["grade", "--force"], dir).grade, "known issues").reason, /^2 marked in code/);
+  });
+});
+
 // Seen 2026-11-30: the key held HEAD and the working tree only, so a changed row in a file that git ignores kept an
 // old A+ after the architecture check was broken.
 describe("the grade cache and the files that git ignores", () => {

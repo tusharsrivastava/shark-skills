@@ -549,11 +549,9 @@ export function digest(findings, { scope, budgets = DEFAULT_BUDGETS, notVerified
 
 function changedFiles(project, base) {
   const { root } = project;
-  const tracked = git(root, ["diff", "--name-only", "--no-renames", base]) ?? "";
-  const untracked = git(root, ["ls-files", "--others", "--exclude-standard"]) ?? "";
-  const files = [...new Set([...tracked.split("\n"), ...untracked.split("\n")])]
-    .map((s) => s.trim())
-    .filter((p) => p && isSource(p) && existsSync(join(root, p)));
+  const tracked = listed(project, ["diff", "--name-only", "--no-renames", "-z", base]);
+  const untracked = listed(project, ["ls-files", "--others", "--exclude-standard", "-z"]);
+  const files = [...new Set([...tracked, ...untracked])].filter((p) => isSource(p) && existsSync(join(root, p)));
   return withoutGenerated(root, files);
 }
 
@@ -733,7 +731,7 @@ function runReview(project, commit) {
 }
 
 function trackedSources(project) {
-  return withoutGenerated(project.root, (git(project.root, ["ls-files"]) ?? "").split("\n").filter((p) => p && isSource(p)));
+  return withoutGenerated(project.root, listed(project, ["ls-files", "-z"]).filter(isSource));
 }
 
 /** The result of the full scan, or null without a row. `timeLeft` gives the limit in ms of the next run; undefined is the default. */
@@ -1335,9 +1333,8 @@ function cachedGrade(file, key, maxAgeMs) {
 
 /** The issue comments of the source files, tracked or new (markers.mjs); null outside a git repository. */
 function issueMarkers(project) {
-  const listed = git(project.root, ["ls-files", "--cached", "--others", "--exclude-standard"]);
-  if (listed === null || listed === undefined) return null;
-  const files = listed.split("\n").filter((p) => p && isSource(p));
+  if (!project.gitDir) return null;
+  const files = listed(project, ["ls-files", "--cached", "--others", "--exclude-standard", "-z"]).filter(isSource);
   return scanMarkers(project.root, withoutGenerated(project.root, files));
 }
 
