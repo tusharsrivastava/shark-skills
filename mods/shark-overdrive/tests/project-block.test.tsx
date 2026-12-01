@@ -2,7 +2,7 @@ import type { On } from 'claude-code'
 import { describe, expect, test, type Mounted } from 'claude-code/testing'
 
 import { iconSet } from '../hooks/icons'
-import { ACCENT, BASELINE } from '../hooks/palette'
+import { BASELINE, BRIGHT, HOVER } from '../hooks/palette'
 import { projectPanel } from '../hooks/panel-views'
 
 // Owner request 2026-12-01: the PROJECT block has three tabs: Questions, Todo (the handoff Next) and Backlog (D-20261201-d74f).
@@ -56,9 +56,10 @@ describe('the PROJECT block', () => {
       const next = TABS[(i + 1) % TABS.length] ?? 'questions'
       expect((await ui.find({ type: 'Text', text: /PROJECT/ }))?.text).toContain('1 open')
       expect((await ui.find({ key: 'project-tabs' }))?.text.replace(/\s+/g, '')).toBe('Questions·1│Todo·1│Backlog·2')
-      const keys = (await ui.findAll({ type: 'Button' })).filter(b => b.props.hotkey === 'w').map(b => b.key)
-      expect([open, keys]).toEqual([open, [`tab-${next}`]])
-      await ui.press({ key: `tab-${next}` })
+      const keys = (await ui.findAll({ type: 'Button' })).filter(b => b.props.hotkey === 'w').map(b => [b.key, b.props.label])
+      expect([open, keys]).toEqual([open, [['next-tab', 'tab']]])
+      await ui.press({ key: 'next-tab' })
+      expect([open, await ui.find({ key: `tab-${next}` }) === undefined]).toEqual([open, true])
     }
     expect(await ui.find({ key: 'explain-0' })).toBeDefined()
     await openTab(ui, 'backlog')
@@ -70,12 +71,12 @@ describe('the PROJECT block', () => {
   test('a bar between the tabs, and an empty line under them where the block has the room', async ($, on) => {
     board = { ...baseBoard, questions: [], next: ['n'], backlog: ['b'] }
     setup(on)
-    for (const [columns, label] of [[60, 'Todo · 1'], [46, 'Todo·1']] as const) {
+    for (const [columns, label] of [[60, 'Todo · 1'], [46, 'Todo · 1'], [42, 'Todo·1']] as const) {
       const ui = await $.ui.mount(pane(60, columns))
       await openTab(ui, 'questions')
       expect((await ui.findAll({ type: 'Text', text: /^│$/ })).length).toBe(2)
       const open = (await ui.find({ type: 'Text', text: /^ Questions/ }))?.props
-      expect([open?.color, open?.backgroundColor, open?.inverse ?? false]).toEqual([ACCENT, BASELINE, false])
+      expect([open?.color, open?.backgroundColor, open?.inverse ?? false]).toEqual([BRIGHT, BASELINE, false])
       expect((await ui.find({ key: 'project-tabs' }))?.text).toBe(` Questions${label.includes(' ') ? ' · ' : '·'}0 │${label}│${label.replace('Todo', 'Backlog')}`)
       expect((await ui.find({ key: 'tab-todo' }))?.props.label).toBe(label)
       expect((await ui.find({ key: 'project-list' }))?.props.marginTop).toBe(1)
@@ -85,7 +86,7 @@ describe('the PROJECT block', () => {
     const short = projectPanel({ Box: 'Box', Text: 'Text', Button: 'Button' } as never, iconSet('plain'), { questions: [], todo: [], backlog: [], tab: 'todo', width: 50, height: 11, selected: 0, onTab: () => () => {}, onStart: () => () => {}, onExplain: () => () => {}, onExplainAll: () => {}, onAnswer: () => {} })
     expect(JSON.stringify(short.area)).toContain('"marginTop":0')
     // The terminal inverts a button under the pointer: the swapped colours then draw as the quiet look (seen in a real session).
-    expect(JSON.stringify(short.area)).toContain(`"hover":${JSON.stringify({ color: BASELINE, backgroundColor: ACCENT })}`)
+    expect(JSON.stringify(short.area)).toContain(`"hover":${JSON.stringify({ color: HOVER, backgroundColor: BRIGHT })}`)
   })
 
   test('the tabs fit the width at 46 columns on each tab, with counts of two digits; an empty list says 0', async ($, on) => {
@@ -98,11 +99,21 @@ describe('the PROJECT block', () => {
         await openTab(ui, open)
         const text = (await ui.find({ key: 'project-tabs' }))?.text ?? ''
         const labels = (await ui.findAll({ type: 'Button' })).filter(b => String(b.key).startsWith('tab-')).map(b => String(b.props.label))
-        const cells = [...text].length + 'w: '.length + 2 * (TABS.length - 1) // the gaps beside each bar
+        const cells = [...text].length + 2 * (TABS.length - 1) // the gaps beside each bar
         expect([open, labels.length, cells <= 42, text.replace(/\s+/g, '')]).toEqual([open, 2, true, `Questions·${n}│Todo·${n}│Backlog·${n}`])
       }
       await ui.unmount()
     }
+  })
+
+  // Owner, 2026-12-02: a list row under the pointer is grey, as in Claude Code's own lists; its text stays bright.
+  test('a row is grey as a whole, and its text button has the swapped colours and no hotkey', async () => {
+    const el = { Box: 'Box', Text: 'Text', Button: 'Button' }
+    const spec = projectPanel(el as never, iconSet('plain'), { questions: [], todo: [{ text: 'Ship A', kind: 'current' }], backlog: [], tab: 'todo', width: 50, selected: 0, onTab: () => () => {}, onStart: () => () => {}, onExplain: () => () => {}, onExplainAll: () => {}, onAnswer: () => {} })
+    const drawn = JSON.stringify(spec.area)
+    expect(drawn).toContain(`"hover":${JSON.stringify({ scope: 'todo-r0', backgroundColor: HOVER })}`)
+    expect(drawn).toContain(`"label":"Ship A","plain":true},"hover":${JSON.stringify({ color: HOVER, backgroundColor: BRIGHT })}`)
+    expect(drawn).toContain('"hotkey":"1"')
   })
 
   test('a todo key fills and does not send', async ($, on) => {
@@ -110,8 +121,8 @@ describe('the PROJECT block', () => {
     const calls = setup(on, 'Also')
     const ui = await $.ui.mount(pane(60))
     await todoTab(ui)
-    expect((await ui.find({ key: 'todo-1' }))?.props.hotkey).toBe('2')
-    await ui.press({ key: 'todo-1' })
+    expect((await ui.find({ key: 'todo-1-key' }))?.props.hotkey).toBe('2')
+    await ui.press({ key: 'todo-1-key' })
     await openTab(ui, 'backlog')
     await ui.press({ key: 'todo-0' })
     expect(calls).toEqual([['fill', '\nStart this item: Ship B', 'append'], ['fill', '\nStart this item: Add C', 'append']])
@@ -137,7 +148,7 @@ describe('the PROJECT block', () => {
     board = { ...baseBoard, next: many('n', 3), backlog: many('b', 12) }
     setup(on)
     const ui = await $.ui.mount(pane(60))
-    const labels = async () => (await ui.findAll({ type: 'Button' })).filter(b => String(b.key).startsWith('todo-')).map(b => String(b.props.label).trim())
+    const labels = async () => (await ui.findAll({ type: 'Button' })).filter(b => /^todo-\d+$/.test(String(b.key))).map(b => String(b.props.label).trim())
     const kinds = async () => (await ui.findAll({ type: 'Text', text: /current|next|backlog/ })).map(t => t.text.replace(/^\S+ /, '')).filter(t => /^(current|next|backlog)$/.test(t))
     await todoTab(ui)
     expect([await labels(), await kinds()]).toEqual([many('n', 3), ['current', 'next', 'next']])

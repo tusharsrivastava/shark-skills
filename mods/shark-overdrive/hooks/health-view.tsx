@@ -8,7 +8,7 @@ export { reviewedScope }
 import { ago, fit } from './format'
 import type { Icons } from './icons'
 import { ACCENT, AMBER, CORAL, GREEN, MUTED, SEPARATOR } from './palette'
-import { hasRoomForFooter, tabStrip, type El, type PanelSpec } from './panel'
+import { hasRoomForFooter, rowButton, rowHover, tabStrip, type El, type PanelSpec } from './panel'
 
 // The Health block's drawing, one small function per part. No `$` here: the
 // board passes the data and the callbacks (keys that send prompts, tabs).
@@ -192,15 +192,9 @@ export function liveLines(el: El, I: Icons, health: Health, width: number, onFix
     <Box key="live" flexDirection="column">
       <Text color={colour} wrap="truncate-end">{`${I.live} ${text}`}</Text>
       {health.findings.slice(0, MAX_FINDINGS).map((f, i) => (
-        <Box key={`h-${i}`} flexDirection="row">
+        <Box key={`h-${i}`} flexDirection="row" hover={rowHover(`h-${i}`)}>
           <Text color={f.level === 'error' ? CORAL : AMBER}>{`  ${f.level === 'error' ? I.error : I.warn} `}</Text>
-          <Button
-            key={`fix-${i}`}
-            plain
-            hover={{ inverse: true }}
-            label={fit(`${f.file.split('/').pop() ?? f.file}:${f.line} ${f.message.replace(/`/g, '')}`, width - 6)}
-            onPress={onFix(f)}
-          />
+          {rowButton(el, { key: `fix-${i}`, scope: `h-${i}`, label: fit(`${f.file.split('/').pop() ?? f.file}:${f.line} ${f.message.replace(/`/g, '')}`, width - 6), onPress: onFix(f) })}
         </Box>
       ))}
     </Box>
@@ -279,9 +273,9 @@ export function issueLines(el: El, d: HealthData): RenderChildren {
     <Box key="issues" flexDirection="column">
       <Text dimColor wrap="truncate-end">{`known defects · ${d.issues.length}`}</Text>
       {shown.map((text, i) => (
-        <Box key={`issue-${i}`} flexDirection="row">
+        <Box key={`issue-${i}`} flexDirection="row" hover={rowHover(`issue-${i}`)}>
           <Text color={AMBER}>{'  • '}</Text>
-          <Button key={`fix-issue-${i}`} plain hover={{ inverse: true }} label={fit(text, d.width - 4)} onPress={d.onFixIssue(text)} />
+          {rowButton(el, { key: `fix-issue-${i}`, scope: `issue-${i}`, label: fit(text, d.width - 4), onPress: d.onFixIssue(text) })}
         </Box>
       ))}
       {more > 0 ? <Text dimColor>{`  ${more} more in the handoff file`}</Text> : null}

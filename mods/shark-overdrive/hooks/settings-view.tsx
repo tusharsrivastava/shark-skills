@@ -3,7 +3,7 @@ import type { RenderChildren } from 'claude-code'
 import type { Icons } from './icons'
 import { ACCENT, AMBER, CORAL, DEEP, GREEN, MUTED, STEEL, TRACK, VIOLET } from './palette'
 import type { El, PanelSpec } from './panel'
-import { panel, rule } from './panel'
+import { panel, rowButton, rowHover, rule } from './panel'
 
 // The settings pane's look, in the side panel's pattern: a top header, then one
 // framed block for each group of settings, then the Save block. Each setting is
@@ -77,9 +77,10 @@ function settingRow(el: El, row: SettingRow, colour: string, width: number): Ren
   const value = segmentsWidth(row.choices) <= valueWidth ? segments(el, row, colour) : stepper(el, row, colour)
   const badge = SOURCE_LOOK[row.source]
   return (
-    <Box key={`row-${row.key}`} flexDirection="row">
-      <Box width={LABEL_W} flexShrink={0} overflow="hidden">
-        <Button key={`f-${row.key}`} hotkey={row.hotkey} plain hover={{ inverse: true }} label={row.label} onPress={row.onPress} />
+    <Box key={`row-${row.key}`} flexDirection="row" hover={rowHover(`row-${row.key}`)}>
+      <Box width={LABEL_W} flexDirection="row" flexShrink={0} overflow="hidden">
+        <Button key={`f-${row.key}-key`} hotkey={row.hotkey} plain label=" " onPress={row.onPress} />
+        {rowButton(el, { key: `f-${row.key}`, scope: `row-${row.key}`, label: row.label, onPress: row.onPress })}
       </Box>
       <Box flexGrow={1} flexShrink={1} overflow="hidden">
         {value}

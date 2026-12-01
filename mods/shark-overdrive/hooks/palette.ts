@@ -1,5 +1,7 @@
 // The shark palette, from the logo: one place for every colour the mod draws.
 export const ACCENT = '#3fa7b5' // sea teal: the mark, active and healthy
+export const BRIGHT = '#eef4f2' // text on a quiet background
+export const HOVER = '#3a3a3a' // a list row or a tab under the pointer, as in Claude Code's own lists
 export const STEEL = '#c5d0cb' // logo steel grey-green: plain values
 export const AMBER = '#c99a2e' // waits for the user, at risk
 export const CORAL = '#d0564b' // wrong, failed, over time

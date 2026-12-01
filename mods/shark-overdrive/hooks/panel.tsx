@@ -1,6 +1,6 @@
 import type { RenderChildren } from 'claude-code'
 
-import { ACCENT, BASELINE, SEPARATOR } from './palette'
+import { ACCENT, BASELINE, BRIGHT, HOVER, SEPARATOR } from './palette'
 
 // The one pane pattern of the side panel. Every block is a PanelSpec: a header
 // (icon, TITLE, a status word; keys and a stat on the right), an area, and an
@@ -43,22 +43,36 @@ export function rule(el: El, key: string, columns: number): RenderChildren {
   )
 }
 
-/** A tab of a strip. A tab with `press` that is not open is a button, drawn unpadded because the engine adds the hotkey before it; any other tab is text. Keys follow the id, not the label. */
-export type Tab = { id: string; label: string; press?: { hotkey?: string; onPress: () => void } }
+/** A tab of a strip. A tab with `press` that is not open is a button, with no hotkey: the engine colours a hotkey itself, unreadable on the quiet hover. Keys follow the id, not the label. */
+export type Tab = { id: string; label: string; press?: { onPress: () => void } }
 
 const BAR = '│'
-// The terminal inverts a button under the pointer, so the two colours are swapped here: quiet background, teal text.
-const QUIET_HOVER = { color: BASELINE, backgroundColor: ACCENT } as const
+// The terminal inverts a button under the pointer, so the two colours are swapped here: grey background, bright text.
+// The button needs a keyed Box of its own size: elsewhere in the row there is no inversion to undo the swap.
+const QUIET_HOVER = { color: HOVER, backgroundColor: BRIGHT } as const
+
+/** The hover of a list row: the whole row is grey while the pointer is on any part of it. `scope`: the name of the row. */
+export const rowHover = (scope: string) => ({ scope, backgroundColor: HOVER })
+
+/** The text of a list row as a button with the quiet hover; it has no hotkey, which the engine would colour itself. */
+export function rowButton(el: El, d: { key: string; scope: string; label: string; weight?: 'bold'; dimColor?: boolean; onPress: () => void }): RenderChildren {
+  const { Box, Button } = el
+  return (
+    <Box key={`${d.key}-box`} hover={rowHover(d.scope)}>
+      <Button key={d.key} plain dimColor={d.dimColor === true ? true : undefined} weight={d.weight} label={d.label} hover={QUIET_HOVER} onPress={d.onPress} />
+    </Box>
+  )
+}
 
 /** Draws one tab: the open one in inverse text, or on a quiet background; the others dim. */
 function tabOf(el: El, t: Tab, isOpen: boolean, isQuiet: boolean): RenderChildren {
   const { Box, Text, Button } = el
   return t.press !== undefined && !isOpen ? (
     <Box key={`tab-box-${t.id}`}>
-      <Button key={`tab-${t.id}`} plain dimColor hotkey={t.press.hotkey} label={t.label} hover={QUIET_HOVER} onPress={t.press.onPress} />
+      <Button key={`tab-${t.id}`} plain dimColor label={t.label} hover={QUIET_HOVER} onPress={t.press.onPress} />
     </Box>
   ) : (
-    <Text key={`tab-${t.id}`} {...(isQuiet ? { backgroundColor: BASELINE } : { inverse: isOpen })} color={isOpen ? ACCENT : undefined} dimColor={!isOpen}>
+    <Text key={`tab-${t.id}`} {...(isQuiet ? { backgroundColor: BASELINE, color: BRIGHT } : { inverse: isOpen, color: isOpen ? ACCENT : undefined })} dimColor={!isOpen}>
       {` ${t.label} `}
     </Text>
   )
@@ -188,7 +202,7 @@ export function table(el: El, key: string, columns: Column[], rows: RenderChildr
       </Box>
       {rule(el, `${key}-rule`, d.width)}
       {rows.map((row, r) => (
-        <Box key={`${key}-r${r}`} flexDirection="row">
+        <Box key={`${key}-r${r}`} flexDirection="row" hover={rowHover(`${key}-r${r}`)}>
           {columns.map((c, i) => cell(c, i, row[i] ?? null))}
         </Box>
       ))}

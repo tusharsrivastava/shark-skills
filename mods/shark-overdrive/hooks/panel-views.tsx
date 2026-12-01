@@ -6,7 +6,7 @@ import { isPartial } from './health-view'
 import type { Icons } from './icons'
 import { ACCENT, AMBER, CORAL, MUTED, STEEL, VIOLET } from './palette'
 import type { El, PanelSpec } from './panel'
-import { rule, table, tabStrip } from './panel'
+import { rowButton, rule, table, tabStrip } from './panel'
 import type { SessionLook } from './session-state'
 import { BUCKET_MS, chartCells, samplesOf, sparkText } from './sonar'
 
@@ -44,23 +44,25 @@ const kindOf = (q: Question) =>
 const TODO_KIND = { current: { icon: 'running', word: 'current', colour: ACCENT }, next: { icon: 'next', word: 'next', colour: MUTED }, backlog: { icon: 'clock', word: 'backlog', colour: MUTED } } as const
 const MAX_ROWS = 9 // the number keys `1-9`
 
+/** A list row with a number key: the number and the mark are a button with the hotkey, the text is a row button. */
+function numbered(el: El, d: Parameters<typeof rowButton>[1] & { number: number; mark: string }): RenderChildren {
+  const { Box, Button } = el
+  return (
+    <Box key={`${d.key}-row`} flexDirection="row">
+      <Button key={`${d.key}-key`} hotkey={String(d.number)} plain dimColor={d.dimColor === true ? true : undefined} weight={d.weight} label={d.mark} onPress={d.onPress} />
+      {rowButton(el, d)}
+    </Box>
+  )
+}
+
 function questionTable(el: El, I: Icons, d: ProjectData): RenderChildren {
-  const { Button, Text } = el
+  const { Text } = el
   const shown = d.questions.slice(0, MAX_ROWS)
   const more = d.questions.length - shown.length
   const rows = shown.map((q, i) => {
     const kind = kindOf(q)
     return [
-      <Button
-        key={`explain-${i}`}
-        hotkey={String(i + 1)}
-        plain
-        dimColor={q.isDefault}
-        weight={i === d.selected ? 'bold' : undefined}
-        hover={{ inverse: true }}
-        label={fit(`${i === d.selected ? '▸' : ' '}${q.text}`, Math.max(8, d.width - KIND_W - 4))}
-        onPress={d.onExplain(i, q)}
-      />,
+      numbered(el, { key: `explain-${i}`, scope: `questions-r${i}`, number: i + 1, mark: i === d.selected ? '▸' : ' ', label: fit(q.text, Math.max(7, d.width - KIND_W - 5)), weight: i === d.selected ? 'bold' : undefined, dimColor: q.isDefault, onPress: d.onExplain(i, q) }),
       <Text key={`kind-${i}`} color={kind.colour} wrap="truncate-end">{`${I[kind.icon]} ${kind.word}`}</Text>,
     ]
   })
@@ -71,20 +73,13 @@ function questionTable(el: El, I: Icons, d: ProjectData): RenderChildren {
 }
 
 function todoTable(el: El, I: Icons, d: ProjectData, items: TodoItem[], title: string): RenderChildren {
-  const { Button, Text } = el
+  const { Text } = el
   const shown = items.slice(0, MAX_ROWS)
   const more = items.length - shown.length
   const rows = shown.map((item, i) => {
     const kind = TODO_KIND[item.kind]
     return [
-      <Button
-        key={`todo-${i}`}
-        hotkey={String(i + 1)}
-        plain
-        hover={{ inverse: true }}
-        label={fit(` ${item.text}`, Math.max(8, d.width - KIND_W - 4))}
-        onPress={d.onStart(item.text)}
-      />,
+      numbered(el, { key: `todo-${i}`, scope: `todo-r${i}`, number: i + 1, mark: ' ', label: fit(item.text, Math.max(7, d.width - KIND_W - 5)), onPress: d.onStart(item.text) }),
       <Text key={`todo-kind-${i}`} color={kind.colour} wrap="truncate-end">{`${I[kind.icon]} ${kind.word}`}</Text>,
     ]
   })
@@ -127,21 +122,21 @@ const GAP_MIN_ROWS = 12 // a shorter block keeps its rows for the list
 function tabLabels(d: ProjectData): Record<ProjectTab, string> {
   const labels = (dot: string) => ({ questions: `Questions${dot}${d.questions.length}`, todo: `Todo${dot}${d.todo.length}`, backlog: `Backlog${dot}${d.backlog.length}` })
   const spaced = labels(' · ')
-  const cells = Object.values(spaced).join('').length + '  w: '.length + BAR_CELLS * (PROJECT_TABS.length - 1)
+  const cells = Object.values(spaced).join('').length + '  '.length + BAR_CELLS * (PROJECT_TABS.length - 1)
   return cells <= d.width ? spaced : labels('·')
 }
 
-/** The tab strip; `w` is on the tab after the open one. */
+/** The tab strip; a click opens a tab. */
 function projectTabs(el: El, d: ProjectData): RenderChildren {
   const counts = tabLabels(d)
-  const next = PROJECT_TABS[(PROJECT_TABS.indexOf(d.tab) + 1) % PROJECT_TABS.length]
-  const tabs = PROJECT_TABS.map(id => ({ id, label: counts[id], press: { ...(id === next ? { hotkey: 'w' } : {}), onPress: d.onTab(id) } }))
+  const tabs = PROJECT_TABS.map(id => ({ id, label: counts[id], press: { onPress: d.onTab(id) } }))
   return tabStrip(el, 'project-tabs', tabs, d.tab, true)
 }
 
 /** The PROJECT block: a tab strip, then the questions of the decisions store, or the items of the handoff file. */
 export function projectPanel(el: El, I: Icons, d: ProjectData): PanelSpec {
-  const { Box, Text } = el
+  const { Box, Button, Text } = el
+  const next = PROJECT_TABS[(PROJECT_TABS.indexOf(d.tab) + 1) % PROJECT_TABS.length] ?? 'questions'
   const open = d.questions.length
   const rows = d.tab === 'questions' ? d.questions : d[d.tab]
   return {
@@ -151,6 +146,7 @@ export function projectPanel(el: El, I: Icons, d: ProjectData): PanelSpec {
     ...(open > 0 ? { status: { text: `${open} open` } } : {}),
     colour: AMBER,
     hasContent: rows.length > 0,
+    keys: <Button key="next-tab" hotkey="w" plain dimColor label="tab" onPress={d.onTab(next)} />,
     footer: d.tab === 'questions' ? questionsFooter(el, d) : <Text key="footer" dimColor>1-9 start one</Text>,
     area: (
       <Box flexDirection="column">
