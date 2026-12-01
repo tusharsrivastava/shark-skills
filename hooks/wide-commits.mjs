@@ -33,20 +33,38 @@ export function baseOf(command, cwd) {
   return "";
 }
 
+/** A path that the shell fills in (a variable, `~`, a substitution, `cd -`) cannot be known from the text of the command. */
+const isUnknownPath = (target) => /[$`]/.test(target) || target.startsWith("~") || target === "-";
+
+/** The folder that a `cd` or `git -C` step with `target` reaches from `dir`; null when `dir` or the target is not known. */
+export function stepDir(dir, target) {
+  if (dir === null || isUnknownPath(target)) return null;
+  return isAbsolute(target) ? target : resolve(dir, target);
+}
+
 /**
  * The folder where `gh pr create` (or the command of `pattern`) runs: the last `cd <dir>` before it in the command, else the session folder. In a
  * multi-repo workspace the session folder is the workspace, and the agent changes into a repository first.
+ * Returns null when a `cd` goes to a folder that the text does not give (`cd "$WT"`, `cd ~/x`, `cd` alone): the caller must not
+ * decide on the session folder then.
  */
 export function dirOf(command, cwd, pattern = PR_CREATE) {
-  const head = command.slice(0, command.search(pattern) + 1);
+  const at = command.search(pattern);
+  const head = command.slice(0, at + 1);
   let dir = cwd;
-  for (const m of head.matchAll(/(?:^|[;&|(]\s*)cd\s+(?:"([^"]+)"|'([^']+)'|([^\s;&|)]+))/g)) {
+  for (const m of head.matchAll(/(?:^|[;&|(]\s*)cd(?:\s+(?:"([^"]*)"|'([^']*)'|([^\s;&|)]+)))?(?=[\s;&|)]|$)/g)) {
     const target = m[1] ?? m[2] ?? m[3];
-    if (target.startsWith("$") || target.startsWith("~") || target === "-") continue;
-    dir = isAbsolute(target) ? target : resolve(dir, target);
+    dir = target === undefined ? null : stepDir(isAbsolute(target) || isUnknownPath(target) ? cwd : dir, target);
   }
   return dir;
 }
+
+const isGitFolder = (dir) => tryGit(["rev-parse", "--git-dir"], dir) !== "";
+
+/** The question when the folder of the command is not known: the hook cannot tell which repository the pull request is for. */
+const UNKNOWN_FOLDER =
+  "shark: the folder of this command comes from a variable, `~` or a substitution, so the check of wide commits cannot tell which repository it is for. " +
+  "Run it with a literal path, or approve.";
 
 export function decide(input, env = process.env) {
   const command = input?.tool_input?.command;
@@ -54,6 +72,7 @@ export function decide(input, env = process.env) {
   const max = Number(env.SHARK_WIDE_COMMIT_FILES ?? DEFAULT_MAX);
   if (!Number.isFinite(max) || max <= 0) return null;
   const cwd = dirOf(command, input.cwd || process.cwd());
+  if (cwd === null) return isGitFolder(input.cwd || process.cwd()) ? UNKNOWN_FOLDER : null; // where it would not check, it stays silent
   const base = baseOf(command, cwd);
   if (!base) return null;
   const wide = wideCommits(cwd, base, max);

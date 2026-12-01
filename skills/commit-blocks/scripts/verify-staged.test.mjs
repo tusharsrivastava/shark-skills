@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, describe, test } from "node:test";
@@ -48,6 +48,19 @@ describe("verify-staged", () => {
     assert.doesNotMatch(r.stdout, /not-staged/);
     assert.equal(git(dir, "status", "--porcelain"), before);
     assert.equal(git(dir, "worktree", "list").split("\n").length, 1);
+    assert.deepEqual(record(dir), ["green"]);
+  });
+  test("the run removes its own worktree only: another linked worktree whose folder is away keeps its git data", () => {
+    const dir = repo();
+    const other = `${dir}-other`;
+    dirs.push(other, `${other}-away`);
+    git(dir, "worktree", "add", "-q", "--detach", other);
+    renameSync(other, `${other}-away`); // for example a disk that is not mounted
+    write(dir, { "a.mjs": "export const a = 2;\n" });
+    git(dir, "add", "-A");
+    assert.equal(run(dir, "node --test").status, 0);
+    renameSync(`${other}-away`, other);
+    assert.equal(git(other, "status", "--short"), "", "the linked worktree still works");
     assert.deepEqual(record(dir), ["green"]);
   });
   test("a failing command: its exit code, a red record, and no worktree left", () => {

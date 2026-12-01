@@ -16,13 +16,14 @@ import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { withoutHeredocs } from "../skills/code-health/scripts/shell.mjs";
-import { baseOf, dirOf } from "./wide-commits.mjs";
+import { baseOf, dirOf, stepDir } from "./wide-commits.mjs";
 import { fileList, isReviewed, reviewCommand } from "./health-review.mjs";
 import { isMain } from "../skills/code-health/scripts/main.mjs";
 
 // At the start of a command step: `git [options] commit|push`, or `gh pr create`. Env assignments may come first.
 const STEP = String.raw`(?:^|[;&|(\n]\s*)\s*(?:\w+=\S*\s+)*`;
-const GIT = String.raw`git\s+(?:-C\s+(\S+)\s+|-c\s+\S+\s+)*`;
+const ARG = String.raw`(?:"[^"]*"|'[^']*'|\S+)`; // one word; a quoted one may hold blanks
+const GIT = String.raw`git\s+(?:-[Cc]\s+${ARG}\s+)*`;
 const REST = String.raw`(?=[\s;&|)]|$)(?![^;&|\n]*--dry-run)`;
 const KINDS = {
   commit: new RegExp(`${STEP}${GIT}commit${REST}`),
@@ -42,11 +43,19 @@ function git(cwd, args) {
   return r.status === 0 ? r.stdout.trim() : "";
 }
 
-/** The folder of a checked command: its `cd` steps, then `git -C`. */
+/** A word of the command without its quotes. */
+const unquote = (word) => word.replace(/^(["'])(.*)\1$/, "$2");
+
+/**
+ * The folder of a checked command: its `cd` steps, then each `git -C`, read from the command as typed (a quoted path is
+ * a path). Null when a folder comes from a variable, `~` or a substitution: it cannot be known, and the gate must not
+ * decide on the session repository then.
+ */
 function folderOf(command, cwd, kind) {
   const dir = dirOf(command, cwd, KINDS[kind]);
-  const named = KINDS[kind].exec(bare(command))?.[1];
-  return named && named !== "Q" ? resolve(dir, named) : dir;
+  const step = KINDS[kind].exec(command)?.[0];
+  if (dir === null || step === undefined) return null; // no step in the command as typed: the folder is not known
+  return [...step.matchAll(new RegExp(`-C\\s+(${ARG})`, "g"))].reduce((d, m) => stepDir(d, unquote(m[1])), dir);
 }
 
 /** The commit that the pushed work starts from: the upstream of the branch, else the main branch. */
@@ -162,6 +171,15 @@ function pushAnswer(h, project, command, { dir, kind }) {
   return reason ? { decision: "ask", reason } : null;
 }
 
+const UNKNOWN_FOLDER =
+  "the folder of this command comes from a variable, `~` or a substitution, so the gate cannot tell which repository it is for. Run it with a literal path, or approve";
+
+/** The question for a command whose folder is not known; null where shark checks nothing (the session project is not opted in). */
+function unknownFolderAnswer(h, cwd) {
+  const project = h.loadProject(cwd);
+  return isReviewed(h, project) && project.gitDir ? { decision: "ask", reason: UNKNOWN_FOLDER } : null;
+}
+
 /** The decision for a call and its reason, or null. */
 export async function decide(input) {
   const command = input?.tool_input?.command;
@@ -170,7 +188,8 @@ export async function decide(input) {
   if (!kinds.length) return null;
   const h = await import("../skills/code-health/scripts/health.mjs");
   for (const kind of kinds) {
-    const answer = answerFor(h, command, { kind, dir: folderOf(command, input.cwd || process.cwd(), kind) });
+    const dir = folderOf(command, input.cwd || process.cwd(), kind);
+    const answer = dir === null ? unknownFolderAnswer(h, input.cwd || process.cwd()) : answerFor(h, command, { kind, dir });
     if (answer) return { ...answer, reason: `shark code-health, before this ${kind === "pr" ? "pull request" : kind}: ${answer.reason}.` };
   }
   return null;

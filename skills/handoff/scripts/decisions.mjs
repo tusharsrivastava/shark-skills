@@ -15,7 +15,9 @@
 //
 // A newer decision supersedes an older one with --supersedes; the older one is never edited or deleted, and the
 // fold shows the link both ways (AGENTS.md, Working rules 6). Two branches that both append merge cleanly: the first
-// write marks the store `merge=union` in .gitattributes, and the fold counts a repeated line once.
+// write marks the store `merge=union` in .gitattributes, and the fold counts a repeated line once. When they
+// closed one entry in different ways, the first answer counts, a superseded entry stays superseded, and `list`
+// prints each later one as a conflict.
 //
 // Exit codes: 0 done; 2 usage error or a refused write (unknown id, a second answer).
 import { execFileSync } from "node:child_process";
@@ -77,10 +79,18 @@ function opened(byId, e) {
   if (old) Object.assign(old, { status: "superseded", supersededBy: e.id });
 }
 
-/** An `answer` or a `withdraw` of an entry; an event for an unknown entry is ignored. */
+/**
+ * An `answer` or a `withdraw` of an entry; an event for an unknown entry is ignored. The first one counts (owner
+ * decision 0103): on an entry that is not open (answered, withdrawn, decided, superseded) a later one changes
+ * nothing and is kept in `conflicts`, so `list` can show it.
+ */
 function closed(d, e) {
   if (d === undefined || !STATUS_OF[e.op]) return;
   const detail = e.op === "answer" ? { answer: e.answer, by: e.by } : { reason: e.reason };
+  if (!OPEN.has(d.status)) {
+    (d.conflicts ??= []).push({ op: e.op, at: e.at, ...detail });
+    return;
+  }
   Object.assign(d, { status: STATUS_OF[e.op], answeredAt: e.at, ...detail });
 }
 
@@ -151,12 +161,19 @@ const COMMANDS = {
     const { decisions, broken } = readStore(root);
     if (broken.length) process.stderr.write(`decisions: skipped broken line(s) ${broken.join(", ")} of ${STORE}\n`);
     const shown = opt.open ? decisions.filter((d) => OPEN.has(d.status)) : decisions;
-    return opt.json ? JSON.stringify(shown) : shown.map((d) => `${d.id}  ${d.status.padEnd(10)}  ${d.question}${d.answer ? `  -> ${d.answer}` : ""}`).join("\n");
+    return opt.json ? JSON.stringify(shown) : shown.map(listed).join("\n");
   },
   render(root) {
     return renderMarkdown(readStore(root).decisions);
   },
 };
+
+/** One decision for `list`: its line, then one line for each later event that the first one overruled. */
+function listed(d) {
+  const line = `${d.id}  ${d.status.padEnd(10)}  ${d.question}${d.answer ? `  -> ${d.answer}` : ""}`;
+  const conflicts = (d.conflicts ?? []).map((c) => `    conflict: ${c.op} "${c.answer ?? c.reason}"${c.by ? ` by ${c.by}` : ""} at ${c.at} came after the ${d.status} state and was ignored`);
+  return [line, ...conflicts].join("\n");
+}
 
 const cell = (s) => String(s ?? "").replaceAll("|", "\\|").replaceAll("\n", " ");
 

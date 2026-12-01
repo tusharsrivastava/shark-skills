@@ -45,7 +45,8 @@ node "$D" render                                                          # Mark
 - **Answer:** when the user answers (in words, or with the side pane line "Answer to decision <id>"), record it
   with `answer` before you act on it. Then put the answer where it acts (spec, plan, code, `AGENTS.md`).
 - **Change a decision:** `decide --supersedes <old id>`. The old line stays; the script shows the link both ways.
-  An answered question never takes a second answer.
+  An answered question never takes a second answer. If two branches still answer one question, the first answer counts,
+  a superseded entry stays superseded, and `list` prints the later one as a conflict.
 - The first write marks the file `merge=union` in `.gitattributes`, so two branches that both append merge
   cleanly. Commit the store with the work that the decision changes.
 

@@ -96,6 +96,37 @@ describe("the push gate", () => {
     assert.ok(await decide(call(dirname(dir), "git -C work push")));
   });
 
+  test("a quoted path of git -C and cd is read as a path", async () => {
+    const dir = branch(UNSAFE);
+    const spaced = join(dirname(dir), "a b");
+    execFileSync("mv", [dir, spaced]);
+    const session = branch(UNSAFE);
+    git(session, "push", "-q");
+    assert.equal(await decide(call(session, "git push")), null, "the session repository has nothing to say");
+    assert.ok(await decide(call(session, `git -C "${spaced}" push`)), "the quoted folder is the one that is checked");
+    assert.ok(await decide(call(session, `cd "${spaced}" && git push`)));
+  });
+
+  test("a folder from a variable, ~ or a substitution is not the session repository: the user is asked", async () => {
+    const session = branch(UNSAFE);
+    const other = branch(UNSAFE);
+    for (const command of [`WT=${other}; cd "$WT" && git push`, `git -C "$WT" push`, `git -C ~/x push`, "cd $(pwd) && git push", "git -C `pwd` push"]) {
+      const answer = await decide(call(session, command));
+      assert.equal(answer?.decision, "ask", command);
+      assert.match(answer.reason, /variable, `~` or a substitution/, command);
+      assert.doesNotMatch(answer.reason, /q\.py/, `${command}: it names no file of the session repository`);
+    }
+  });
+
+  test("an unknown folder is silent where shark checks nothing: not opted in, hook.review off, no git", async () => {
+    const off = `${AGENTS}\n## Quality budgets\n\n| Key | Default |\n| --- | --- |\n| \`hook.review\` | \`off\` |\n`;
+    const plain = mkdtempSync(join(tmpdir(), "stale-checks-plain-"));
+    dirs.push(plain);
+    for (const session of [branch(UNSAFE, "# no rows\n"), branch(UNSAFE, off), plain]) {
+      for (const command of ['cd "$WT" && git push', 'git -C "$WT" push']) assert.equal(await decide(call(session, command)), null, command);
+    }
+  });
+
   test("a new branch without an upstream is compared with the main branch", async () => {
     const dir = branch(`${SAFE}# w\n`);
     git(dir, "push", "-q");
@@ -240,6 +271,18 @@ describe("the commit gate", () => {
     assert.equal(await commit(dir), null, "src/q.py is not staged");
     assert.equal((await commit(dir, "git add -A && git commit -m x")).decision, "deny");
     assert.ok(await commit(dir, "git commit -qam x"));
+  });
+
+  test("a commit in another repository is decided on that repository, also with a quoted path", async () => {
+    const session = work();
+    const own = reviewed(session);
+    const other = work(SAFE + "# o\n");
+    const clean = work(SAFE + "# c\n", "# no rows\n");
+    for (const make of [(o) => `git -C "${o}" commit -m x`, (o) => `cd "${o}" && git commit -m x`]) {
+      assert.equal(await commit(own, make(clean)), null, "no shark rows there: nothing to check");
+      assert.ok(await commit(clean, make(other)), "the other repository is not reviewed");
+    }
+    assert.equal((await commit(session, 'WT=/x; cd "$WT" && git commit -m x')).decision, "ask");
   });
 
   test("a review that cannot run does not lock the commit: the second try asks", async () => {

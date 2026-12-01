@@ -19,11 +19,25 @@ const HEALTH = join(PLUGIN_ROOT, "skills/code-health/scripts/health.mjs");
 const SKILL = process.env.SHARK_OPERATOR_SKILL || join(PLUGIN_ROOT, "skills/operator/SKILL.md");
 const OPERATOR = "/shark:operator";
 
-/** True when the `## Session harness` section of the project (this folder, else its repository) names `/shark:operator`. */
+/** A sentence that names the operator but holds it back: a ban, or a call only on a condition ("on call"). */
+const HOLDS_BACK = /\b(never|not|don't|only (when|if|while)|unless|on call|if the user|when the user|when asked)\b/i;
+
+/** True when one sentence of the section tells the session to use the operator, with no ban and no condition. */
+function startsOperator(text) {
+  return text
+    .split(/(?<=[.!?])\s+|\n+/)
+    .some((sentence) => sentence.includes(OPERATOR) && !HOLDS_BACK.test(sentence));
+}
+
+/**
+ * True when the `## Session harness` section of the project (this folder, else its repository) tells the session to
+ * use `/shark:operator` at the start. A mention that only bans it or calls it on a condition ("Theirs leads, shark on
+ * call", "Never load ...") does not start it.
+ */
 export function harnessNamesOperator(cwd) {
   try {
     const own = projectSection(cwd, "Session harness") ?? projectSection(findRoot(cwd), "Session harness");
-    return own !== null && own.text.includes(OPERATOR);
+    return own !== null && startsOperator(own.text);
   } catch {
     return false; // an unreadable file counts as no harness
   }

@@ -79,7 +79,6 @@ export function main(argv, cwd = process.cwd()) {
   } finally {
     git(project.root, ["worktree", "remove", "--force", dir]); // the temporary worktree of this run
     rmSync(tmp, { recursive: true, force: true });
-    git(project.root, ["worktree", "prune"]);
   }
 }
 
