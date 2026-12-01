@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { DEFAULT_BUDGETS, delta, digest, functionKeys, generatedPaths, handoffFacts, lastTestRun, loadProject, main, projectOptedIn, readBudgets, readCommands, recordTestRun, runRow, startGrade, testState } from "./health.mjs";
+import { DEFAULT_BUDGETS, delta, digest, functionKeys, generatedPaths, handoffFacts, lastTestRun, loadProject, main, projectOptedIn, readBudgets, readCommands, recordStagedRun, recordTestRun, runRow, stagedFingerprint, stagedTestState, startGrade, testState } from "./health.mjs";
 
 const SCRIPT = fileURLToPath(new URL("./health.mjs", import.meta.url));
 const SAST = fileURLToPath(new URL("./testdata/fake-sast.mjs", import.meta.url));
@@ -1235,4 +1235,181 @@ test("a Lizard output that cannot be read is a failed check, never an empty one"
   const g = main(["grade", "--force"], dir).grade;
   assert.equal(dimOf(g, "quality").grade, null);
   assert.ok(g.notVerified.some((x) => /could not be read/.test(x)), g.notVerified.join());
+});
+
+// Review 0.4.0, lane 2, F1: a run whose output shows errors was green.
+describe("a run with errors and no failed test", () => {
+  const state = (dir) => testState(loadProject(dir));
+  const plain = () => repo({ "a.py": SAFE, "AGENTS.md": agents().replace(/.*gate:fast.*\n/, "") });
+
+  test("files that did not load, errors and cancelled tests are red", () => {
+    for (const [command, output] of [
+      ["pytest 2>&1 | tail -5", "==== 3 passed, 2 errors in 0.50s ====\n"],
+      ["npx jest 2>&1 | tail -20", "Test Suites: 1 failed, 1 passed, 2 total\nTests:       5 passed, 5 total\n"],
+      ["go test -v ./... 2>&1 | tail -20", "--- PASS: TestA (0.00s)\nok  \tx/a\t0.1s\nFAIL\tx/b [build failed]\nFAIL\n"],
+    ]) {
+      const dir = plain();
+      recordTestRun(dir, command, output, { exit: "ok" });
+      assert.equal(state(dir), "red", command);
+    }
+  });
+
+  test("a real node run with a cancelled test is red", () => {
+    const dir = plain();
+    write(dir, { "a.test.mjs": "import { test } from 'node:test';\ntest('ok', () => {});\ntest('slow', { timeout: 50 }, () => new Promise((r) => setTimeout(r, 400)));\n" });
+    const r = spawnSync("sh", ["-c", "node --test 2>&1 | tail -30"], { cwd: dir, encoding: "utf8", env: { ...process.env, NODE_TEST_CONTEXT: undefined } });
+    assert.match(r.stdout, /cancelled 1/);
+    recordTestRun(dir, "node --test 2>&1 | tail -30", r.stdout, { exit: "ok" });
+    assert.equal(state(dir), "red");
+  });
+
+  test("a staged part whose run does not count is not green", () => {
+    const dir = plain();
+    const project = loadProject(dir);
+    const staged = (command, output) => recordStagedRun(project, { code: stagedFingerprint(project), command, output, exit: 0, dir });
+    assert.equal(staged("pytest | tail -1", "cut\n"), "partial");
+    assert.equal(staged("pytest | tail -1", "==== 3 passed in 0.1s ====\n"), "green");
+  });
+});
+
+// Review 0.4.0, lane 2, F2 (D-20261201-53a2): a lint part of a gate row counted as a run of the gate.
+describe("a part of a gate row", () => {
+  const state = (dir) => testState(loadProject(dir));
+  const gate = (row, key = "gate:fast") => repo({ "a.py": SAFE, "AGENTS.md": `## Commands\n\n| Key | Command | Note |\n| --- | --- | --- |\n| \`${key}\` | ${row} | |\n` });
+  const README_ROW = "`pnpm lint && pnpm tsc --noEmit && vitest run`";
+  const afterRun = (row, command, output = "ok\n", key = undefined) => {
+    const dir = gate(row, key);
+    recordTestRun(dir, command, output, { exit: "ok" });
+    return state(dir);
+  };
+  const staged = (row, command, output = "ok\n") => {
+    const dir = gate(row);
+    const project = loadProject(dir);
+    return recordStagedRun(project, { code: stagedFingerprint(project), command, output, exit: 0, dir });
+  };
+
+  test("a part that is no runner and prints no summary does not make the code tested", () => {
+    assert.equal(afterRun(README_ROW, "pnpm lint"), "stale");
+    assert.equal(afterRun(README_ROW, "pnpm lint && pnpm tsc --noEmit"), "stale");
+    assert.equal(afterRun("`./lint.sh` and `./unit.sh`", "./lint.sh"), "stale");
+    assert.equal(afterRun("`pnpm lint && vitest run`", "pnpm lint", "ok\n", "test"), "stale", "a test row, in a project without a gate row");
+    assert.equal(staged(README_ROW, "pnpm lint"), "partial");
+  });
+
+  test("a part that is a known runner or prints a summary does", () => {
+    assert.equal(afterRun(README_ROW, "vitest run"), "green");
+    assert.equal(afterRun("`pnpm lint && pnpm vitest run`", "pnpm vitest run", " Test Files  1 passed (1)\n      Tests  3 passed (3)\n"), "green");
+    assert.equal(staged(README_ROW, "vitest run"), "green");
+  });
+
+  test("the whole row in one command always does", () => {
+    assert.equal(afterRun(README_ROW, "pnpm lint && pnpm tsc --noEmit && vitest run"), "green");
+    assert.equal(afterRun("`./lint.sh && ./unit.sh`", "./lint.sh && ./unit.sh"), "green");
+    assert.equal(staged("`./lint.sh && ./unit.sh`", "./lint.sh && ./unit.sh"), "green");
+    assert.equal(afterRun("`./gate.sh`", "./gate.sh"), "green", "a row of one command");
+    assert.equal(afterRun("`cd . && ./gate.sh`", "cd . && ./gate.sh"), "green", "a folder is no part");
+    assert.equal(afterRun("`uv run ./lint.sh && CI=1 ./unit.sh`", "uv run ./lint.sh && CI=1 ./unit.sh"), "green");
+  });
+
+  test("a part that fails is red", () => {
+    const dir = gate(README_ROW);
+    recordTestRun(dir, "pnpm lint", "boom\n", { exit: "failed" });
+    assert.equal(state(dir), "red");
+  });
+
+  test("a green part does not clear a red run of another part", () => {
+    const dir = gate("`./lint.sh && ./unit.sh`");
+    recordTestRun(dir, "./unit.sh", "boom\n", { exit: "failed" });
+    recordTestRun(dir, "./lint.sh", "ok\n", { exit: "ok" });
+    assert.equal(state(dir), "red");
+  });
+
+  test("a command that only starts with the text of a row is not the row", () => {
+    assert.equal(afterRun("`npm run test`", "npm run test:unit"), "stale");
+    assert.equal(afterRun("`make test`", "make test-lint"), "stale");
+    assert.equal(afterRun("`make test`", "make test V=1"), "green");
+    assert.equal(afterRun("`make test PATHS=<paths>`", "make test PATHS=src"), "green");
+  });
+});
+
+// Review 0.4.0, lane 2, F3 (D-20261201-4745).
+describe("a run of a part, or of no test, and a red run", () => {
+  const state = (dir) => testState(loadProject(dir));
+  const redRepo = (command, dir = repo({ "a.py": SAFE, "AGENTS.md": agents().replace(/.*gate:fast.*\n/, "") })) => {
+    recordTestRun(dir, command, "x\n", { exit: "failed" });
+    assert.equal(state(dir), "red");
+    return dir;
+  };
+
+  test("it does not clear the red run", () => {
+    for (const [red, green, output] of [
+      ["npx jest", "npx jest --testPathPattern=invoice", "Test Suites: 1 passed, 1 total\nTests:       3 passed, 3 total\n"],
+      ["pytest", "pytest --collect-only -q", "12 tests collected in 0.01s\n"],
+      ["cargo test", "cargo test --package=core", "test result: ok. 2 passed; 0 failed\n"],
+      ["npm test", "npm test --workspace=packages/a", "Test Suites: 1 passed, 1 total\nTests:       3 passed, 3 total\n"],
+      ["pytest", "pytest --ignore=tests/broken", "==== 3 passed in 0.1s ====\n"],
+      ["pytest", "pytest --version", "pytest 8\n"],
+      ["node --test a.test.mjs", "node --test", "ℹ pass 0\nℹ fail 0\n"],
+    ]) {
+      const dir = redRepo(red);
+      recordTestRun(dir, green, output, { exit: "ok" });
+      assert.equal(state(dir), "red", green);
+    }
+  });
+
+  test("a run with the same text clears it only when it says something", () => {
+    const dir = redRepo("pytest --runslow");
+    recordTestRun(dir, "pytest --runslow | tail -1", "cut\n", { exit: "ok" });
+    assert.equal(state(dir), "red", "the output was cut");
+    recordTestRun(dir, "pytest --runslow", "==== 3 passed in 0.1s ====\n", { exit: "ok" });
+    assert.equal(state(dir), "green");
+  });
+
+  test("--help with text that looks like a summary is no run of the project", () => {
+    const dir = repo({ "a.py": SAFE });
+    assert.equal(recordTestRun(dir, "cargo test --help", "ℹ pass 1\nℹ fail 0\n", { exit: "ok", ms: 20 }), null);
+    assert.equal(lastTestRun(loadProject(dir)), null);
+    assert.equal(state(dir), "stale");
+  });
+});
+
+// D-20261201-86b1: with the whole change staged, a green verify-staged run was ignored and the gate said stale.
+describe("the staged part is the whole change", () => {
+  const VERIFY = fileURLToPath(new URL("../../commit-blocks/scripts/verify-staged.mjs", import.meta.url));
+  const env = { ...process.env, NODE_TEST_CONTEXT: undefined };
+  const staged = (dir) => stagedTestState(loadProject(dir));
+  const verify = (dir) => spawnSync("node", [VERIFY, "node --test"], { cwd: dir, encoding: "utf8", env });
+  const work = () => {
+    const dir = repo({ "a.test.mjs": "import { test } from 'node:test';\ntest('a', () => {});\n", "AGENTS.md": agents().replace("pytest", "node --test") });
+    write(dir, { "b.mjs": "export const b = 1;\n" });
+    git(dir, "add", "-A");
+    return dir;
+  };
+
+  test("a green run on it makes it green; an edit after it does not", () => {
+    const dir = work();
+    assert.deepEqual(staged(dir), { state: "stale", isPart: false });
+    assert.equal(verify(dir).status, 0);
+    assert.deepEqual(staged(dir), { state: "green", isPart: false });
+    write(dir, { "b.mjs": "export const b = 2;\n" });
+    git(dir, "add", "-A");
+    assert.deepEqual(staged(dir), { state: "stale", isPart: false });
+  });
+
+  test("a red run in the working folder on the same code stays red", () => {
+    const dir = work();
+    verify(dir);
+    recordTestRun(dir, "node --test", "ℹ pass 1\nℹ fail 1\n");
+    assert.deepEqual(staged(dir), { state: "red", isPart: false });
+  });
+
+  test("a part run, or a run that is not green, changes nothing", () => {
+    const dir = work();
+    const project = loadProject(dir);
+    const record = (command, output, exit) => recordStagedRun(project, { code: stagedFingerprint(project), command, output, exit, dir });
+    assert.equal(record("pytest", "==== 1 passed in 0.1s ====\n", 0), "partial");
+    assert.deepEqual(staged(dir), { state: "stale", isPart: false });
+    assert.equal(record("node --test", "boom\n", 1), "red");
+    assert.deepEqual(staged(dir), { state: "stale", isPart: false });
+  });
 });

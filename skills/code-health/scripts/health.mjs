@@ -40,7 +40,7 @@ import { COMPLEXITY_DEFAULTS, isBlocking, isWorse, metricsOf } from "./limits.mj
 import { scanMarkers } from "./markers.mjs";
 import { cells, findRoot, projectFile, projectText, readCommands, repositories, sectionOf, unquote } from "./project.mjs";
 import { readReviewed, recordReviewed, reviewState, signatures } from "./reviewed.mjs";
-import { covers, isOnlyStep, readTestRuns, UNKNOWN } from "./test-runs.mjs";
+import { covers, isOnlyStep, isRowPart, readTestRuns, rowsOf, UNKNOWN } from "./test-runs.mjs";
 // Other skills reach languages.mjs through this shared file (.dependency-cruiser.cjs, SHARED): doctor uses them.
 export { readCommands, repositories } from "./project.mjs";
 export { coveredLanguages, isSource, LANGS, mainLanguages, SECURITY_TOOLS, securityProgram, STARTER_RULES } from "./languages.mjs";
@@ -961,6 +961,9 @@ const isTestKey = (key) => /^(gate:\w+|test)$/.test(key);
 /** A run that says something: it has counts, or its exit code is the test's own. */
 const isCounted = (run) => !run.cut || run.exit === "ok";
 
+/** A counted run in which a test ran, as far as its counts say: only such a run clears a red one (D-20261201-4745). */
+const hasRun = (run) => isCounted(run) && run.passed !== 0;
+
 const isRed = (run) => run.failed > 0 || run.failing === true;
 
 function readRecord(project) {
@@ -973,7 +976,7 @@ function readRecord(project) {
 
 /** The red runs that a green run clears: the ones it covers, whatever the text of their command was. */
 function clearedBy(run, runs) {
-  if (!isCounted(run) || isRed(run)) return [];
+  if (!hasRun(run) || isRed(run)) return [];
   return [...runs].filter(([, old]) => isRed(old) && covers(run, old)).map(([key]) => key);
 }
 
@@ -999,10 +1002,10 @@ export function testState(project) {
   return runs.some((run) => isCounted(run) && isGateRun(project, run)) ? "green" : "stale";
 }
 
-/** Whether a run counts for the state: a run of a `gate:*` row, in a project that has one. */
+/** Whether a run counts for the state: a run of a `gate:*` row, in a project that has one; never a part that is no test. */
 function isGateRun(project, run) {
   const gates = Object.keys(project.commands).filter((key) => key.startsWith("gate:"));
-  return !gates.length || gates.includes(run.name);
+  return !isRowPart(run) && (!gates.length || gates.includes(run.name));
 }
 
 const STAGED_KEPT = 20; // the staged parts that the record keeps
@@ -1018,13 +1021,13 @@ function readStagedRuns(project) {
 
 /**
  * Records the tests of a staged part that ran alone (skills/commit-blocks verify-staged.mjs): "green", "red", or
- * "partial" when no gate row ran. `run`: { code (stagedFingerprint), command, output, exit, dir }. Null when the command
+ * "partial" when no counted run of a gate row is in it. `run`: { code (stagedFingerprint), command, output, exit, dir }. Null when the command
  * runs no tests.
  */
 export function recordStagedRun(project, { code, command, output, exit, dir }) {
   const runs = readTestRuns(command, output, testRows(project), dir, exit === 0 ? "ok" : "failed");
   if (!runs.length) return null;
-  const green = runs.some((run) => isGateRun(project, run)) ? "green" : "partial";
+  const green = runs.some((run) => isCounted(run) && isGateRun(project, run)) ? "green" : "partial";
   const state = exit !== 0 || runs.some(isRed) ? "red" : green;
   const kept = Object.entries(readStagedRuns(project)).filter(([old]) => old !== code).slice(1 - STAGED_KEPT);
   writeJson(stagedRunFile(project), Object.fromEntries([...kept, [code, { state, command, at: Date.now() }]]));
@@ -1033,13 +1036,15 @@ export function recordStagedRun(project, { code, command, output, exit, dir }) {
 
 /**
  * The test state of the code that the next commit will hold: testState when the working folder has exactly that source
- * code, else the state of a run on the staged part alone ("none" in a project without tests).
+ * code (or green, when no run counts there and the staged part passed alone: D-20261201-86b1), else the state of a run on
+ * the staged part alone ("none" in a project without tests).
  */
 export function stagedTestState(project) {
   const state = testState(project);
   const code = stagedFingerprint(project);
-  if (state === "none" || code === sourceFingerprint(project)) return { state, isPart: false };
+  if (state === "none") return { state, isPart: false };
   const own = readStagedRuns(project)[code]?.state;
+  if (code === sourceFingerprint(project)) return { state: state === "stale" && own === "green" ? "green" : state, isPart: false };
   return { state: own === "green" || own === "red" ? own : "stale", isPart: true };
 }
 
@@ -1067,8 +1072,7 @@ export function recordTestRun(cwd, command, output, { exit = null, ms } = {}) {
 const testRows = (project) =>
   Object.entries(project.commands)
     .filter(([key]) => isTestKey(key))
-    .flatMap(([key, cmds]) => cmds.map((c) => ({ key, command: c.split(/[<{]/)[0].trim() })))
-    .filter((row) => row.command !== "");
+    .flatMap(([key, cmds]) => cmds.flatMap((c) => rowsOf(key, c)));
 
 const realRoot = (dir) => (existsSync(dir) ? realpathSync(dir) : dir);
 
@@ -1083,7 +1087,8 @@ function recordRuns(project, found, ms) {
   const runs = new Map(Object.entries(readRecord(project)?.runs ?? {}).filter(([, old]) => old.code === code && old.key));
   for (const run of fresh) {
     for (const key of clearedBy(run, runs)) runs.delete(key);
-    runs.set(run.key, run);
+    const isKept = isRed(run) || hasRun(run) || !runs.has(run.key) || !isRed(runs.get(run.key));
+    if (isKept) runs.set(run.key, run);
   }
   const last = publicRun(shownRun(fresh));
   writeJson(testRunFile(project), { ...last, runs: Object.fromEntries(runs) });
