@@ -4,7 +4,7 @@ Last edited: 2026-12-01 12:09 IST
 
 ## Next
 
-1. `/shark:review` of `main..next` by a fresh reviewer; then shark `0.4.0` with one eval run (owner's OK), then the merge to `main` (owner's decision).
+1. `/shark:review` of `main..next` by a fresh reviewer; then its fixes and the Queue, one eval run for all (owner's OK), the merge to `main` and the tag `v0.4.0` (owner's decision).
 2. Not seen live yet: the pane at 24 rows, init in a real session with shark-overdrive, the plugin install command.
 
 ## Waiting on the user
@@ -13,7 +13,7 @@ Last edited: 2026-12-01 12:09 IST
 
 ## Queue
 
-None.
+1. The commit gate ignores a green `verify-staged` run when the staged part is the whole change (`skills/code-health/scripts/health.mjs:1040`): it then asks for one more test run. Fix it with the review's fixes.
 
 ## Direction
 
