@@ -3,7 +3,7 @@ import { spawnSync } from "node:child_process";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { describe, test } from "node:test";
-import { folderAfter, stepsOf, withoutHeredocs } from "./shell.mjs";
+import { arithmeticEnd, folderAfter, stepsOf, withoutHeredocs } from "./shell.mjs";
 
 const CWD = "/A/work";
 const read = (command) => stepsOf(command, CWD);
@@ -258,6 +258,61 @@ describe("cost", () => {
       read(c);
       withoutHeredocs(c);
       assert.ok(Date.now() - start < 1000, c.slice(0, 20));
+    }
+  });
+});
+
+const LONG = 100_000;
+const SHAPES = {
+  paren: "(".repeat(LONG),
+  substitutions: "x" + "$(a)".repeat(LONG / 4),
+  arithmetic: "((a;".repeat(LONG / 4),
+  steps: "a;".repeat(LONG / 2),
+  make: "make test-a;".repeat(LONG / 12),
+  words: "node --test " + "a ".repeat(LONG / 2),
+  cases: "while a;do case b in x) c;; esac;".repeat(LONG / 34),
+  cds: "cd nope;git add a;".repeat(LONG / 18),
+  commits: "git commit -m x;".repeat(LONG / 16),
+  heredocs: "cat <<A;".repeat(LONG / 8) + "\n" + "x\n".repeat(LONG / 2),
+  heads: "cat <<A\nA\n".repeat(LONG / 10),
+  braces: "${a}".repeat(LONG / 4),
+  quoted: '"$(a)"'.repeat(LONG / 6),
+  groups: "{ a; ".repeat(LONG / 5),
+  loops: "for x in a; do cd b; ".repeat(LONG / 20),
+};
+
+describe("the reader takes linear time", () => {
+  for (const [name, command] of Object.entries(SHAPES)) {
+    test(`${name}: ${LONG} characters in under 1 s`, () => {
+      const start = Date.now();
+      read(command);
+      withoutHeredocs(command);
+      assert.ok(Date.now() - start < 1000, `${name} took ${Date.now() - start} ms`);
+    });
+  }
+});
+
+const scanEnd = (text, at) => {
+  let depth = 2;
+  for (let i = at; i < text.length; i++) {
+    if (text[i] === "(") depth++;
+    if (text[i] !== ")") continue;
+    depth--;
+    if (depth === 1) return text[i + 1] === ")" ? i + 2 : -1;
+  }
+  return -1;
+};
+
+describe("the arithmetic end is the same as the scan", () => {
+  test("5,000 seeded paren texts give the end of the first scan at each place", () => {
+    let seed = 7;
+    const random = (n) => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff) >> 8) % n;
+    for (let n = 0; n < 5000; n++) {
+      let text = "";
+      for (let i = 0; i < 24; i++) text += "(()) a"[random(6)];
+      for (let at = 0; at + 1 < text.length; at++) {
+        if (text.startsWith("((", at)) assert.equal(arithmeticEnd(text, at + 2), scanEnd(text, at + 2), JSON.stringify([text, at]));
+      }
     }
   });
 });

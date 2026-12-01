@@ -19,16 +19,31 @@ const VARIABLE = /\w+|[@*#?$!\[-]/y;
 const MAX_DEPTH = 100;
 const TILDE = /~[^\s;&|<>()/"'`$\\]*/y;
 
-/** The index after the `))` that closes the `((` before `at`; -1 when the text is no arithmetic. */
-function arithmeticEnd(text, at) {
-  let depth = 2;
-  for (let i = at; i < text.length; i++) {
-    if (text[i] === "(") depth++;
-    if (text[i] !== ")") continue;
-    depth--;
-    if (depth === 1) return text[i + 1] === ")" ? i + 2 : -1;
+/** The index of the `)` that closes each `(`, by the index of the `(`; one pass over the text. */
+function closersOf(text) {
+  const closers = new Map();
+  const open = [];
+  for (let i = 0; i < text.length; i++) {
+    if (text[i] === "(") open.push(i);
+    else if (text[i] === ")" && open.length) closers.set(open.pop(), i);
   }
-  return -1;
+  return closers;
+}
+
+/**
+ * Gives the index after the `))` that closes the `((` before `at`.
+ *
+ * @param {string} text The shell text.
+ * @param {number} at The index after the `((`.
+ * @param {Map<number, number>} [closers] The result of one pass over `text`; made here when it is not given.
+ * @returns {number} The index after the `))`; -1 when the text is no arithmetic.
+ * @example
+ * arithmeticEnd("((1))", 2) // 5
+ * arithmeticEnd("((a) b)", 2) // -1
+ */
+export function arithmeticEnd(text, at, closers = closersOf(text)) {
+  const close = closers.get(at - 1);
+  return close !== undefined && text[close + 1] === ")" ? close + 2 : -1;
 }
 
 /**
@@ -43,6 +58,12 @@ class Reader {
     this.bodies = [];
     this.depth = 0;
     this.isLost = false;
+    this.closerMap = null;
+  }
+
+  closers() {
+    this.closerMap ??= closersOf(this.text);
+    return this.closerMap;
   }
 
   match(pattern) {
@@ -85,7 +106,7 @@ class Reader {
     const redirection = this.match(REDIRECTION);
     if (redirection !== undefined) return this.target(redirection);
     if (this.text.startsWith("((", this.at)) {
-      const end = arithmeticEnd(this.text, this.at + 2);
+      const end = arithmeticEnd(this.text, this.at + 2, this.closers());
       if (end !== -1) return this.arithmetic(end);
     }
     const op = this.match(OPERATOR);
@@ -232,7 +253,7 @@ class Reader {
   /** Reads a substitution after its `(`. */
   substitution(word, isBare) {
     add(word, null);
-    const end = this.next() === "(" ? arithmeticEnd(this.text, this.at + 1) : -1;
+    const end = this.next() === "(" ? arithmeticEnd(this.text, this.at + 1, this.closers()) : -1;
     if (end !== -1) {
       this.at = end;
       return;
@@ -240,7 +261,7 @@ class Reader {
     const tokens = this.tokens(true);
     this.at++;
     this.isLost ||= tokens.some(isCase);
-    if (isBare) word.inner = [...word.inner, ...parens(tokens)];
+    if (isBare) for (const token of parens(tokens)) word.inner.push(token);
   }
 
   /** Reads `{ … }` of a variable; its value is not known. */
@@ -254,7 +275,7 @@ class Reader {
     }
     this.isLost ||= this.isEnd();
     this.at++;
-    word.inner = [...word.inner, ...ignored.inner];
+    for (const token of ignored.inner) word.inner.push(token);
     add(word, null);
   }
 
