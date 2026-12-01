@@ -1990,7 +1990,10 @@ describe("what a test run covers", () => {
       stays("pytest", PY_RED, "pytest tests/a.py");
     });
 
-    // `DB=x pytest -q tests --bogus` and `pytest -m e2e tests` have no result and are cleared by the whole row (D-20261201-afc1): the known limit, not a case here.
+    test("a failure with no result that is no run of the row stays red, also with the words of the row", () => {
+      for (const red of ["DB=x pytest -q tests --bogus", "pytest -m e2e tests"]) stays(red, "error: bad\n", "pytest tests", "pytest tests");
+    });
+
     const F1 = [
       [["cargo test --lib", "cargo test"], "cargo test", "test result: FAILED. 0 passed; 1 failed; 0 ignored\n", "cargo test --lib", "test result: ok. 2 passed; 0 failed; 0 ignored\n"],
       [["npx mocha test/unit", "npx mocha test/integration"], "npx mocha test/integration", "  3 passing (12ms)\n  1 failing\n", "npx mocha test/unit", "  4 passing (3ms)\n"],
@@ -2095,6 +2098,21 @@ describe("what a test run covers", () => {
     for (const entry of Object.values(entries)) delete entry.coverage;
     writeFileSync(file, JSON.stringify(entries));
     assert.deepEqual(stagedTestState(here), { state: "green", isPart: false, coverage: "partial" });
+  });
+
+  test("T26: the next staged run after an entry of an older kit starts with no runs", () => {
+    const dir = gate("pytest");
+    write(dir, { "a.py": SAFE + "# staged\n" });
+    git(dir, "add", "-A");
+    write(dir, { "a.py": SAFE + "# working folder\n" });
+    const here = loadProject(dir);
+    const file = join(dir, ".git/shark-health/staged-tests.json");
+    const code = stagedFingerprint(here);
+    recordStagedRun(here, { code, command: "pytest", output: PY, exit: 0, dir });
+    writeFileSync(file, JSON.stringify({ [code]: { state: "red", command: "pytest", at: 1 } }));
+    assert.deepEqual(stagedTestState(here), { state: "red", isPart: true, coverage: null });
+    assert.equal(recordStagedRun(here, { code, command: "pytest tests/a.py", output: PY, exit: 0, dir }), "green");
+    assert.deepEqual(Object.keys(JSON.parse(readFileSync(file, "utf8"))[code].runs).length, 1);
   });
 
   describe("the staged record folds its runs as the working record does", () => {

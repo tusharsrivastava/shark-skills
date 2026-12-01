@@ -64,12 +64,16 @@ const TABLE = {
   },
   "none known": {
     red: ["red", "none+red", "none+red", "none+red", "none+red", "none+red"],
+    redExit: ["redExit", "none+redExit", "none+redExit", "none+redExit", "none+redExit", "none+redExit"],
     green: ["green", "none+green", "none+green", "none+green", "none+green", "none+green"],
+    none: ["none", "none+none", "none+none", "none+none", "none+none", "none+none"],
     cut: ["cut", "none+cut", "none+cut", "none+cut", "none+cut", "none+cut"],
   },
   "cut known": {
     red: ["red", "cut+red", "cut+red", "cut+red", "cut+red", "cut+red"],
+    redExit: ["redExit", "cut+redExit", "cut+redExit", "cut+redExit", "cut+redExit", "cut+redExit"],
     green: ["green", "cut+green", "cut+green", "cut+green", "cut+green", "cut+green"],
+    none: ["none", "cut+none", "cut+none", "cut+none", "cut+none", "cut+none"],
     cut: ["cut", "cut+cut", "cut+cut", "cut+cut", "cut+cut", "cut+cut"],
   },
   "red unknown": {
