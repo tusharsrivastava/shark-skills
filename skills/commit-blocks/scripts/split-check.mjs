@@ -51,13 +51,15 @@ export function same(cwd, ref) {
 export function changes(cwd, commit) {
   const parents = git(["rev-list", "--parents", "-n", "1", commit], { cwd }).trim().split(" ").slice(1);
   const base = parents[0] || git(["hash-object", "-t", "tree", "/dev/null"], { cwd }).trim();
-  return git(["diff", "--name-status", "-M", base, commit], { cwd })
-    .split("\n")
-    .filter(Boolean)
-    .map((line) => {
-      const [status, ...paths] = line.split("\t");
-      return { status, paths };
-    });
+  const parts = git(["diff", "--name-status", "-z", "-M", base, commit], { cwd }).split("\0").filter(Boolean);
+  const entries = [];
+  for (let i = 0; i < parts.length; ) {
+    const status = parts[i++];
+    const count = /^[RC]/.test(status) ? 2 : 1;
+    entries.push({ status, paths: parts.slice(i, i + count) });
+    i += count;
+  }
+  return entries;
 }
 
 export function refactorCheck(cwd, commit, testsPattern = DEFAULT_TESTS) {
