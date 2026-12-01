@@ -295,12 +295,6 @@ const redrawLater = ($: Engine) => {
   idleRedraw = $.clock.after(IDLE_REDRAW_MS, () => $.ui.invalidate('ui.render'))
 }
 
-const ago = (at: number) => {
-  const s = Math.max(0, Math.round((Date.now() - at) / 1000))
-  return s < 60 ? `${s}s ago` : s < 3600 ? `${Math.round(s / 60)}m ago` : `${Math.round(s / 3600)}h ago`
-}
-
-
 export type Section = 'waiting' | 'health' | 'lanes' | 'session'
 const DEFAULT_SECTIONS: Section[] = ['session', 'health', 'waiting']
 let sections: Section[] = DEFAULT_SECTIONS
