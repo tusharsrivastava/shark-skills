@@ -285,6 +285,16 @@ export async function laneEnded($: Engine, subagentType: string, status: 'comple
 
 // ---- Drawing --------------------------------------------------------------------
 
+const IDLE_REDRAW_MS = 30_000
+let idleRedraw: { cancel: () => void } | undefined
+
+// Each drawing asks for one more, so the ages and the tools chart also move in an idle session. A closed pane does not
+// draw, so the chain ends by itself.
+const redrawLater = ($: Engine) => {
+  idleRedraw?.cancel()
+  idleRedraw = $.clock.after(IDLE_REDRAW_MS, () => $.ui.invalidate('ui.render'))
+}
+
 const ago = (at: number) => {
   const s = Math.max(0, Math.round((Date.now() - at) / 1000))
   return s < 60 ? `${s}s ago` : s < 3600 ? `${Math.round(s / 60)}m ago` : `${Math.round(s / 3600)}h ago`
@@ -421,6 +431,7 @@ export const registerBoard = (on: On, chosen: Layout, openAtStart: boolean, orde
     if (e.props.placement === 'widget') {
       return widgetLine(el, I, qs.length, lanes.filter(l => l.status === 'running').length, lastGate)
     }
+    redrawLater($)
 
     // Adds a line after what the box already holds (never replaces it).
     const addLine = async (line: string) => {
