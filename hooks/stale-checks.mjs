@@ -12,19 +12,15 @@
  * - A folder that the command does not give (`cd "$WT"`): each repository that the command can mean is checked, and the
  *   first one with a reason answers (D-20261201-beb8, D-20261201-f4f3). It is silent when all are clean, and when
  *   LIMIT_MS is over. With more than MAX_CANDIDATES the user is asked.
- * - The decision runs in a child process. At DEADLINE_MS the child and its children are killed: before a commit the user
- *   is asked, before a push or a pull request the hook is silent. A fault of the child is silent. The limit stays under
- *   the timeout of hooks/hooks.json. A child whose hook is killed ends itself (hooks/parent-watch.mjs).
  *
  * Not seen: a commit in `sh -c "..."`, `eval`, an alias, a function of a file, or `"$(...)"` in double quotes; a commit
  * that another program starts (`env git commit`, `command git commit`); and a folder that `command cd` changes.
  */
-import { spawn, spawnSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { Worker } from "node:worker_threads";
 import { findRoot } from "../skills/code-health/scripts/project.mjs";
 import { stepsOf } from "../skills/code-health/scripts/shell.mjs";
 import { gitStepsOf, isFolder, shellStepsOf } from "./git-steps.mjs";
@@ -35,10 +31,6 @@ import { isMain } from "../skills/code-health/scripts/main.mjs";
 const KINDS = ["commit", "push", "pr"];
 const MAX_CANDIDATES = 5;
 const LIMIT_MS = 4000;
-export const DEADLINE_MS = 12_000;
-const FILE = fileURLToPath(import.meta.url);
-const DECIDE = "--decide";
-const CHILD_ARGS = [FILE, DECIDE, String(process.pid)];
 
 /** The steps that this hook checks: one for each kind and folder, in the order of KINDS. */
 function checkedSteps(steps) {
@@ -265,117 +257,19 @@ export async function decide(input, { now = () => performance.now() } = {}) {
   return null;
 }
 
-/** The text that the hook prints for an answer. */
-const hookOutput = (answer) => JSON.stringify({ hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: answer.decision, permissionDecisionReason: answer.reason } });
-
-const isHookOutput = (text) => {
-  try {
-    return typeof JSON.parse(text)?.hookSpecificOutput?.permissionDecision === "string";
-  } catch {
-    return false;
-  }
-};
-
-/** Runs a child process with the input, and gives its output; null when it fails or runs over the limit. The kill takes the whole group. */
-function runChild({ input, args, limitMs, start }) {
-  return new Promise((done) => {
-    let out = "";
-    const child = start(process.execPath, args, { detached: true, stdio: ["pipe", "pipe", "ignore"] });
-    const finish = (value) => {
-      clearTimeout(timer);
-      done(value);
-    };
-    const timer = setTimeout(() => {
-      try {
-        process.kill(-child.pid, "SIGKILL");
-      } catch {
-        child.kill("SIGKILL");
-      }
-      finish(null);
-    }, limitMs);
-    child.stdout.on("data", (chunk) => (out += chunk));
-    child.stdin.on("error", () => {});
-    child.on("error", () => finish(""));
-    child.on("close", (code) => finish(code === 0 ? out : ""));
-    child.stdin.end(input);
-  });
-}
-
-/** The command of a hook input, or null when the text is no JSON or holds no command. */
-function commandOf(raw) {
-  try {
-    const command = JSON.parse(raw)?.tool_input?.command;
-    return typeof command === "string" ? command : null;
-  } catch {
-    return null;
-  }
-}
-
-/** The text that the hook prints at the limit: an ask before a commit, nothing before a push or a pull request. */
-function lateOutput(kinds, limitMs) {
-  if (!kinds.includes("commit")) return "";
-  return hookOutput({ decision: "ask", reason: `shark code-health: the check did not end in ${limitMs / 1000} s, so it could not tell if the commit is reviewed and tested. Approve if it is.` });
-}
-
-/**
- * Gives the text that the hook prints for one call: the answer of a child process, or at the limit an ask before a commit.
- *
- * @param {string} raw The hook input, as the JSON text that Claude Code sends.
- * @param {{ limitMs?: number, args?: string[], start?: typeof spawn }} [options] The time limit in milliseconds, the arguments of the child process, and the function that starts it.
- * @returns {Promise<string>} The text to print. Empty when the call needs no answer or the check failed.
- * @example
- * await guarded('{"tool_name":"Read","tool_input":{}}') // ""
- */
-export async function guarded(raw, { limitMs = DEADLINE_MS, args = CHILD_ARGS, start = spawn } = {}) {
-  const command = commandOf(raw);
-  const kinds = command === null ? [] : kindsOf(command);
-  if (!kinds.length) return "";
-  const out = await runChild({ input: raw, args, limitMs, start });
-  if (out === null) return lateOutput(kinds, limitMs);
-  return isHookOutput(out) ? out : "";
-}
-
-function readInput(onEnd) {
+function main() {
   let raw = "";
   process.stdin.setEncoding("utf8");
   process.stdin.on("data", (c) => (raw += c));
-  process.stdin.on("end", () => onEnd(raw));
-}
-
-/** Ends this process and its git calls when the hook that started it is gone. */
-function endWithParent(parent) {
-  const watch = new Worker(new URL("./parent-watch.mjs", import.meta.url), { workerData: parent });
-  watch.on("error", () => {});
-  watch.unref();
-}
-
-/** The child process: decides, and prints the hook output. `parent`: the id of the hook process. */
-function decideMain(parent) {
-  if (parent) endWithParent(Number(parent));
-  readInput(async (raw) => {
+  process.stdin.on("end", async () => {
     let answer = null;
     try {
       answer = await decide(JSON.parse(raw));
     } catch {
       process.exit(0); // never stop the tool call because of a hook fault
     }
-    if (answer) process.stdout.write(hookOutput(answer));
+    if (answer) process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: answer.decision, permissionDecisionReason: answer.reason } }));
     process.exit(0);
-  });
-}
-
-/** The hook: the decision runs in a child process, so that a slow git call ends at DEADLINE_MS. */
-function main() {
-  const [mode, parent] = process.argv.slice(2);
-  if (mode === DECIDE) return decideMain(parent);
-  readInput(async (raw) => {
-    let text = "";
-    try {
-      text = await guarded(raw);
-    } catch {
-      text = ""; // never stop the tool call because of a hook fault
-    }
-    process.stdout.write(text, () => process.exit(0));
   });
 }
 
