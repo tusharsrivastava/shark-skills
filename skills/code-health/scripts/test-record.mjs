@@ -10,10 +10,16 @@ export const isTestRun = (run) => !run.idle || run.failed > 0 || run.failing ===
 /** A run that says something: it has counts, or its exit code is the test's own. */
 export const isCounted = (run) => !run.cut || run.exit === "ok";
 
-/** A counted run in which a test ran, as far as its counts say: only such a run is green (D-20261201-7580) or clears a red one (D-20261201-4745). */
-export const hasRun = (run) => isCounted(run) && run.passed !== 0;
+/** Whether a run can be dismissed: its failed exit code is the only sign of a failure, so it has no test result (D-20261201-5f8a). */
+export const isDismissable = (run) => run.exitOnly === true && run.passed === null && !(run.failed > 0);
 
-export const isRed = (run) => run.failed > 0 || run.failing === true;
+/** Whether a run was dismissed, with its reason: it is not red and not green. A dismissal of another run does not count. */
+export const isDismissed = (run) => isDismissable(run) && typeof run.dismissed?.reason === "string";
+
+/** A counted run in which a test ran, as far as its counts say: only such a run is green (D-20261201-7580) or clears a red one (D-20261201-4745). */
+export const hasRun = (run) => isCounted(run) && run.passed !== 0 && !isDismissed(run);
+
+export const isRed = (run) => !isDismissed(run) && (run.failed > 0 || run.failing === true);
 
 /** Whether a run is only a part of its row that no summary shows to be tests (D-20261201-53a2). */
 export const isRowPart = (run) => run.part === true && run.passed === null;
@@ -46,9 +52,17 @@ function clearedBy(run, runs) {
   return [...runs].filter(([, old]) => isRed(old) && covers(run, old)).map(([key]) => key);
 }
 
+/** The run after an older run of its step: a failure with no test result does not hide that a test failed in the older one. */
+function afterOlder(run, old) {
+  if (!run.exitOnly || !old || !isRed(old) || isDismissable(old)) return run;
+  const { exitOnly: _exitOnly, ...failed } = run;
+  return failed;
+}
+
 /**
  * Folds a run into the runs of a record, a Map from the key of a run to the run. A green run removes the red runs that it
- * covers. A run is stored under its key, but a red run is not replaced by a run that says nothing.
+ * covers. A run is stored under its key, but a red run is not replaced by a run that says nothing, and a red run with a
+ * test result is not replaced by one that can be dismissed.
  * Returns the new runs and the keys that the run cleared; `runs` does not change.
  */
 export function fold(runs, run) {
@@ -56,7 +70,7 @@ export function fold(runs, run) {
   const cleared = clearedBy(run, next);
   for (const key of cleared) next.delete(key);
   const isKept = isRed(run) || hasRun(run) || !next.has(run.key) || !isRed(next.get(run.key));
-  if (isKept && isTestRun(run)) next.set(run.key, run);
+  if (isKept && isTestRun(run)) next.set(run.key, afterOlder(run, next.get(run.key)));
   return { runs: next, cleared };
 }
 

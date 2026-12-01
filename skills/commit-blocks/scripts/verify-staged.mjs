@@ -16,7 +16,7 @@ import { spawnSync } from "node:child_process";
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { loadProject, recordStagedRun, stagedFingerprint, stagedRedCommand } from "../../code-health/scripts/health.mjs";
+import { dismissCommand, loadProject, recordStagedRun, redRuns, stagedFingerprint } from "../../code-health/scripts/health.mjs";
 import { isMain } from "../../code-health/scripts/main.mjs";
 
 const MAX_OUTPUT = 256 * 1024 * 1024;
@@ -57,9 +57,16 @@ function runIn(project, dir, { command, setup }) {
   if (stagedFingerprint(project) !== code) return stop("the staged part changed during the run; run it again.");
   const state = recordStagedRun(project, { code, command, output, exit, dir });
   if (state === null) return stop("no test run in this command (a gate or test row, or a known test runner); nothing is recorded.");
-  const red = state === "red" ? stagedRedCommand(project, code) : null;
-  const note = state === "partial" ? " (no run that counts for the gate)" : red ? ` (red: ${red})` : "";
-  return { code: exit, text: `verify-staged: the staged part is ${state}${note}.` };
+  return { code: exit, text: `verify-staged: the staged part is ${state}${noteOf(project, state)}` };
+}
+
+/** The end of the result text: why the staged part is not green, and how to dismiss a red run with no test result. */
+function noteOf(project, state) {
+  if (state === "partial") return " (no run that counts for the gate).";
+  const [red] = redRuns(project, "staged");
+  if (!red) return ".";
+  const dismiss = red.canDismiss ? ` It failed with no test result (run ${red.id}); if it was no test failure: ${dismissCommand(project, red.id)}` : "";
+  return ` (red: ${red.command}).${dismiss}`;
 }
 
 function optionsOf(argv) {

@@ -81,6 +81,23 @@ describe("verify-staged", () => {
     assert.match(narrower.stdout, /the staged part is red \(red: node --test\)\.$/m);
     assert.deepEqual(record(dir), ["red"]);
   });
+  test("a failed staged command with no test result names its dismiss command", () => {
+    const dir = repo();
+    write(dir, { "a.mjs": "export const a = 2;\n" });
+    git(dir, "add", "-A");
+    const failed = run(dir, "node --test-timout=5 --test");
+    assert.notEqual(failed.status, 0);
+    assert.match(failed.stdout, /the staged part is red \(red: node --test-timout=5 --test\)\. It failed with no test result \(run [0-9a-f]{12}\); if it was no test failure: cd "[^"]+" && node "[^"]+" tests dismiss [0-9a-f]{12} --reason "/);
+    const [line] = /cd "[^"]+" && node "[^"]+" tests dismiss \S+ --reason "[^"]*"/.exec(failed.stdout);
+    execFileSync("sh", ["-c", line], { stdio: "ignore" });
+    assert.deepEqual(record(dir), ["partial"]);
+  });
+  test("a failed staged command with a test result names no dismiss command", () => {
+    const dir = repo();
+    write(dir, { "a.test.mjs": PASS.replace("{}", '{ throw new Error("x"); }') });
+    git(dir, "add", "-A");
+    assert.doesNotMatch(run(dir, "node --test").stdout, /dismiss/);
+  });
   test("a red summary with exit 0 (a pipe) is red", () => {
     const dir = repo();
     write(dir, { "a.test.mjs": PASS.replace("{}", '{ throw new Error("x"); }') });

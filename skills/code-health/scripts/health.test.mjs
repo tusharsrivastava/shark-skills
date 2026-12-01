@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawn, spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -2261,6 +2262,199 @@ describe("what a test run covers", () => {
       const dims = grade.dimensions.map((d) => `${d.name} ${d.grade ?? "-"}`).join(", ");
       const notVerified = grade.notVerified?.length ? `; not verified: ${grade.notVerified.join("; ")}` : "";
       assert.equal(text, `code-health: grade ${grade.overall.grade} (${dims})${notVerified}.`);
+    });
+  });
+
+  // D-20261201-5f8a: a red run with no test result can be dismissed with a reason; a counted failure never.
+  describe("tests dismiss", () => {
+    const GO = "ok  \tx\t0.1s\n";
+    const TYPO = "go test -timout 5m ./...";
+    const USAGE_ERROR = "flag provided but not defined: -timout\n";
+    const keyId = (key) => createHash("sha256").update(key).digest("hex").slice(0, 12);
+    const workingRuns = (dir) => JSON.parse(readFileSync(recordFile(dir), "utf8")).runs;
+    const stagedFile = (dir) => join(dir, ".git/shark-health/staged-tests.json");
+    const stagedEntryOf = (dir) => Object.values(JSON.parse(readFileSync(stagedFile(dir), "utf8")))[0];
+    const idOf = (runs, command) => keyId(Object.keys(runs).find((key) => key.endsWith(`|${command}`)));
+    const workingId = (dir, command) => idOf(workingRuns(dir), command);
+    const dismiss = (dir, id, reason = "typing error") => main(["tests", "dismiss", id, "--reason", reason], dir);
+    const typo = (dir) => (fail(dir, TYPO, USAGE_ERROR), workingId(dir, TYPO));
+    const stagedPart = () => {
+      const dir = gate("go test ./...");
+      write(dir, { "a.py": SAFE + "# staged\n" });
+      git(dir, "add", "-A");
+      write(dir, { "a.py": SAFE + "# working folder\n" });
+      const here = loadProject(dir);
+      const verify = (command, output, exit) => recordStagedRun(here, { code: stagedFingerprint(here), command, output, exit, dir });
+      return { dir, here, verify };
+    };
+
+    test("dismiss: a red run with no test result stops being red, with its reason", () => {
+      const dir = gate("go test ./...");
+      ok(dir, "go test ./...", GO);
+      const id = typo(dir);
+      assert.equal(state(dir), "red");
+      const r = dismiss(dir, id, "  typing error ");
+      assert.deepEqual([r.code, r.dismissed.id, r.dismissed.command, r.dismissed.record, r.dismissed.reason], [0, id, TYPO, "working", "typing error"]);
+      assert.equal(r.dismissed.dir, workingRuns(dir)[Object.keys(workingRuns(dir)).at(-1)].dir);
+      assert.deepEqual(both(dir), ["green", "whole"]);
+      const { dismissed } = Object.values(workingRuns(dir)).at(-1);
+      assert.deepEqual([dismissed.reason, dismissed.at], ["typing error", r.dismissed.at]);
+      const out = spawnSync("node", [SCRIPT, "tests", "dismiss", id, "--reason", "again", "--json"], { cwd: dir, encoding: "utf8" });
+      assert.deepEqual([out.status, JSON.parse(out.stdout).dismissed.reason], [0, "again"]);
+    });
+
+    test("a dismissed run alone leaves the code stale", () => {
+      const dir = gate("go test ./...");
+      assert.equal(dismiss(dir, typo(dir)).code, 0);
+      assert.deepEqual(both(dir), ["stale", null]);
+      assert.equal(lastTestRun(loadProject(dir)).failing, false);
+    });
+
+    test("dismiss refuses a run with a test result", () => {
+      for (const [command, output, exit] of [
+        ["pytest", PY_RED, "failed"],
+        ["npx mocha", "  2 failing\n", "failed"],
+        ["npx mocha | tail", "  2 failing\n", "ok"],
+        ["pytest", PY, "failed"],
+        ["pytest", PY, "ok"],
+        ["pytest", "", null],
+      ]) {
+        const dir = gate("pytest");
+        recordTestRun(dir, command, output, { exit });
+        const before = readFileSync(recordFile(dir), "utf8");
+        const r = dismiss(dir, keyId(Object.keys(workingRuns(dir))[0]));
+        assert.deepEqual([r.code, /this run has a test result/.test(r.text)], [1, true], `${command} ${output}`);
+        assert.equal(readFileSync(recordFile(dir), "utf8"), before);
+      }
+    });
+
+    test("dismiss refuses a counted failure whose output was hidden the next time", () => {
+      for (const hidden of ["node --test > out.txt 2>&1", "node --test"]) {
+        const dir = gate("node --test");
+        fail(dir, "node --test", "ℹ pass 1\nℹ fail 1\n");
+        for (let i = 0; i < 2; i++) fail(dir, hidden, "boom\n");
+        assert.equal(dismiss(dir, workingId(dir, "node --test")).code, 1, hidden);
+        assert.equal(state(dir), "red");
+      }
+      const { verify, dir, here } = stagedPart();
+      verify("node --test", "ℹ pass 1\nℹ fail 1\n", 1);
+      verify("node --test > out.txt", "boom\n", 1);
+      assert.equal(dismiss(dir, idOf(stagedEntryOf(dir).runs, "node --test")).code, 1);
+      assert.equal(stagedTestState(here).state, "red");
+    });
+
+    test("a dismissal in a record does not hide a counted failure", () => {
+      const dir = gate("pytest");
+      fail(dir, "pytest");
+      const doc = JSON.parse(readFileSync(recordFile(dir), "utf8"));
+      for (const run of Object.values(doc.runs)) Object.assign(run, { dismissed: { reason: "x", at: "y" } });
+      writeFileSync(recordFile(dir), JSON.stringify(doc));
+      assert.equal(state(dir), "red");
+      assert.equal(main(["grade"], dir).grade.tests.dismissed, undefined);
+    });
+
+    test("dismiss: usage and a run that is not there", () => {
+      const dir = gate("go test ./...");
+      const id = typo(dir);
+      const code = (...args) => main(["tests", "dismiss", ...args], dir).code;
+      assert.equal(code(), 2);
+      assert.equal(code("--reason", "x"), 2);
+      for (const bad of ["abc", `${id}0`, id.toUpperCase().replace(/^./, "G")]) assert.equal(code(bad, "--reason", "x"), 2, bad);
+      assert.equal(code(id), 2);
+      for (const bad of ["", "  ", "two\nlines", "a b", "bell\u0007", "\u001b[31mred", "x".repeat(201)]) assert.equal(code(id, "--reason", bad), 2, JSON.stringify(bad));
+      assert.equal(code("0123456789ab", "--reason", "x"), 3);
+      assert.equal(state(dir), "red");
+      assert.equal(code(id, "--reason", "x".repeat(200)), 0);
+      assert.equal(main(["tests", "dismiss", id, "--reason", "x"], gate("pytest")).code, 3, "no record");
+    });
+
+    test("a dismissal ends at the next source edit", () => {
+      const dir = gate("go test ./...");
+      const id = typo(dir);
+      dismiss(dir, id);
+      write(dir, { "a.py": SAFE + "# edit\n" });
+      assert.equal(dismiss(dir, id).code, 3);
+      assert.equal(main(["grade"], dir).grade.tests.dismissed, undefined);
+      fail(dir, TYPO, USAGE_ERROR);
+      assert.equal(state(dir), "red");
+    });
+
+    test("a dismissed run that fails again is red again", () => {
+      for (const [output, canDismiss] of [[USAGE_ERROR, 0], ["--- FAIL: TestA (0.0s)\nFAIL\tx\t0.1s\n", 1]]) {
+        const dir = gate("go test ./...");
+        ok(dir, "go test ./...", GO);
+        const id = typo(dir);
+        dismiss(dir, id);
+        assert.equal(state(dir), "green");
+        fail(dir, TYPO, output);
+        assert.equal(state(dir), "red", output);
+        assert.equal(dismiss(dir, id).code, canDismiss, output);
+      }
+    });
+
+    test("a red run of another step stays red after a dismissal", () => {
+      const dir = gate("go test ./...");
+      fail(dir, "go test ./a", "--- FAIL: TestA (0.0s)\nFAIL\tx\t0.1s\n");
+      dismiss(dir, typo(dir));
+      assert.equal(state(dir), "red");
+      assert.equal(main(["grade", "--force"], dir).grade.tests.failing ?? main(["grade"], dir).grade.tests.failed > 0, true);
+    });
+
+    test("dismiss works on the run of a staged part", () => {
+      const alone = stagedPart();
+      assert.equal(alone.verify(TYPO, USAGE_ERROR, 2), "red");
+      const r = dismiss(alone.dir, idOf(stagedEntryOf(alone.dir).runs, TYPO));
+      assert.deepEqual([r.code, r.dismissed.record, stagedEntryOf(alone.dir).state], [0, "staged", "partial"]);
+      assert.equal(stagedTestState(alone.here).state, "stale");
+
+      const passed = stagedPart();
+      passed.verify("go test ./...", GO, 0);
+      passed.verify(TYPO, USAGE_ERROR, 2);
+      dismiss(passed.dir, idOf(stagedEntryOf(passed.dir).runs, TYPO));
+      assert.deepEqual([stagedEntryOf(passed.dir).state, stagedEntryOf(passed.dir).coverage], ["green", "whole"]);
+      assert.equal(stagedTestState(passed.here).state, "green");
+      assert.equal(passed.verify(TYPO, USAGE_ERROR, 2), "red", "the same step again");
+
+      const counted = stagedPart();
+      counted.verify("go test ./a", "--- FAIL: TestA (0.0s)\nFAIL\tx\t0.1s\n", 1);
+      counted.verify(TYPO, USAGE_ERROR, 2);
+      dismiss(counted.dir, idOf(stagedEntryOf(counted.dir).runs, TYPO));
+      assert.equal(stagedEntryOf(counted.dir).state, "red");
+      assert.equal(dismiss(counted.dir, idOf(stagedEntryOf(counted.dir).runs, "go test ./a")).code, 1);
+    });
+
+    test("one run with one id in both records: each dismiss takes one of them", () => {
+      const { dir, here } = stagedPart();
+      const id = typo(dir);
+      const worktree = mkdtempSync(join(tmpdir(), "health-test-"));
+      dirs.push(worktree);
+      recordStagedRun(here, { code: stagedFingerprint(here), command: `cd ${dir} && ${TYPO}`, output: USAGE_ERROR, exit: 2, dir: worktree });
+      assert.equal(idOf(stagedEntryOf(dir).runs, TYPO), id);
+      assert.deepEqual([dismiss(dir, id).dismissed.record, stagedEntryOf(dir).state], ["working", "red"]);
+      assert.deepEqual([dismiss(dir, id).dismissed.record, stagedEntryOf(dir).state], ["staged", "partial"]);
+    });
+
+    test("the grade shows a dismissed run and is not capped by it", () => {
+      const dir = repo({ "a.py": SAFE, ...ARCH_OK });
+      const id = typo(dir);
+      assert.equal(main(["grade", "--force"], dir).grade.overall.grade, "C");
+      const { at } = dismiss(dir, id).dismissed;
+      const { grade, text } = main(["grade"], dir);
+      assert.deepEqual(grade.tests.dismissed, [{ id, command: TYPO, reason: "typing error", at }]);
+      assert.deepEqual([grade.overall.grade, grade.overall.cappedBy], ["A+", undefined]);
+      assert.match(text, /; 1 failed run with no test result dismissed: `go test -timout 5m \.\/\.\.\.` \(typing error\)\.$/);
+      assert.match(main(["grade", "--cached"], dir).text, /1 failed run with no test result dismissed/);
+      fail(dir, "pytest");
+      const capped = main(["grade"], dir).grade;
+      assert.deepEqual([capped.overall.grade, capped.overall.cappedBy, capped.tests.dismissed.length], ["C", ["2 failing tests"], 1]);
+    });
+
+    test("the grade shows a dismissed run of the staged part, also when nothing ran in the working folder", () => {
+      const { dir, verify } = stagedPart();
+      verify(TYPO, USAGE_ERROR, 2);
+      dismiss(dir, idOf(stagedEntryOf(dir).runs, TYPO));
+      const { tests } = main(["grade"], dir).grade;
+      assert.deepEqual([tests.dismissed.map((run) => run.command), tests.failing, tests.state], [[TYPO], false, "stale"]);
     });
   });
 });

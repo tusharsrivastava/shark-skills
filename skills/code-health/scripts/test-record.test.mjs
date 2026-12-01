@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, describe, test } from "node:test";
 import { loadProject, recordStagedRun, recordTestRun, stagedFingerprint } from "./health.mjs";
-import { fold, stateOf } from "./test-record.mjs";
+import { fold, foldAll, isDismissable, isRed, stateOf } from "./test-record.mjs";
 
 const dirs = [];
 after(() => dirs.forEach((d) => rmSync(d, { recursive: true, force: true })));
@@ -171,6 +171,43 @@ describe("the state of a list of runs", () => {
     assert.deepEqual(stateOf([run({ part: true, passed: null, cut: true, exit: "ok" })], ["g"]), { state: "stale", coverage: null });
     assert.deepEqual(stateOf([run(CLASS_FIELDS.none)], ["g"]), { state: "stale", coverage: null, ranNoTest: true });
     assert.deepEqual(stateOf([run(CLASS_FIELDS.cut)], ["g"]), { state: "stale", coverage: null });
+  });
+  const DISMISSED = { dismissed: { reason: "typing error", at: "2026-12-02" } };
+  test("a dismissed run is not red and not green", () => {
+    const dismissed = run({ ...CLASS_FIELDS.redExit, ...DISMISSED });
+    assert.deepEqual(stateOf([dismissed], ["g"]), { state: "stale", coverage: null });
+    assert.deepEqual(stateOf([dismissed, run({ key: "k2" })], ["g"]), { state: "green", coverage: "whole" });
+    assert.deepEqual(stateOf([dismissed, run({ key: "k2", ...CLASS_FIELDS.red })], ["g"]), { state: "red", coverage: null });
+    for (const fields of [{ cut: false }, { exit: "ok" }]) assert.equal(stateOf([{ ...dismissed, ...fields }], ["g"]).state, "stale", JSON.stringify(fields));
+  });
+  test("only a failed run with no test result can be dismissed", () => {
+    const can = (fields) => isDismissable(run(fields));
+    assert.equal(can(CLASS_FIELDS.redExit), true);
+    for (const fields of [CLASS_FIELDS.red, CLASS_FIELDS.green, CLASS_FIELDS.none, CLASS_FIELDS.cut, { ...CLASS_FIELDS.cut, failing: true }, { ...CLASS_FIELDS.redExit, passed: 3 }, { ...CLASS_FIELDS.redExit, failed: 1 }]) assert.equal(can(fields), false, JSON.stringify(fields));
+  });
+  test("a dismissal without a reason, or of a run with a test result, does not count", () => {
+    for (const fields of [{ ...CLASS_FIELDS.red, ...DISMISSED }, { ...CLASS_FIELDS.cut, failing: true, ...DISMISSED }, { ...CLASS_FIELDS.redExit, dismissed: true }, { ...CLASS_FIELDS.redExit, dismissed: { at: "x" } }])
+      assert.equal(stateOf([run(fields)], ["g"]).state, "red", JSON.stringify(fields));
+  });
+  test("a dismissed run clears no red run, and the next run of its step replaces it", () => {
+    const dismissed = run({ ...CLASS_FIELDS.redExit, ...DISMISSED });
+    const red = run({ key: "K", ...CLASS_FIELDS.red });
+    assert.deepEqual(fold(new Map([["K", red]]), { ...dismissed, cut: false }).cleared, []);
+    for (const fields of [CLASS_FIELDS.red, CLASS_FIELDS.redExit]) {
+      const next = fold(new Map([["k", dismissed]]), run(fields)).runs.get("k");
+      assert.deepEqual([isRed(next), isDismissable(next)], [true, fields === CLASS_FIELDS.redExit]);
+    }
+  });
+  test("a failure with no test result does not hide the red result of its step", () => {
+    const hidden = run(CLASS_FIELDS.redExit);
+    for (const old of [CLASS_FIELDS.red, { ...CLASS_FIELDS.cut, failing: true }]) {
+      const { runs } = foldAll(new Map([["k", run(old)]]), [hidden, hidden]);
+      assert.deepEqual([isRed(runs.get("k")), isDismissable(runs.get("k"))], [true, false], JSON.stringify(old));
+    }
+    for (const list of [[run(CLASS_FIELDS.green), hidden], [run(CLASS_FIELDS.green), hidden, hidden]]) {
+      const { runs } = foldAll(new Map([["k", run(CLASS_FIELDS.red)]]), list);
+      assert.equal(isDismissable(runs.get("k")), true, String(list.length));
+    }
   });
 });
 

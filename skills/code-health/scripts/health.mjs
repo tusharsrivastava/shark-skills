@@ -14,6 +14,7 @@
  *   health.mjs sarif --out <file> [--only sec,arch,cx]
  *   health.mjs review [--base <ref>] [--status] [--json]
  *   health.mjs grade [--force | --cached] [--json]
+ *   health.mjs tests dismiss <run> --reason <text> [--json]
  *   health.mjs handoff [--json]
  *   health.mjs project [--json]
  *
@@ -42,7 +43,7 @@ import { scanMarkers } from "./markers.mjs";
 import { cells, findRoot, projectFile, projectText, readCommands, repositories, sectionOf, unquote } from "./project.mjs";
 import { readReviewed, recordReviewed, reviewState, signatures } from "./reviewed.mjs";
 import { isOnlyStep, readTestSteps, rowsOf } from "./test-runs.mjs";
-import { foldAll, isCounted, isRed, isTestRun, stateOf } from "./test-record.mjs";
+import { foldAll, isCounted, isDismissable, isDismissed, isRed, isTestRun, stateOf } from "./test-record.mjs";
 // Other skills reach languages.mjs through this shared file (.dependency-cruiser.cjs, SHARED): doctor uses them.
 export { readCommands, repositories } from "./project.mjs";
 export { coveredLanguages, isSource, LANGS, mainLanguages, SECURITY_TOOLS, securityProgram, STARTER_RULES } from "./languages.mjs";
@@ -973,10 +974,12 @@ function sourceFingerprint(project) {
   return fingerprintOf(blobs);
 }
 
-/** The part of a run that the grade shows. */
-const publicRun = ({ name, command = name, passed, failed, cut, failing, exit, at, ms, code }) => ({
+const runFields = ({ name, command = name, passed, failed, cut, failing, exit, at, ms, code }) => ({
   command, passed, failed, ...(cut ? { cut } : {}), ...(cut || failing ? { failing } : {}), ...(exit ? { exit } : {}), at, ...(ms === undefined ? {} : { ms }), code,
 });
+
+/** The part of a run that the grade shows. A dismissed run is not failing. */
+const publicRun = (run) => runFields(isDismissed(run) ? { ...run, failing: false } : run);
 
 /** The rows that name a test run: `gate:*` and `test`; `lint` can start with the same program. */
 const isTestKey = (key) => /^(gate:\w+|test)$/.test(key);
@@ -992,11 +995,13 @@ function readRecord(project) {
 /** The run of one command that the grade shows: a red one, else the last counted one. */
 const shownRun = (runs) => runs.find(isRed) ?? runs.filter(isCounted).at(-1) ?? runs.at(-1);
 
-/** The recorded runs that tested the source code as it is now. */
-function currentRuns(project, last) {
+/** The recorded runs that tested the source code as it is now, each with its key. */
+function currentEntries(project, last) {
   const code = sourceFingerprint(project);
-  return Object.values(last?.runs ?? {}).filter((run) => run.code === code);
+  return Object.entries(last?.runs ?? {}).filter(([, run]) => run.code === code);
 }
+
+const currentRuns = (project, last) => currentEntries(project, last).map(([, run]) => run);
 
 /**
  * The test state of the source code as it is now: "red" when a run on it failed, "green" when one passed and none
@@ -1078,10 +1083,79 @@ export function recordStagedRun(project, { code, command, output, exit, dir }) {
   return entry.state;
 }
 
-/** The command of a red run of a staged part, or null when none is red. */
-export function stagedRedCommand(project, code) {
-  const red = Object.entries(readStagedRuns(project)[code]?.runs ?? {}).find(([, run]) => isRed(run));
-  return red ? commandOfKey(red[0]) : null;
+/** The runs on the staged part as it is now, each with its key. */
+const stagedEntries = (project) => Object.entries(readStagedRuns(project)[stagedFingerprint(project)]?.runs ?? {});
+
+const DISMISS_READERS = {
+  working: (project) => currentEntries(project, readRecord(project)),
+  staged: stagedEntries,
+};
+
+/** The runs of a record ("working" or "staged") on the code as it is now, with the id that `tests dismiss` takes. */
+const recordedRuns = (project, record) =>
+  DISMISS_READERS[record](project).map(([key, run]) => ({ id: hash(key, 12), command: commandOfKey(key), dir: run.dir, record, key, run }));
+
+/** The red runs of a record, each with its command, and whether it has no test result, so that it can be dismissed. */
+export const redRuns = (project, record) =>
+  recordedRuns(project, record)
+    .filter(({ run }) => isRed(run))
+    .map(({ id, command, run }) => ({ id, command, canDismiss: isDismissable(run) }));
+
+/** The dismissed runs of the code as it is now and of the staged part: { id, command, reason, at } each. */
+export const dismissedRuns = (project) =>
+  Object.keys(DISMISS_READERS)
+    .flatMap((record) => recordedRuns(project, record))
+    .filter(({ run }) => isDismissed(run))
+    .map(({ id, command, run }) => ({ id, command, reason: run.dismissed.reason, at: run.dismissed.at }));
+
+/** The command that dismisses a run of a project. */
+export const dismissCommand = (project, id) => `cd "${project.root}" && node "${fileURLToPath(import.meta.url)}" tests dismiss ${id} --reason "<why it is no test failure>"`;
+
+function saveDismissal(runs, key, dismissed) {
+  const next = new Map(Object.entries(runs));
+  next.set(key, { ...next.get(key), dismissed });
+  return next;
+}
+
+const DISMISS_WRITERS = {
+  working(project, key, dismissed) {
+    const runs = saveDismissal(readRecord(project).runs, key, dismissed);
+    saveRecord(project, shownRun([...runs.values()]), runs);
+  },
+  staged(project, key, dismissed) {
+    const code = stagedFingerprint(project);
+    const entries = readStagedRuns(project);
+    const runs = saveDismissal(entries[code].runs, key, dismissed);
+    writeJson(stagedRunFile(project), { ...entries, [code]: stagedEntry(project, runs, entries[code]) });
+  },
+};
+
+const REASON_CHARS = 200;
+
+/** What is wrong with the arguments of `tests dismiss`, or null. The reason is printed in the commit gate. */
+function dismissUsage(id, reason) {
+  if (!/^[0-9a-f]{12}$/.test(id ?? "")) return "give the 12-character run id from the commit gate.";
+  if (!reason) return "--reason is required: say why this run is no test failure.";
+  if (reason.length > REASON_CHARS || /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(reason)) return `--reason is one line of at most ${REASON_CHARS} characters.`;
+  return null;
+}
+
+/**
+ * Marks one red run that has no test result as no test failure, with a reason. It ends at the next source edit, or when
+ * the same step runs again. Exit 1 for a run with a test result, 3 for a run that is not on the code as it is now.
+ */
+export function cmdTestsDismiss(project, id, options = {}) {
+  const reason = (options.reason ?? "").trim();
+  const usage = dismissUsage(id, reason);
+  if (usage) return { code: EXIT.USAGE, text: `code-health: ${usage}` };
+  const found = Object.keys(DISMISS_READERS).flatMap((record) => recordedRuns(project, record)).filter((known) => known.id === id);
+  if (!found.length) return { code: EXIT.MISSING, text: `code-health: no run ${id} on the code as it is now.` };
+  const target = found.find(({ run }) => isRed(run) && isDismissable(run)) ?? found[0];
+  if (!isDismissable(target.run)) return { code: EXIT.NEW, text: `code-health: not dismissed: this run has a test result, or it is not red (\`${target.command}\`).` };
+  const { command, dir, record, key } = target;
+  const dismissed = { reason, at: new Date().toISOString() };
+  DISMISS_WRITERS[record](project, key, dismissed);
+  return { code: EXIT.CLEAN, dismissed: { id, command, dir, record, ...dismissed }, text: `code-health: dismissed ${id} (\`${command}\`): ${reason}` };
 }
 
 /**
@@ -1170,12 +1244,22 @@ export function lastTestRun(project) {
   return red ? publicRun(red) : run;
 }
 
-/** lastTestRun with the test state of the code as it is now, and the coverage of a green one: what the grade and the pane show. */
+/** The dismissed run that stands for a repository where only the staged part was tested, or null. */
+function dismissedStagedRun(project) {
+  const run = stagedEntries(project).map(([, staged]) => staged).find(isDismissed);
+  return run ? publicRun(run) : null;
+}
+
+/**
+ * lastTestRun with the test state of the code as it is now, the coverage of a green one, and the dismissed runs
+ * (D-20261201-5f8a): what the grade and the pane show.
+ */
 function shownTests(project) {
-  const run = lastTestRun(project);
+  const run = lastTestRun(project) ?? dismissedStagedRun(project);
   if (!run) return null;
   const { state, coverage } = testFacts(project);
-  return { ...run, state, ...(coverage ? { coverage } : {}) };
+  const dismissed = dismissedRuns(project);
+  return { ...run, state, ...(coverage ? { coverage } : {}), ...(dismissed.length ? { dismissed } : {}) };
 }
 
 const OPERATOR_DAYS = 14;
@@ -1205,6 +1289,12 @@ export function recordOperatorStart(cwd, sessionId, record) {
   return record ?? null;
 }
 
+function dismissedText(runs = []) {
+  if (!runs.length) return "";
+  const list = runs.map(({ command, reason }) => `\`${command}\` (${reason})`).join(", ");
+  return `; ${runs.length} failed ${runs.length === 1 ? "run" : "runs"} with no test result dismissed: ${list}`;
+}
+
 const gradeText = (g) =>
   `code-health: grade ${g.overall?.grade ?? "none"} (${g.dimensions.map((d) => `${d.name} ${d.grade ?? "-"}`).join(", ")})` +
   (g.overall?.cappedBy?.length ? `; capped at C by ${g.overall.cappedBy.join(", ")}` : "") +
@@ -1212,6 +1302,7 @@ const gradeText = (g) =>
   (g.stale ? "; stale: something changed since this grade" : "") +
   (g.notVerified?.length ? `; not verified: ${g.notVerified.join("; ")}` : "") +
   (g.tests?.coverage === "partial" ? "; tests green (partial run)" : "") +
+  dismissedText(g.tests?.dismissed) +
   ".";
 
 /**
@@ -1465,6 +1556,7 @@ const USAGE = `usage:
   health.mjs sarif --out <file> [--only sec,arch,cx]
   health.mjs review [--base <ref>] [--status] [--json]
   health.mjs grade [--force | --cached] [--json]
+  health.mjs tests dismiss <run> --reason <text> [--json]
   health.mjs handoff [--json]
   health.mjs project [--json]
   health.mjs rules add`;
@@ -1488,6 +1580,7 @@ const COMMANDS = {
   "baseline compare": (p, opt) => cmdBaselineCompare(p, { base: opt.base ?? "HEAD" }),
   "baseline allow": (p, opt, arg) => cmdBaselineAllow(p, arg, { reason: opt.reason, lane: opt.lane }),
   "baseline fold": (p) => cmdBaselineFold(p),
+  "tests dismiss": (p, opt, arg) => cmdTestsDismiss(p, arg, { reason: opt.reason }),
   "rules add": (p) => cmdRulesAdd(p),
   sarif: (p, opt) => cmdSarif(p, { out: opt.out, only: opt.only }),
   grade: (p, opt) => cmdGrade(p, { force: opt.force === true, cachedOnly: opt.cached === true }),
@@ -1515,8 +1608,8 @@ export function main(argv, cwd = process.cwd()) {
 if (isMain(import.meta.url)) {
   const argv = process.argv.slice(2);
   const r = main(argv);
-  const { code, notVerified = [], findings = [], text = "", files, review, grade: graded, handoff, info } = r;
-  if (argv.includes("--json")) process.stdout.write(JSON.stringify({ code, notVerified, findings, text, files, review, grade: graded ?? undefined, handoff, info }) + "\n");
+  const { code, notVerified = [], findings = [], text = "", files, review, grade: graded, handoff, info, dismissed } = r;
+  if (argv.includes("--json")) process.stdout.write(JSON.stringify({ code, notVerified, findings, text, files, review, grade: graded ?? undefined, handoff, info, dismissed }) + "\n");
   else if (r.text) (r.code === EXIT.USAGE ? process.stderr : process.stdout).write(r.text + "\n");
   else if (r.code === EXIT.ANALYZER || r.code === EXIT.MISSING) process.stderr.write(`code-health: not verified: ${(r.notVerified ?? []).join("; ")}\n`);
   process.exit(r.code);

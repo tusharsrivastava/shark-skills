@@ -186,6 +186,64 @@ describe("the commit gate", () => {
     assert.match(r.reason, /tests fail/);
   });
 
+  describe("a red run with no test result (D-20261201-5f8a)", () => {
+    const TYPO = "go test -timout 5m ./...";
+    const failed = (dir) => (recordTestRun(dir, TYPO, "flag provided but not defined\n", { exit: "failed" }), dir);
+    const dismiss = (dir, reason) => {
+      const [, id] = /tests dismiss ([0-9a-f]{12}) /.exec(reason);
+      return health(["tests", "dismiss", id, "--reason", "typing error"], dir).code;
+    };
+
+    test("a red run with no test result is refused with its dismiss command", async () => {
+      const dir = failed(tested(reviewed(work())));
+      const first = await commit(dir);
+      assert.equal(first.decision, "deny");
+      assert.match(first.reason, /`go test -timout 5m \.\/\.\.\.` failed with no test result \(run [0-9a-f]{12}\)/);
+      assert.match(first.reason, /cd "[^"]+" && node "[^"]+health\.mjs" tests dismiss [0-9a-f]{12} --reason "/);
+      assert.equal((await commit(dir)).decision, "ask", "the same state again: the user decides");
+      assert.equal(dismiss(dir, first.reason), 0);
+      assert.equal(await commit(dir), null, "the gate is silent when the only fact is a dismissed run");
+    });
+
+    test("the dismiss command of the text runs as it is", async () => {
+      const dir = failed(tested(reviewed(work())));
+      const [line] = /cd "[^"]+" && node "[^"]+" tests dismiss \S+ --reason "[^"]*"/.exec((await commit(dir)).reason);
+      execFileSync("sh", ["-c", line], { stdio: "ignore" });
+      assert.equal(await commit(dir), null);
+    });
+
+    test("a counted failure asks and names its command; a dismissed run is named", async () => {
+      const dir = failed(tested(reviewed(work())));
+      assert.equal(dismiss(dir, (await commit(dir)).reason), 0);
+      recordTestRun(dir, "pytest", "==== 1 failed, 2 passed in 0.1s ====");
+      const r = await commit(dir);
+      assert.equal(r.decision, "ask");
+      assert.match(r.reason, /tests fail on this code: `pytest`; dismissed: `go test -timout 5m \.\/\.\.\.` \(typing error\)\.$/);
+      assert.doesNotMatch(r.reason, /tests dismiss/);
+    });
+
+    test("a counted failure next to a run with no test result asks at once", async () => {
+      const dir = failed(tested(reviewed(work()), "==== 1 failed, 2 passed in 0.1s ===="));
+      const r = await commit(dir);
+      assert.deepEqual([r.decision, /tests fail on this code: `pytest`; .*tests dismiss/.test(r.reason)], ["ask", true]);
+    });
+
+    test("a staged part: the same, and a record of an older kit without its runs asks as before", async () => {
+      const dir = work();
+      write(dir, { "src/r.py": SAFE });
+      reviewed(dir);
+      const here = loadProject(dir);
+      const code = stagedFingerprint(here);
+      tested(dir);
+      recordStagedRun(here, { code, command: TYPO, output: "x\n", exit: 2, dir });
+      const first = await commit(dir);
+      assert.deepEqual([first.decision, /failed with no test result/.test(first.reason)], ["deny", true]);
+      writeFileSync(join(dir, ".git/shark-health/staged-tests.json"), JSON.stringify({ [code]: { state: "red", command: "pytest", at: 1 } }));
+      const old = await commit(dir);
+      assert.deepEqual([old.decision, /tests fail on the staged part\.$/.test(old.reason)], ["ask", true]);
+    });
+  });
+
   describe("T15: the reason of a run of 0 tests (D-20261201-7580)", () => {
     const row = (command) => `${AGENTS}| \`gate:fast\` | \`${command}\` | |\n`;
     const zero = (dir, command = "node --test") => (recordTestRun(dir, command, "ℹ pass 0\nℹ fail 0\n", { exit: "ok" }), dir);
@@ -253,9 +311,18 @@ describe("the commit gate", () => {
     });
     test("the staged part failed alone: the user is asked at once", async () => {
       const dir = split();
-      assert.notEqual(verify(dir, "node --test src/r.py && pytest-that-is-not-there").status, 0);
+      write(dir, { "src/q.test.mjs": 'import { test } from "node:test";\ntest("q", () => { throw new Error("x"); });\n' });
+      git(dir, "add", "src/q.test.mjs");
+      reviewed(dir);
+      assert.notEqual(verify(dir, "node --test src/q.test.mjs && pytest-that-is-not-there").status, 0);
       const r = await commit(dir);
       assert.deepEqual([r.decision, /tests fail on the staged part/.test(r.reason)], ["ask", true]);
+    });
+    // Changed expectation (D-20261201-5f8a): the file is not staged, so node runs no test; the owner was asked at once.
+    test("a staged command that failed with no test result: refused, then the user is asked", async () => {
+      const dir = split();
+      assert.notEqual(verify(dir, "node --test src/r.py && pytest-that-is-not-there").status, 0);
+      assert.deepEqual([(await commit(dir)).decision, (await commit(dir)).decision], ["deny", "ask"]);
     });
     test("a new staged edit after the check is not covered", async () => {
       const dir = split();

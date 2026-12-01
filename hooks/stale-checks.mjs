@@ -7,6 +7,8 @@
  * - Failing tests or open findings: the user is asked.
  * - Not reviewed or not tested, at a commit: the first try is refused with what to run, so the model can run it. The
  *   same state again asks the user, so a check that cannot run never locks a commit. A push or a pull request asks.
+ * - Only red runs with no test result, at a commit: refused in the same way, with the command that dismisses each with a
+ *   reason (D-20261201-5f8a). An answer with another reason names the dismissed runs.
  * - A commit of a part: the tests must have passed on the staged source itself (skills/commit-blocks verify-staged.mjs),
  *   not only on the working folder, which still holds the rest.
  * - A folder that the command does not give (`cd "$WT"`): each repository that the command can mean is checked, and the
@@ -102,12 +104,27 @@ function testParts(h, project, staging) {
   const { state, isPart, ranNoTest } = staging === "all" ? { ...h.testFacts(project), isPart: false } : h.stagedTestState(project);
   if (state === "none") return { todo: [], open: [] };
   if (staging === "part") return { todo: [TODO.unknown], open: [] };
+  if (state === "red") return redParts(h, project, isPart);
   const reason = `${isPart ? "part" : "code"}${ranNoTest ? "NoTest" : ""}`;
-  return {
-    todo: state === "stale" ? [TODO[reason]] : [],
-    open: state === "red" ? [`tests fail on ${isPart ? "the staged part" : "this code"}`] : [],
-  };
+  return { todo: state === "stale" ? [TODO[reason]] : [], open: [] };
 }
+
+const noResultText = (h, project, { id, command }) =>
+  `\`${command}\` failed with no test result (run ${id}). Run it again, or if it was no test failure: ${h.dismissCommand(project, id)}`;
+
+/** What the red runs say: a run with a test result is open, and a run with none can be dismissed. */
+function redParts(h, project, isPart) {
+  const red = h.redRuns(project, isPart ? "staged" : "working");
+  const noResult = red.filter((run) => run.canDismiss);
+  const todo = noResult.map((run) => noResultText(h, project, run));
+  if (red.length && noResult.length === red.length) return { todo, open: [] };
+  const counted = red.find((run) => !run.canDismiss);
+  const where = isPart ? "the staged part" : "this code";
+  return { todo, open: [`tests fail on ${where}${counted ? `: \`${counted.command}\`` : ""}`] };
+}
+
+/** The dismissed runs, for an answer that has another reason. */
+const dismissedNotes = (h, project) => h.dismissedRuns(project).map(({ command, reason }) => `dismissed: \`${command}\` (${reason})`);
 
 /** Whether a path is one of the paths that the command adds, or in one of its folders. */
 const isAdded = (path, added) => added.some((p) => p === "" || path === p || path.startsWith(`${p}/`));
@@ -160,7 +177,7 @@ function commitAnswer(h, project, steps, dir) {
   const open = [...tests.open, ...review.open];
   const todo = [...review.todo, ...tests.todo];
   if (!open.length && !todo.length) return null;
-  const reason = [...open, ...todo].join("; ");
+  const reason = [...open, ...todo, ...dismissedNotes(h, project)].join("; ");
   const code = git(project.root, ["hash-object", "--", ...files.slice(0, 200)]);
   const isRefused = !open.length && isNewState(project, `${reason}\n${code}`);
   return { decision: isRefused ? "deny" : "ask", reason };
