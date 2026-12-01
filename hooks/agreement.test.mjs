@@ -68,6 +68,19 @@ describe("the kit and the pane", () => {
   });
 });
 
+// D-20261201-0278: the repository has one version, and its tag is that number.
+describe("the version", () => {
+  const manifest = (folder) => JSON.parse(read(join(folder, ".claude-plugin/plugin.json")));
+  const { plugins } = JSON.parse(read(".claude-plugin/marketplace.json"));
+  test("each plugin of the marketplace has the version of shark", () => {
+    const versions = Object.fromEntries(plugins.map((p) => [p.name, manifest(p.source).version]));
+    assert.deepEqual(versions, Object.fromEntries(plugins.map((p) => [p.name, manifest(".").version])));
+  });
+  test("the marketplace names no version of its own", () => {
+    assert.deepEqual(plugins.filter((p) => "version" in p), []);
+  });
+});
+
 describe("the documents", () => {
   test("no text says that the main session never writes code: the direct path does", () => {
     for (const path of ["README.md", "docs/architecture.md", "AGENTS.md"]) assert.doesNotMatch(read(path), /main session never writes code/i, path);
