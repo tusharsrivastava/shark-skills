@@ -405,7 +405,10 @@ describe("security analyzer for each main language", () => {
   });
   test("the python3 check runs when the only install is bandit", () => {
     const row = "| `analyze:full` | `bandit -f sarif -q -r .` | |";
-    const r = doctor(repo({ ...pyFiles, "AGENTS.md": AGENTS(row) }), { env: bin({}, { data: tmp() }), smoke: false });
+    const dir = repo({ ...pyFiles, "AGENTS.md": AGENTS(row), ".venv/bin/python": "#!/bin/sh\necho 1.8.22\n" });
+    chmodSync(join(dir, ".venv/bin/python"), 0o755);
+    const r = doctor(dir, { env: bin({}, { data: tmp() }), smoke: false });
+    assert.equal(byItem(r, "python: debugpy").status, "ok");
     assert.ok(byItem(r, "python3 venv"));
   });
   // D-20261201-09a1: a security item is only a warn, so what its install needs is not more than that.
