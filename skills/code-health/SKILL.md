@@ -31,7 +31,10 @@ when the source files of the commit are not reviewed, or when no test ran since 
 row or a recorded run), and names what to run. The same state again, failing tests, or open findings ask the user. When the
 staged source is not the working folder (a part of a split), the tests must have passed on the staged part alone: run
 `verify-staged.mjs "<test command>"` (`shark:commit-blocks`). Run `git add` of a part in its own command, so that the gate
-can see it. The review reads the files of the working folder, also for a part. A
+can see it. A green `verify-staged` run also counts when the whole change is staged. A part of a `gate:*` row counts only
+when it is a test runner or prints a summary; the whole row in one command always counts. A run with errors, files that
+did not load, a failed build or cancelled tests is never green. A run of some tests, or of no test, never clears a red
+one, and a run with a flag that shark does not know clears only a run with the same text. The review reads the files of the working folder, also for a part. A
 `git push` and a `gh pr create` ask for stale files and open findings. Stale is computed from the content of the files, the rows, the budgets, the rules and the accepted
 findings, so a commit of reviewed work stays reviewed. In a multi-repo workspace each repository in `## Repositories`
 counts, with its own project file. `hook.review: off` turns both hooks off.

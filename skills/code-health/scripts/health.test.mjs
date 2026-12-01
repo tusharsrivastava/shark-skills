@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { DEFAULT_BUDGETS, delta, digest, functionKeys, generatedPaths, handoffFacts, lastTestRun, loadProject, main, projectOptedIn, readBudgets, readCommands, recordStagedRun, recordTestRun, runRow, stagedFingerprint, startGrade, testState } from "./health.mjs";
+import { DEFAULT_BUDGETS, delta, digest, functionKeys, generatedPaths, handoffFacts, lastTestRun, loadProject, main, projectOptedIn, readBudgets, readCommands, recordStagedRun, recordTestRun, runRow, stagedFingerprint, stagedTestState, startGrade, testState } from "./health.mjs";
 
 const SCRIPT = fileURLToPath(new URL("./health.mjs", import.meta.url));
 const SAST = fileURLToPath(new URL("./testdata/fake-sast.mjs", import.meta.url));
@@ -1370,5 +1370,46 @@ describe("a run of a part, or of no test, and a red run", () => {
     assert.equal(recordTestRun(dir, "cargo test --help", "ℹ pass 1\nℹ fail 0\n", { exit: "ok", ms: 20 }), null);
     assert.equal(lastTestRun(loadProject(dir)), null);
     assert.equal(state(dir), "stale");
+  });
+});
+
+// D-20261201-86b1: with the whole change staged, a green verify-staged run was ignored and the gate said stale.
+describe("the staged part is the whole change", () => {
+  const VERIFY = fileURLToPath(new URL("../../commit-blocks/scripts/verify-staged.mjs", import.meta.url));
+  const env = { ...process.env, NODE_TEST_CONTEXT: undefined };
+  const staged = (dir) => stagedTestState(loadProject(dir));
+  const verify = (dir) => spawnSync("node", [VERIFY, "node --test"], { cwd: dir, encoding: "utf8", env });
+  const work = () => {
+    const dir = repo({ "a.test.mjs": "import { test } from 'node:test';\ntest('a', () => {});\n", "AGENTS.md": agents().replace("pytest", "node --test") });
+    write(dir, { "b.mjs": "export const b = 1;\n" });
+    git(dir, "add", "-A");
+    return dir;
+  };
+
+  test("a green run on it makes it green; an edit after it does not", () => {
+    const dir = work();
+    assert.deepEqual(staged(dir), { state: "stale", isPart: false });
+    assert.equal(verify(dir).status, 0);
+    assert.deepEqual(staged(dir), { state: "green", isPart: false });
+    write(dir, { "b.mjs": "export const b = 2;\n" });
+    git(dir, "add", "-A");
+    assert.deepEqual(staged(dir), { state: "stale", isPart: false });
+  });
+
+  test("a red run in the working folder on the same code stays red", () => {
+    const dir = work();
+    verify(dir);
+    recordTestRun(dir, "node --test", "ℹ pass 1\nℹ fail 1\n");
+    assert.deepEqual(staged(dir), { state: "red", isPart: false });
+  });
+
+  test("a part run, or a run that is not green, changes nothing", () => {
+    const dir = work();
+    const project = loadProject(dir);
+    const record = (command, output, exit) => recordStagedRun(project, { code: stagedFingerprint(project), command, output, exit, dir });
+    assert.equal(record("pytest", "==== 1 passed in 0.1s ====\n", 0), "partial");
+    assert.deepEqual(staged(dir), { state: "stale", isPart: false });
+    assert.equal(record("node --test", "boom\n", 1), "red");
+    assert.deepEqual(staged(dir), { state: "stale", isPart: false });
   });
 });

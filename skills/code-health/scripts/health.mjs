@@ -1036,13 +1036,15 @@ export function recordStagedRun(project, { code, command, output, exit, dir }) {
 
 /**
  * The test state of the code that the next commit will hold: testState when the working folder has exactly that source
- * code, else the state of a run on the staged part alone ("none" in a project without tests).
+ * code (or green, when no run counts there and the staged part passed alone: D-20261201-86b1), else the state of a run on
+ * the staged part alone ("none" in a project without tests).
  */
 export function stagedTestState(project) {
   const state = testState(project);
   const code = stagedFingerprint(project);
-  if (state === "none" || code === sourceFingerprint(project)) return { state, isPart: false };
+  if (state === "none") return { state, isPart: false };
   const own = readStagedRuns(project)[code]?.state;
+  if (code === sourceFingerprint(project)) return { state: state === "stale" && own === "green" ? "green" : state, isPart: false };
   return { state: own === "green" || own === "red" ? own : "stale", isPart: true };
 }
 
