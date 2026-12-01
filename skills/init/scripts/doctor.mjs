@@ -115,7 +115,7 @@ function checkPythonVenv(env) {
   const r = run("python3", ["-c", "import sys, venv, ensurepip; print(sys.version.split()[0]); sys.exit(0 if sys.version_info >= (3, 9) else 3)"], { env });
   if (r.ok) return item("tools", "python3 venv", "ok", `python3 ${versionOf(r.out)} with venv: install-tools.sh makes the shark environment`);
   const why = r.missing ? "python3 not found" : r.status === 3 ? `python3 ${versionOf(r.out)} is older than 3.9` : "python3 has no venv module";
-  return item("tools", "python3 venv", "missing", `${why}: Lizard and debugpy install into a shark virtual environment`, {
+  return item("tools", "python3 venv", "missing", `${why}: Lizard, debugpy and bandit install into a shark virtual environment`, {
     kind: "install", command: "Install Python 3.9 or later with venv (Debian and Ubuntu: the python3-venv package)", scope: "machine",
   });
 }
@@ -328,17 +328,14 @@ function hookReviewItem(project) {
   return item("code-health", "hook.review", "ok", `${mode}${mode === "on" ? " (the default: a review when the agent ends its work)" : ""}`);
 }
 
-// The install of each tested security analyzer (languages.mjs › SECURITY_TOOLS), pinned.
+// The install of each tested security analyzer (languages.mjs › SECURITY_TOOLS), pinned. Bandit goes through
+// install-tools.sh with hashes (decision 794e). Gosec has no wheel: it stays go install, into the user's GOPATH/bin.
 const SECURITY_INSTALL = {
-  go: `go install github.com/securego/gosec/v2/cmd/gosec@v${SECURITY_TOOLS.go.version}`,
-  python: (data) => {
-    const venv = join(data, "venv");
-    const pip = join(venv, "bin", "pip");
-    return `${existsSync(pip) ? "" : `python3 -m venv "${venv}" && `}"${pip}" install 'bandit[sarif]==${SECURITY_TOOLS.python.version}'`;
-  },
+  go: () => ({ command: `go install github.com/securego/gosec/v2/cmd/gosec@v${SECURITY_TOOLS.go.version}`, scope: "user (GOPATH/bin)" }),
+  python: (data) => toolFix("bandit", data),
 };
 
-const securityInstall = (lang, data) => (typeof SECURITY_INSTALL[lang] === "function" ? SECURITY_INSTALL[lang](data) : SECURITY_INSTALL[lang]);
+const securityInstall = (lang, data) => SECURITY_INSTALL[lang](data);
 
 /** Whether a command starts a security analyzer that is not installed. */
 function isNotInstalled(cmd, root, tenv) {
@@ -364,15 +361,16 @@ function checkSecurityTools(root, files, project, { tenv, data }) {
     const tool = SECURITY_TOOLS[lang];
     if (named.has(lang)) {
       return item("code-health", name, "warn", `security not checked for ${lang}: ${tool.tool} is in analyze:full, but it is not installed`, {
-        kind: "install", command: securityInstall(lang, data), scope: "shark tool folder",
+        kind: "install", ...securityInstall(lang, data),
       });
     }
     if (!tool) {
       return item("code-health", name, "warn", `security not checked for ${lang}: shark has tested no analyzer for it (Lizard still checks complexity). Write opengrep rules with references/rule-authoring.md, or add a tool that writes SARIF to analyze:full`);
     }
     const rows = [`| \`analyze:full\` | \`${tool.full}\` |`, tool.file ? `| \`analyze:file\` | \`${tool.file}\` |` : null].filter(Boolean).join(" and ");
+    const install = securityInstall(lang, data);
     return item("code-health", name, "warn", `security not checked for ${lang}: add ${tool.tool} (${tool.licence})${tool.file ? "" : "; it checks whole packages only, so the stop review does not cover " + lang}`, {
-      kind: "edit", command: `Install: ${securityInstall(lang, data)}; only when that succeeds, add the command to the rows: ${rows}`, scope: "project",
+      kind: "edit", command: `Install into ${install.scope}: ${install.command}; only when that succeeds, add the command to the rows: ${rows}`, scope: "project",
     });
   });
 }
@@ -578,8 +576,8 @@ export function doctor(root, opts = {}) {
   const files = listFiles(root);
   const langs = detectLanguages(files);
   const checks = [...checkDebugger(root, langs, o), ...checkCodeHealth(root, langs, { ...o, files })];
-  // install-tools.sh needs python3 with venv only for Lizard and debugpy.
-  const needsVenv = checks.some((i) => i.fix?.command.includes("install-tools.sh") && / (lizard|debugpy)$/.test(i.fix.command));
+  // install-tools.sh needs python3 with venv only for Lizard, debugpy and bandit.
+  const needsVenv = checks.some((i) => i.fix?.command.includes("install-tools.sh") && / (lizard|debugpy|bandit)(;|$)/.test(i.fix.command));
   const items = [...(needsVenv ? [checkPythonVenv(env)] : []), ...checks, ...checkOverdrive({ ...o, root }), ...checkGuards(root, files)];
   const count = (s) => items.filter((i) => i.status === s).length;
   return {

@@ -52,6 +52,15 @@ export function repoAt(dir, root) {
   };
 }
 
+/** Whether the project file of the folder has `## Repositories`. A project file that cannot be read has none. */
+function hasRepositories(root) {
+  try {
+    return projectSection(root, "Repositories") !== null;
+  } catch {
+    return false;
+  }
+}
+
 /**
  * What the folder is, and the repositories that it holds:
  * - `inside-repository`: a subfolder of a git repository (init works on that repository);
@@ -68,7 +77,7 @@ export function scan(root) {
   const entries = readdirSync(root);
   const markers = PROJECT_MARKERS.filter((m) => entries.includes(m));
   const empty = entries.every((e) => WORKSPACE_FILES.has(e));
-  const known = projectSection(root, "Repositories") !== null; // a workspace made before
+  const known = hasRepositories(root); // a workspace made before
   const repos = [];
   const walk = (dir, depth) => {
     for (const e of readdirSync(dir).sort()) {
