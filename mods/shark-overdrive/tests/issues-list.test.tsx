@@ -51,7 +51,7 @@ describe('the known defects in the pane', () => {
     on('session.model', () => ({ value: 'claude-opus-5-5' }))
     on('state.get', (_, e) => ({ value: stored(e.key) }))
     const ui = await $.ui.mount(pane(24))
-    expect((await ui.find({ type: 'Text', text: /WAITING/ }))?.text).toContain('nothing open')
+    expect((await ui.find({ type: 'Text', text: /PROJECT/ }))?.text).toContain('nothing open')
     expect(await ui.find({ type: 'Text', text: /No questions wait/ })).toBeUndefined()
     expect(await ui.find({ type: 'Text', text: /known issues +/ })).toBeDefined()
     await ui.unmount()

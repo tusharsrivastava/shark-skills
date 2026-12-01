@@ -15,7 +15,7 @@ only in Claude Code. The shark plugin works without it in Codex, Cursor and Clau
 
 | Part | What it does |
 | --- | --- |
-| Board (`/shark-pane`) | A side panel with three blocks: **Code health** (the grade of `shark:code-health` as the kit gives it, the last test run, amber with `◐ part` when only some tests ran, and the new issues in your changes), **Waiting** (the open questions and the "taken by default" choices in the kit's decisions store, `.shark/decisions.jsonl`) and **Session** (tool activity, the last gate, the changed files). In Waiting, a click or `1`-`9` asks Claude to explain a question, `e` (in the footer of the block) asks it to explain all of them at once, and `a` adds an answer line to the prompt. |
+| Board (`/shark-pane`) | A side panel with three blocks: **Code health** (the grade of `shark:code-health` as the kit gives it, the last test run, amber with `◐ part` when only some tests ran, and the new issues in your changes), **Project** (two tabs, `w` switches them: **Questions** are the open questions and the "taken by default" choices in the kit's decisions store, `.shark/decisions.jsonl`; **Todo** is the Next list of the handoff file, then its Backlog) and **Session** (tool activity, the last gate, the changed files). On Questions, a click or `1`-`9` asks Claude to explain a question, `e` (in the footer of the block) asks it to explain all of them at once, and `a` adds an answer line to the prompt. On Todo, a click or `1`-`9` adds a "Start this item" line to the prompt; it never sends it. The list in Code health shows the known defects (the handoff Queue). |
 | Reader (`/shark-read <file.md>`) | Shows a Markdown file in the transcript, typeset when Typst is installed. A band above the prompt picks a section, and `c` starts a review comment on it. When you ask Claude to show a Markdown file, Claude opens it here (setting `readerShowFiles`), only a file inside the project or a directory added to the session; a link that leads out is refused. `/shark-read` typed by you opens any file. |
 | Diagrams | Draws ```` ```mermaid ```` flowcharts and timelines and ```` ```shark-zones ```` boards in replies. |
 | Look | The shark status line, spinner words, tips and the deep-water desktop theme. |
@@ -33,7 +33,7 @@ Code does not read a mod's options from the project or local settings, so the pa
 | `tips` | on | Shark tips while Claude works. |
 | `theme` | `deep-water` | The desktop theme, or `off`. |
 | `panesOnStartup` | off | Opens the board when the session starts, in the fullscreen layout from 144 columns (110 when you opened it before and did not close it). |
-| `dockSections` | `session,health,waiting` | The blocks of the board, top to bottom. |
+| `dockSections` | `session,health,waiting` | The blocks of the board, top to bottom. The name `waiting` is the Project block. |
 | `icons` | `nerd` | `nerd` (a Nerd Font) or `plain`. |
 | `layout` | `auto` | `auto`, `compact`, `wide` or `mini`. |
 | `renderDiagrams` | on | Draws diagrams in replies. Off: the source shows as code. |

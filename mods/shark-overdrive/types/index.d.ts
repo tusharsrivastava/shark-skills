@@ -9,6 +9,7 @@ export type Board = {
   next: string[]
   queue: number
   queued?: string[] // the Queue items; none in a board stored before 2026-11-30
+  backlog?: string[] // the handoff Backlog; none in a board stored before 2026-12-01 or from an older kit
   handoffPath: string | null
   branch: string | null
   changed: number | null

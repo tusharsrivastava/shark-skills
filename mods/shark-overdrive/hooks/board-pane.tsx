@@ -12,7 +12,7 @@ import { EMPTY_GRADES, nextTab, overviewTab, refreshAndFollow, refreshGrades } f
 import { fixIssueLine, healthModel, healthPanel } from './health-view'
 import { panel, type El, type PanelSpec } from './panel'
 import { liveAgents, oldestRunning, sessionLook } from './session-state'
-import { lanesPanel, sessionPanel, sonarRow, topHeader, waitingPanel, widgetLine } from './panel-views'
+import { lanesPanel, sessionPanel, sonarRow, topHeader, projectPanel, widgetLine, type ProjectTab, type TodoItem } from './panel-views'
 
 // The side panel (`/shark-pane`): stacked blocks, like split panes in an IDE.
 // Waiting for you (questions of the latest reply and the handoff file), Lanes
@@ -99,12 +99,12 @@ async function questionsFromStore($: Engine): Promise<Question[]> {
 
 // The handoff file's Next items and Queue from the kit (`health.mjs handoff --json`), or null without one. The
 // kit owns the handoff format; the pane parsed the file itself before (owner decision 2026-11-29).
-export function handoffOf(json: string): { path: string; next: string[]; queue: number; queued: string[] } | null {
+export function handoffOf(json: string): { path: string; next: string[]; queue: number; queued: string[]; backlog: string[] } | null {
   try {
-    const h = (JSON.parse(json) as { handoff?: unknown }).handoff as { path?: unknown; next?: unknown; queue?: unknown; queued?: unknown } | null | undefined
+    const h = (JSON.parse(json) as { handoff?: unknown }).handoff as { path?: unknown; next?: unknown; queue?: unknown; queued?: unknown; backlog?: unknown } | null | undefined
     if (h === null || h === undefined || typeof h.path !== 'string' || !Array.isArray(h.next) || typeof h.queue !== 'number') return null
     const texts = (list: unknown) => (Array.isArray(list) ? list.filter((n): n is string => typeof n === 'string') : [])
-    return { path: h.path, next: texts(h.next), queue: h.queue, queued: texts(h.queued) }
+    return { path: h.path, next: texts(h.next), queue: h.queue, queued: texts(h.queued), backlog: texts(h.backlog) }
   } catch {
     return null
   }
@@ -154,6 +154,7 @@ export async function refreshBoard($: Engine) {
     next: handoff?.next ?? [],
     queue: handoff?.queue ?? 0,
     queued: handoff?.queued ?? [],
+    backlog: handoff?.backlog ?? [],
     handoffPath: handoff?.path ?? null,
     branch: git?.branch ?? prev.branch,
     changed: git?.changed ?? prev.changed,
@@ -201,7 +202,8 @@ async function refreshIfTested($: Engine) {
 export type Layout = 'auto' | 'compact' | 'wide' | 'mini'
 const LAYOUT_COLUMNS: Record<Layout, number | undefined> = { auto: undefined, compact: 52, wide: 72, mini: 40 }
 let layout: Layout = 'auto'
-let selectedQuestion = 0 // the Waiting row that `a` answers: the last one clicked
+let selectedQuestion = 0 // the Questions row that `a` answers: the last one clicked
+let projectTab: ProjectTab = 'questions' // the open tab of the PROJECT block; not stored, a reload opens Questions
 
 // The Waiting prompts (owner, 2026-11-29): a click asks Claude to explain the
 // question; `a` adds the answer line. Each goes after what the box holds.
@@ -212,6 +214,10 @@ export const explainAllLine = (qs: readonly Question[]) => {
   const which = qs.length === 1 ? `the open question (${ids})` : `the ${qs.length} open questions (${ids})`
   return `Explain ${which} of the decisions store. For each, with a number: what it decides and why it is open, the options, the trade-offs, your recommendation, and what happens if I do not answer. End with one line that shows how I can answer all by number.`
 }
+/** The Todo key: a line that asks Claude to start an item of the handoff file. */
+export const startLine = (text: string) => `Start this item: ${text}`
+/** The Todo items: the handoff Next first, then the Backlog; a board stored without a backlog has none. */
+export const todoOf = (b: Board): TodoItem[] => [...b.next.map(text => ({ text, kind: 'next' as const })), ...(b.backlog ?? []).map(text => ({ text, kind: 'backlog' as const }))]
 export const answerLine = (q: Question) => `Answer to decision ${q.id} (${q.text}): `
 /** `line` as it is added to a box that holds `box`: on a new line when the box has text. */
 export const appended = (box: string, line: string) => (box.trim() === '' || box.endsWith('\n') ? line : `\n${line}`)
@@ -466,7 +472,22 @@ export const registerBoard = (on: On, chosen: Layout, openAtStart: boolean, orde
       bodyRows: e.props.scroll.bodyRows,
     })
     const specs: Record<Section, () => PanelSpec> = {
-      waiting: () => waitingPanel(el, I, { questions: qs, width, selected: selectedQuestion, onExplain, onExplainAll: () => void $.prompt.submit({ text: explainAllLine(qs) }), onAnswer }),
+      waiting: () =>
+        projectPanel(el, I, {
+          questions: qs,
+          todo: todoOf(board),
+          tab: projectTab,
+          width,
+          selected: selectedQuestion,
+          onTab: () => {
+            projectTab = projectTab === 'questions' ? 'todo' : 'questions'
+            $.ui.invalidate('ui.render')
+          },
+          onExplain,
+          onExplainAll: () => void $.prompt.submit({ text: explainAllLine(qs) }),
+          onAnswer,
+          onStart: text => () => void addLine(startLine(text)),
+        }),
       lanes: () => lanesPanel(el, I, { lanes, now: Date.now(), width }),
       session: () =>
         sessionPanel(el, I, {
@@ -503,7 +524,7 @@ export const registerBoard = (on: On, chosen: Layout, openAtStart: boolean, orde
     const frameOf = (name: Section) => ({ framed: lay.isDock, focused: name === 'waiting' && e.props.isFocused, width, height: lay.heightOf(name), grows: lay.growsOf(name), compact: lay.isCompact(name) })
 
     const legendColour: Record<Section, string> = { waiting: AMBER, health: hm.colour, lanes: VIOLET, session: ACCENT }
-    const legendName: Record<Section, string> = { waiting: 'waiting', health: 'code health', lanes: 'lanes', session: 'session' }
+    const legendName: Record<Section, string> = { waiting: 'project', health: 'code health', lanes: 'lanes', session: 'session' }
     const model = prettyModel(await $.session.model().catch(() => '')).toUpperCase() || 'CLAUDE'
     const header = topHeader(el, {
       model,

@@ -3,7 +3,7 @@ import { describe, expect, test } from 'claude-code/testing'
 import { answerLine, appended, explainAllLine, explainLine, handoffOf, layoutOf, parseSections, storeQuestions, touchesStore } from '../hooks/board-pane'
 import { iconSet } from '../hooks/icons'
 import { hasRoomForFooter } from '../hooks/panel'
-import { gateText, waitingPanel, widgetLine } from '../hooks/panel-views'
+import { gateText, projectPanel, widgetLine } from '../hooks/panel-views'
 import { ACCENT, AMBER, CORAL } from '../hooks/palette'
 import { base64, brailleCell, sparkText } from '../hooks/sonar'
 
@@ -52,7 +52,8 @@ describe('touchesStore', () => {
 
 describe('handoffOf', () => {
   test('the facts of health.mjs handoff --json; anything else is no handoff', async () => {
-    expect(handoffOf('{"code":0,"handoff":{"path":"HANDOFF.md","next":["Fix the split"],"queue":3}}')).toEqual({ path: 'HANDOFF.md', next: ['Fix the split'], queue: 3, queued: [] })
+    expect(handoffOf('{"code":0,"handoff":{"path":"HANDOFF.md","next":["Fix the split"],"queue":3}}')).toEqual({ path: 'HANDOFF.md', next: ['Fix the split'], queue: 3, queued: [], backlog: [] })
+    expect(handoffOf('{"code":0,"handoff":{"path":"HANDOFF.md","next":[],"queue":0,"backlog":["Add B",3]}}')?.backlog).toEqual(['Add B'])
     expect(handoffOf('{"code":0,"handoff":{"path":"HANDOFF.md","next":[],"queue":2,"queued":["No check reads the scripts","A slow scan"]}}')?.queued).toEqual(['No check reads the scripts', 'A slow scan'])
     expect(handoffOf('{"code":0,"handoff":null}')).toBe(null)
     expect(handoffOf('not json')).toBe(null)
@@ -219,19 +220,19 @@ describe('explain all', () => {
   })
 })
 
-describe('the Waiting block', () => {
+describe('the PROJECT block, Questions tab', () => {
   const el = { Box: 'Box', Text: 'Text', Button: 'Button' }
-  const data = (n: number) => ({ questions: Array.from({ length: n }, (_, i) => ({ id: `D-${i}`, text: 't', isDefault: false })), width: 50, selected: 0, onExplain: () => () => {}, onExplainAll: () => {}, onAnswer: () => {} })
+  const data = (n: number) => ({ questions: Array.from({ length: n }, (_, i) => ({ id: `D-${i}`, text: 't', isDefault: false })), tab: 'questions' as const, todo: [], width: 50, selected: 0, onTab: () => {}, onStart: () => () => {}, onExplain: () => () => {}, onExplainAll: () => {}, onAnswer: () => {} })
 
   test('the keys are in the footer, as in the other blocks', async () => {
-    const spec = waitingPanel(el as never, iconSet('plain'), data(2))
+    const spec = projectPanel(el as never, iconSet('plain'), data(2))
     expect(JSON.stringify(spec.footer)).toContain('explain all')
     expect(JSON.stringify(spec.keys ?? null)).not.toContain('explain-all')
   })
 
   // Owner, 2026-11-30: without a question the block had no footer, unlike the block above it.
   test('without a question the footer stays, with the same words and no key to press', async () => {
-    const footer = JSON.stringify(waitingPanel(el as never, iconSet('plain'), data(0)).footer ?? null)
+    const footer = JSON.stringify(projectPanel(el as never, iconSet('plain'), data(0)).footer ?? null)
     for (const part of ['explain all', '1-9 explain one', 'answer']) expect(footer).toContain(part)
     expect(footer).not.toContain('hotkey')
   })

@@ -6,22 +6,30 @@ import { isPartial } from './health-view'
 import type { Icons } from './icons'
 import { ACCENT, AMBER, CORAL, MUTED, STEEL, VIOLET } from './palette'
 import type { El, PanelSpec } from './panel'
-import { rule, table } from './panel'
+import { rule, table, tabStrip } from './panel'
 import type { SessionLook } from './session-state'
 import { BUCKET_MS, chartCells, samplesOf, sparkText } from './sonar'
 
 // One function per block: each returns the block's PanelSpec from plain data
 // and callbacks. No `$` here; the board gathers the data.
 
-// ---- Waiting ---------------------------------------------------------------
+// ---- Project: Questions and Todo ---------------------------------------------
 
-export type WaitingData = {
+export type ProjectTab = 'questions' | 'todo'
+/** An item of the Todo tab: a handoff Next item, or a Backlog item. */
+export type TodoItem = { text: string; kind: 'next' | 'backlog' }
+
+export type ProjectData = {
   questions: Question[]
+  todo: TodoItem[]
+  tab: ProjectTab
   width: number
   selected: number // the row that `a` answers
+  onTab: () => void // `w`: the other tab
   onExplain: (i: number, q: Question) => () => void // a click or its number
   onExplainAll: () => void // `e`
   onAnswer: () => void // `a`
+  onStart: (text: string) => () => void // a click or its number on Todo: adds a line, never sends
 }
 
 // The KIND column: a question for the owner, or a default taken for the owner to
@@ -30,10 +38,12 @@ const KIND_W = 11
 const kindOf = (q: Question) =>
   q.isDefault ? { icon: 'ok', word: 'default', colour: MUTED } as const
   : { icon: 'waiting', word: 'decide', colour: AMBER } as const
+const TODO_KIND = { next: { icon: 'next', word: 'next', colour: ACCENT }, backlog: { icon: 'clock', word: 'backlog', colour: MUTED } } as const
+const MAX_ROWS = 9 // the number keys `1-9`
 
-function questionTable(el: El, I: Icons, d: WaitingData): RenderChildren {
+function questionTable(el: El, I: Icons, d: ProjectData): RenderChildren {
   const { Button, Text } = el
-  const shown = d.questions.slice(0, 9)
+  const shown = d.questions.slice(0, MAX_ROWS)
   const more = d.questions.length - shown.length
   const rows = shown.map((q, i) => {
     const kind = kindOf(q)
@@ -57,26 +67,67 @@ function questionTable(el: El, I: Icons, d: WaitingData): RenderChildren {
   ]
 }
 
-export function waitingPanel(el: El, I: Icons, d: WaitingData): PanelSpec {
+function todoTable(el: El, I: Icons, d: ProjectData): RenderChildren {
+  const { Button, Text } = el
+  const shown = d.todo.slice(0, MAX_ROWS)
+  const more = d.todo.length - shown.length
+  const rows = shown.map((item, i) => {
+    const kind = TODO_KIND[item.kind]
+    return [
+      <Button
+        key={`todo-${i}`}
+        hotkey={String(i + 1)}
+        plain
+        hover={{ inverse: true }}
+        label={fit(` ${item.text}`, Math.max(8, d.width - KIND_W - 4))}
+        onPress={d.onStart(item.text)}
+      />,
+      <Text key={`todo-kind-${i}`} color={kind.colour} wrap="truncate-end">{`${I[kind.icon]} ${kind.word}`}</Text>,
+    ]
+  })
+  return [
+    table(el, 'todo', [{ title: '#  TODO' }, { title: 'KIND', width: KIND_W }], rows, { colour: ACCENT, width: d.width }),
+    more > 0 ? <Text key="more" dimColor>{`+${more} more`}</Text> : null,
+  ]
+}
+
+function questionsFooter(el: El, d: ProjectData): RenderChildren {
   const { Box, Button, Text } = el
   const open = d.questions.length
+  return (
+    <Box key="footer" flexDirection="row" justifyContent="space-between">
+      {open > 0 ? <Button key="explain-all" hotkey="e" plain dimColor label="explain all" onPress={d.onExplainAll} /> : <Text dimColor>e: explain all</Text>}
+      <Box flexDirection="row" gap={1}>
+        <Text dimColor>1-9 explain one</Text>
+        {open > 0 ? <Button key="answer" hotkey="a" plain dimColor label="answer" onPress={d.onAnswer} /> : <Text dimColor>a: answer</Text>}
+      </Box>
+    </Box>
+  )
+}
+
+/** The PROJECT block: a tab strip, then the questions of the decisions store or the todo items of the handoff file. */
+export function projectPanel(el: El, I: Icons, d: ProjectData): PanelSpec {
+  const { Box, Text } = el
+  const open = d.questions.length
+  const isTodo = d.tab === 'todo'
+  const press = { hotkey: 'w', onPress: d.onTab }
+  const strip = tabStrip(el, 'project-tabs', [{ id: 'questions', label: 'Questions', press }, { id: 'todo', label: 'Todo', press }], d.tab)
+  const questionsArea = open > 0 ? questionTable(el, I, d) : <Text dimColor>{`${I.ok} No questions wait for you.`}</Text>
+  const todoArea = d.todo.length > 0 ? todoTable(el, I, d) : <Text dimColor>{`${I.ok} Nothing is planned in the handoff file.`}</Text>
   return {
     key: 'waiting',
     icon: I.waiting,
-    title: 'WAITING',
+    title: 'PROJECT',
     status: { text: open > 0 ? `${open} open` : 'nothing open' },
     colour: AMBER,
-    hasContent: open > 0,
-    footer: (
-      <Box key="footer" flexDirection="row" justifyContent="space-between">
-        {open > 0 ? <Button key="explain-all" hotkey="e" plain dimColor label="explain all" onPress={d.onExplainAll} /> : <Text dimColor>e: explain all</Text>}
-        <Box flexDirection="row" gap={1}>
-          <Text dimColor>1-9 explain one</Text>
-          {open > 0 ? <Button key="answer" hotkey="a" plain dimColor label="answer" onPress={d.onAnswer} /> : <Text dimColor>a: answer</Text>}
-        </Box>
+    hasContent: isTodo ? d.todo.length > 0 : open > 0,
+    footer: isTodo ? <Text key="footer" dimColor>1-9 start one</Text> : questionsFooter(el, d),
+    area: (
+      <Box flexDirection="column">
+        {strip}
+        {isTodo ? todoArea : questionsArea}
       </Box>
     ),
-    area: open > 0 ? questionTable(el, I, d) : <Text dimColor>{`${I.ok} No questions wait for you.`}</Text>,
   }
 }
 
