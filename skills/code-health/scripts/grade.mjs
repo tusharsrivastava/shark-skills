@@ -219,6 +219,28 @@ export function withTests(result, run) {
   return out;
 }
 
+/**
+ * Gives the dimension name of each `limitedBy` text of an overall grade.
+ *
+ * @param overall - The overall grade, or null.
+ * @param dimensions - The dimensions of the same grade.
+ * @returns The names, in the order of `limitedBy`. A text that no dimension matches stays as it is.
+ *
+ * @example
+ * ```js
+ * limitNames({ limitedBy: ["known issues C"] }, [{ name: "known issues", grade: "C" }]); // ["known issues"]
+ * ```
+ */
+export function limitNames(overall, dimensions) {
+  return (overall?.limitedBy ?? []).map((text) => dimensions.find((d) => `${d.name} ${d.grade}` === text)?.name ?? text);
+}
+
+/** Adds `overall.limitedByNames` to a grade result whose overall grade has a limit. Other results stay as they are. */
+export function withLimitNames(result) {
+  if (!result?.overall?.limitedBy?.length) return result;
+  return { ...result, overall: { ...result.overall, limitedByNames: limitNames(result.overall, result.dimensions ?? []) } };
+}
+
 /** Why a test run caps the grade, or null. A run whose summary was cut caps only when a failure shows (D-20261129-29e5). */
 function failureOf(run) {
   if (run.failed > 0) return plural(run.failed, "failing test");

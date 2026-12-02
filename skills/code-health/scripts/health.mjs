@@ -32,7 +32,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, relative, resolve } from "node:path";
+import { basename, dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { depcruiseToSarif, isDepcruise } from "./depcruise2sarif.mjs";
 import { importLinterToSarif, isImportLinter, unreadContracts } from "./importlinter2sarif.mjs";
@@ -43,14 +43,14 @@ import { scanMarkers } from "./markers.mjs";
 import { cells, findRoot, projectFile, projectText, readCommands, repositories, sectionOf, unquote } from "./project.mjs";
 import { readReviewed, recordReviewed, reviewState, signatures } from "./reviewed.mjs";
 import { isOnlyStep, readTestSteps, rowsOf } from "./test-runs.mjs";
-import { foldAll, isCounted, isDismissable, isDismissed, isRed, isTestRun, stateOf } from "./test-record.mjs";
+import { foldAll, isCounted, isDismissable, isDismissed, isRed, isTestRun, stateOf, verdictOf } from "./test-record.mjs";
 // Other skills reach languages.mjs through this shared file (.dependency-cruiser.cjs, SHARED): doctor uses them.
 export { readCommands, repositories } from "./project.mjs";
 export { coveredLanguages, isSource, LANGS, mainLanguages, SECURITY_TOOLS, securityProgram, STARTER_RULES } from "./languages.mjs";
 import { isLizard, lizardToSarif, parseLizard } from "./lizard2sarif.mjs";
 import { category, displayRule, fingerprint, flatten, functionsOf, hash, LEVELS, parseSarif, toSarif } from "./sarif.mjs";
 import { toolEnv } from "./toolenv.mjs";
-import { DEFAULT_GRADE_BUDGETS, grade, withTests } from "./grade.mjs";
+import { DEFAULT_GRADE_BUDGETS, grade, withLimitNames, withTests } from "./grade.mjs";
 import { isMain } from "./main.mjs";
 
 export const EXIT = { CLEAN: 0, NEW: 1, USAGE: 2, MISSING: 3, ANALYZER: 4 };
@@ -930,7 +930,9 @@ export function cmdHandoff(project) {
 
 /** `project`: the project file's facts as JSON, so the pane has no reader of its own. */
 export function cmdProject(project) {
-  const info = { root: project.root, repositories: repositories(project.text, project.root), commands: project.commands };
+  const listed = repositories(project.text, project.root);
+  const gradeRepos = listed.length ? listed : [{ name: basename(project.root), path: project.root }];
+  const info = { root: project.root, repositories: listed, gradeRepos, commands: project.commands };
   return { code: EXIT.CLEAN, info, text: `${project.file ?? "no project file"}: ${Object.keys(info.commands).length} commands, ${info.repositories.length} repositories` };
 }
 
@@ -1272,7 +1274,12 @@ function shownTests(project) {
   if (!run) return null;
   const { state, coverage } = testFacts(project);
   const dismissed = dismissedRuns(project);
-  return { ...run, state, ...(coverage ? { coverage } : {}), ...(dismissed.length ? { dismissed } : {}) };
+  return { ...run, state, ...(coverage ? { coverage } : {}), verdict: verdictOf(run, state, coverage), ...(dismissed.length ? { dismissed } : {}) };
+}
+
+/** A grade result as the pane reads it: with the last test run, and with the names of the dimensions that limit the overall grade. */
+function shownGrade(result, tests) {
+  return withLimitNames(withTests(result, tests));
 }
 
 const OPERATOR_DAYS = 14;
@@ -1439,7 +1446,7 @@ export function startGrade(project, start = spawnGrade) {
 }
 
 function lastGradeResult(project, last) {
-  const graded = last && withTests({ ...last, ...(isGrading(project) ? { running: true } : {}) }, shownTests(project));
+  const graded = last && shownGrade({ ...last, ...(isGrading(project) ? { running: true } : {}) }, shownTests(project));
   return { code: EXIT.CLEAN, grade: graded, text: graded ? gradeText(graded) : "code-health: not graded yet." };
 }
 
@@ -1529,7 +1536,7 @@ export function cmdGrade(project, { force = false, cachedOnly = false, limitMs =
   const cached = force ? null : cachedGrade(file, key, Number(project.budgets["grade.max_age_min"]) * 60_000);
   const tests = shownTests(project);
   if (cached) {
-    const graded = withTests({ ...cached, cached: true }, tests);
+    const graded = shownGrade({ ...cached, cached: true }, tests);
     return { code: EXIT.CLEAN, grade: graded, text: gradeText(graded) };
   }
   const notVerified = [];
@@ -1537,7 +1544,7 @@ export function cmdGrade(project, { force = false, cachedOnly = false, limitMs =
   const result = { ...grade(inputs, project.budgets), ...key, at: Date.now(), notVerified };
   if (Object.keys(inputs.failures).length) rmSync(file, { force: true });
   else writeJson(file, result);
-  const graded = withTests(result, tests);
+  const graded = shownGrade(result, tests);
   return { code: EXIT.CLEAN, grade: graded, notVerified, text: gradeText(graded) };
 }
 
