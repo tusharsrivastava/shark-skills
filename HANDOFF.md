@@ -15,7 +15,7 @@ Last edited: 2026-12-02 04:53 IST
 
 ## Queue
 
-None. The last known defect (a red run in an unknown folder) closed on 2026-12-02: the reader resolves a literal assignment, and any other unknown-folder red puts the record in doubt (D-20261201-f6e4, D-20261202-0ba2).
+None. Two defects closed on 2026-12-02: a red run in an unknown folder (D-20261201-f6e4, D-20261202-0ba2), and the pane CODE HEALTH that kept an old answer (a refresh during a running review was dropped; now one follow-up run, and a review that never ends blocks for at most the review timeout plus 30 s).
 
 ## Backlog
 
@@ -25,6 +25,8 @@ None. The last known defect (a red run in an unknown folder) closed on 2026-12-0
 4. **Timed tests fail under load**: the two "100000 characters in under 1 s" tests in `skills/code-health/scripts/shell.test.mjs:294` take about 600 ms alone (60 % of the limit) and 2.6 to 2.9 s while other tests run; `mods/shark-overdrive/tests/grade-follow.test.tsx` hit its 5 s limit once under load. Test the time ratio between 10,000 and 100,000 characters in place of a fixed limit, and give the grade-follow test a mocked clock or more room.
 
 ## Left open on purpose
+
+- **Why the pane missed three later turn ends on 2026-12-02** (17:08, 17:23, 17:26): the dropped refresh explains the first miss only. No `$` call that never settles was seen. Since the fix, such a call blocks the block for at most 5.5 min, with a debug-log line. Reopens when the block is older than that with the debug log on.
 
 Accepted limits (D-20261201-af2f, fe96); each opens again when an ordinary session meets it or a counted failure can hide in it.
 
