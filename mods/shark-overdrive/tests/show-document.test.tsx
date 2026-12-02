@@ -74,4 +74,10 @@ describe('show_document and the session directories', () => {
     expect(r).toContain('reading /etc/outside.md')
     expect(opened.length).toBe(1)
   })
+
+  test('a command reply does not name the plugin, which the engine shows in front of it (review N1)', async ($, on) => {
+    setup(on, {}, [])
+    const r = (await $.command.run({ command: 'shark-read', args: 'docs/a.md' } as never)) as { text?: string }
+    expect(r.text).toMatch(/^reading docs\/a\.md/)
+  })
 })

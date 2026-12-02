@@ -66,7 +66,7 @@ const answer = async ($: Engine, e: CommandRunInput) => {
   const words = e.args.trim().split(/\s+/).filter(w => w !== '')
   if (words.length === 0) {
     await open($)
-    return { text: 'shark-overdrive settings: the pane is open. ctrl+x tab gives it the keys; Esc closes it.' }
+    return { text: 'settings: the pane is open. ctrl+x tab gives it the keys; Esc closes it.' }
   }
   const [name, choice, place = 'user'] = words
   const field = FIELDS.find(f => f.key.toLowerCase() === (name ?? '').toLowerCase())
@@ -95,10 +95,10 @@ const closeOnTyping: Hook<'prompt.edit'> = async ($, e, next) => {
  */
 export const registerSettings = (on: On, options: PluginOptions) => {
   on('command.run', { command: COMMAND }, answer).catch(($, e, next) =>
-    next.called ? next(e) : { text: 'shark-overdrive: the settings command failed; see the debug log.' },
+    next.called ? next(e) : { text: 'the settings command failed; see the debug log.' },
   )
   on('command.run', { command: SHORT_COMMAND }, answer).catch(($, e, next) =>
-    next.called ? next(e) : { text: 'shark-overdrive: the settings command failed; see the debug log.' },
+    next.called ? next(e) : { text: 'the settings command failed; see the debug log.' },
   )
 
   on('prompt.edit', closeOnTyping)

@@ -58,13 +58,13 @@ const openDoc = async ($: Engine, e: CommandRunInput) => {
 async function openFile($: Engine, arg: string): Promise<{ ok: boolean; text: string }> {
   const path = docPath(arg, await $.session.cwd())
   const shown = arg.replace(/^@/, '')
-  if (!(await $.fs.exists(path))) return { ok: false, text: `shark-overdrive: no file ${arg}` }
+  if (!(await $.fs.exists(path))) return { ok: false, text: `no file ${arg}` }
   const source = await $.fs.read(path)
-  if (source.length > MAX_CHARS) return { ok: false, text: `shark-overdrive: ${arg} is over ${MAX_CHARS / 1000}k characters; open a smaller file.` }
+  if (source.length > MAX_CHARS) return { ok: false, text: `${arg} is over ${MAX_CHARS / 1000}k characters; open a smaller file.` }
   const id = `doc-${Date.now()}`
   await updateReading($, r => ({ docs: { ...r.docs, [id]: { path: shown, source, file: path } }, active: id, selected: 0 }))
   await $.ui.place({ id })
-  return { ok: true, text: `shark-overdrive: reading ${shown}. The band above the prompt picks a section; c starts a comment.${await itermNote($)}` }
+  return { ok: true, text: `reading ${shown}. The band above the prompt picks a section; c starts a comment.${await itermNote($)}` }
 }
 
 /** Lists the real paths of the session root and its added directories, which `show_document` may open (decision 4919). */
@@ -135,7 +135,7 @@ export const registerReader = (on: On, icons: string, readerMode: ReaderMode, sh
     }))
 
   on('command.run', { command: READ_COMMAND }, openDoc).catch(($, e, next) =>
-    next.called ? next(e) : { text: `shark-overdrive: /${READ_COMMAND} failed; see the debug log.` },
+    next.called ? next(e) : { text: `/${READ_COMMAND} failed; see the debug log.` },
   )
 
   on('ui.render', { component: 'Placed' }, async ($, e, next) => {

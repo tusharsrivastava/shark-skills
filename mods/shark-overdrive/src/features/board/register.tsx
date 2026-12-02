@@ -73,13 +73,13 @@ const answerPane = async ($: Engine, e: CommandRunInput) => {
   const arg = e.args.trim().toLowerCase()
   if (arg === 'close') {
     await $.ui.close({ id: PANE })
-    return { text: 'shark-overdrive: board closed.' }
+    return { text: 'board closed.' }
   }
   if (arg !== '' && arg !== 'board') {
     return { text: `Usage: /${PANE_COMMAND} [board|close]. Lanes, health, merge and debug come later.` }
   }
   await openBoard($)
-  return { text: 'shark-overdrive: board open. ctrl+x tab gives it the keys: 1-9 explain a question, e explain all, a answer one, r refresh.' }
+  return { text: 'board open. ctrl+x tab gives it the keys: 1-9 explain a question, e explain all, a answer one, r refresh.' }
 }
 
 const redrawLater = ($: Engine) => {
@@ -236,7 +236,7 @@ export const registerBoard = (on: On, chosen: Layout, openAtStart: boolean, orde
   }
 
   on('command.run', { command: PANE_COMMAND }, answerPane).catch(($, e, next) =>
-    next.called ? next(e) : { text: `shark-overdrive: /${PANE_COMMAND} failed; see the debug log.` },
+    next.called ? next(e) : { text: `/${PANE_COMMAND} failed; see the debug log.` },
   )
   on('tool.call', async ($, e, next) => {
     try {
