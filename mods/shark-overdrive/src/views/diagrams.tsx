@@ -1,3 +1,4 @@
+/** Our own drawings of diagram fences in replies (terminal): a flowchart as layered boxes, a timeline as bars on one axis, the zone board as a table. */
 import type { RenderChildren, RenderElement } from 'claude-code'
 import { fit } from '../model/format'
 import type { Icons } from '../ui/icons'
@@ -9,13 +10,8 @@ import type { Diagram } from '../model/diagrams'
 import type { ZoneCell, Zones } from '../model/diagrams/zones'
 
 
-// Our own drawings of diagram fences in replies (terminal): a flowchart as
-// layered boxes, a timeline as bars on one axis, the zone board as a table.
-
 const HUES = [ACCENT, VIOLET, GREEN, AMBER, STEEL]
 const BORDER: Record<FlowNode['shape'], string> = { box: 'single', round: 'round', circle: 'round', diamond: 'double', flag: 'single' }
-
-// ---- Flowchart ---------------------------------------------------------------
 
 function nodeBox(el: El, n: FlowNode, colour: string, maxLabel: number): RenderChildren {
   const { Box, Text } = el
@@ -54,6 +50,7 @@ function otherEdges(el: El, I: Icons, flow: Flow, layers: FlowNode[][]): RenderC
   ))
 }
 
+/** Draws a flowchart as layered boxes, `width` columns wide. */
 export function drawFlow(el: El, I: Icons, flow: Flow, width: number): RenderElement {
   const { Box } = el
   const layers = layersOf(flow)
@@ -76,8 +73,6 @@ export function drawFlow(el: El, I: Icons, flow: Flow, width: number): RenderEle
   )
 }
 
-// ---- Timeline ----------------------------------------------------------------
-
 const short = (n: number) => (Number.isInteger(n) ? String(n) : n.toFixed(1))
 
 function axisRow(el: El, tl: Timeline, labelW: number, cells: number): RenderChildren {
@@ -93,6 +88,7 @@ function axisRow(el: El, tl: Timeline, labelW: number, cells: number): RenderChi
   ]
 }
 
+/** Draws a timeline as bars on one axis, `width` columns wide. */
 export function drawTimeline(el: El, tl: Timeline, width: number): RenderElement {
   const { Box, Text } = el
   const labelW = Math.min(22, Math.max(8, ...tl.tasks.map(t => t.name.length)) + 2)
@@ -123,8 +119,6 @@ export function drawTimeline(el: El, tl: Timeline, width: number): RenderElement
     </Box>
   )
 }
-
-// ---- Zone board --------------------------------------------------------------
 
 const ZONE_LOOK: Record<ZoneCell['state'], { icon: keyof Icons | null; colour: string }> = {
   holds: { icon: 'ok', colour: GREEN },
@@ -157,6 +151,7 @@ export function drawDiagram(el: El, I: Icons, d: Diagram, width: number): Render
   }
 }
 
+/** Draws the zone board as a table, `width` columns wide. */
 export function drawZones(el: El, I: Icons, z: Zones, width: number): RenderElement {
   const { Box, Text } = el
   const axisW = Math.max(6, Math.min(12, Math.floor((width - 16) / Math.max(1, z.axes.length))))

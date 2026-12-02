@@ -1,18 +1,17 @@
+/**
+ * Draws diagram fences in replies, in the terminal: ```mermaid (flowchart, gantt) and ```shark-zones.
+ * A fence that it cannot read keeps the engine's own drawing. The stored message and /copy keep the source.
+ */
 import type { On } from 'claude-code'
 import { iconSet, type Icons } from '../../ui/icons'
 import { widthFor } from '../../ui/panel'
 import { drawDiagram } from '../../views/diagrams'
 import { diagramOf } from '../../model/diagrams'
 
-
-// Draws diagram fences in replies, in the terminal: ```mermaid (flowchart,
-// gantt) and ```shark-zones. Anything it cannot read keeps the engine's own
-// drawing of the source, so a reply never shows a wrong picture. The stored
-// message and /copy keep the source.
-
 let I: Icons = iconSet('nerd')
 const widthOf = (columns: number | undefined) => widthFor(columns, 110, 4)
 
+/** Registers the two renderers of diagram fences. `icons` is the `icons` setting. */
 export const registerDiagrams = (on: On, icons: string) => {
   I = iconSet(icons)
 
