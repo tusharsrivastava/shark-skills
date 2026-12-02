@@ -57,8 +57,11 @@ describe('operator marker at start', () => {
     on('tool.register', () => ({ value: { tool: 'x' } }))
     on('session.root', () => ({ value: '/repo' }))
     on('session.id', () => ({ value: 's1' }))
-    on('process.run', () => ({ value: { exitCode: 0, stdout: '.git/shark-health/operator\n', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }))
-    on('fs.read', () => { if (marker === '') throw new Error('ENOENT'); return { value: marker } })
+    on('env.get', () => ({ value: '/h' }))
+    on('fs.list', () => ({ value: [{ name: 'shark', kind: 'dir' }] }) as never)
+    on('fs.exists', (_, e) => ({ value: !e.path.endsWith('plugin-roots') }))
+    on('fs.read', () => ({ value: '/kit' }))
+    on('process.run', () => ({ value: { exitCode: 0, stdout: JSON.stringify({ operator: { on: marker !== '' } }), stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }))
     on('session.start', (_, e) => ({ cwd: e.cwd }))
     on('ui.render', { component: 'StatusLine' }, ($, e) => {
       shown = String(e.props.text)
@@ -86,12 +89,11 @@ describe('operator marker at start', () => {
     on('tool.register', () => ({ value: { tool: 'x' } }))
     on('session.root', () => ({ value: '/repo' }))
     on('session.id', () => ({ value: session }))
-    on('process.run', () => ({ value: { exitCode: 0, stdout: '.git/shark-health/operator\n', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }))
-    on('fs.read', (_, e) => {
-      const text = markers[/operator\/(\w+)\.json$/.exec(e.path)?.[1] ?? '']
-      if (text === undefined) throw new Error('ENOENT')
-      return { value: text }
-    })
+    on('env.get', () => ({ value: '/h' }))
+    on('fs.list', () => ({ value: [{ name: 'shark', kind: 'dir' }] }) as never)
+    on('fs.exists', (_, e) => ({ value: !e.path.endsWith('plugin-roots') }))
+    on('fs.read', () => ({ value: '/kit' }))
+    on('process.run', (_, e) => ({ value: { exitCode: 0, stdout: JSON.stringify({ operator: { on: markers[e.argv[e.argv.indexOf('--session') + 1] ?? ''] !== undefined } }), stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }))
     on('session.start', (_, e) => ({ cwd: e.cwd }))
     on('skill.prompt', () => ({ text: '' }))
     on('ui.render', { component: 'StatusLine' }, ($, e) => {

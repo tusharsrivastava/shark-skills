@@ -7,7 +7,7 @@ const SEED: Record<string, unknown> = {
     repos: [{ name: 'app', path: '/w/app' }],
     byPath: {
       '/w/app': {
-        overall: { score: 76, grade: 'C', limitedBy: ['known issues C-'] },
+        overall: { score: 76, grade: 'C', limitedBy: ['known issues C-'], limitedByNames: ['known issues'] },
         dimensions: [
           { name: 'quality', score: 99, grade: 'A+', reason: '' },
           { name: 'architecture', score: 100, grade: 'A+', reason: '' },

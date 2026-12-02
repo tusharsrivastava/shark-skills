@@ -7,7 +7,6 @@ import { ACCENT, AMBER, CORAL, GREEN, MUTED, SEPARATOR } from '../../ui/palette'
 import { hasRoomForFooter, rowButton, rowHover, tabStrip, type El, type PanelSpec } from '../../ui/panel'
 import { gradeTone, scoreBar } from '../../model/grades'
 import { reviewedScope, scopeLook, switchedScope } from '../../model/health'
-import { isOldRun, isPartial, isRedRun } from '../../model/test-run'
 
 type Finding = Health['findings'][number]
 
@@ -48,11 +47,8 @@ const overviewFacts = (grades: Grades) => {
   }
 }
 
-const limitNames = (current: RepoGrade | null): string[] =>
-  (current?.overall?.limitedBy ?? []).map(limit => current?.dimensions.find(d => `${d.name} ${d.grade}` === limit)?.name ?? limit)
-
 const repoFacts = (current: RepoGrade | null) => ({
-  kitCaps: [...(current?.overall?.cappedBy ?? []), ...limitNames(current)],
+  kitCaps: [...(current?.overall?.cappedBy ?? []), ...(current?.overall?.limitedByNames ?? [])],
   headline: `${current?.overall?.grade ?? 'not graded'}${current?.stale === true ? ' · stale' : ''}`,
   colour: current?.stale === true ? AMBER : toneOf(current?.overall?.grade),
   gradedAt: current?.at ?? Infinity,
@@ -109,13 +105,13 @@ function dimensionRow(el: El, I: Icons, d: GradeDimension, i: number, barCells: 
 }
 
 /** Gives the colour of the tests row: red on a failure, amber for a stale or partial run. */
-export const testsColour = (t: TestRun | null) => (t === null ? MUTED : isRedRun(t) ? CORAL : isOldRun(t) || isPartial(t) ? AMBER : GREEN)
+export const testsColour = (t: TestRun | null) => (t === null ? MUTED : t.verdict === 'red' ? CORAL : t.verdict === 'old' || t.verdict === 'partial' ? AMBER : GREEN)
 
 function testsMark(t: TestRun | null, I: Icons): string {
   if (t === null) return '—'
-  if (isRedRun(t)) return I.error
-  if (isOldRun(t)) return I.warn
-  return isPartial(t) ? `${I.half} part` : I.ok
+  if (t.verdict === 'red') return I.error
+  if (t.verdict === 'old') return I.warn
+  return t.verdict === 'partial' ? `${I.half} part` : I.ok
 }
 
 const markExtra = (t: TestRun | null, I: Icons) => Math.max(0, testsMark(t, I).length - MARK_W)
@@ -161,8 +157,12 @@ export function liveText(health: Health, I: Pick<Icons, 'ok' | 'warn' | 'error'>
     'not-set-up': '',
     'not-verified': `${I.warn} not verified: ${health.notVerified.join('; ')}`,
     'no-shark': `${I.off ?? ''} shark is not loaded in this session`,
+    'unsupported-kit': '',
   }[health.status]
 }
+
+/** The one line of the block when the kit is too old for the pane (D-20261202-b376). */
+const UNSUPPORTED_KIT = 'unsupported kit version'
 
 /** Tells whether the live line hides: "no new issues" above queued issues reads as a contradiction (D-20261201-9585). */
 const isHidden = (health: Health, queued: number) => health.status === 'clean' && queued > 0
@@ -371,6 +371,10 @@ function healthFooter(el: El, I: Icons, d: HealthData): RenderChildren {
 /** Makes the CODE HEALTH block from the model and the callbacks. */
 export function healthPanel(el: El, I: Icons, d: HealthData): PanelSpec {
   const m = d.model
+  if (d.health.status === 'unsupported-kit') {
+    const { Text } = el
+    return { key: 'health', icon: I.health, title: 'CODE HEALTH', colour: MUTED, hasContent: false, area: <Text key="unsupported" wrap="truncate-end">{UNSUPPORTED_KIT}</Text> }
+  }
   return {
     key: 'health',
     icon: I.health,

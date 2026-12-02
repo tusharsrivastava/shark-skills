@@ -96,13 +96,13 @@ describe('the reason of a limited grade', () => {
   test('the limiting dimension shows after the blockers, by its name', async () => {
     const dims = [dim('quality', 'A+', 99), dim('known issues', 'C-', 70)]
     const at = (overall: RepoGrade['overall']) => healthModel(grades({ '/w/app': { ...graded('C', dims), overall } })).cappedBy
-    expect(at({ score: 76, grade: 'C', limitedBy: ['known issues C-'] })).toBe('known issues')
-    expect(at({ score: 76, grade: 'C', cappedBy: ['1 failing test'], limitedBy: ['known issues C-'] })).toBe('1 failing test · known issues')
-    const text = `x CODE HEALTH  C · ${at({ score: 76, grade: 'C', limitedBy: ['known issues C-'] })} d: details h: rescan`
+    expect(at({ score: 76, grade: 'C', limitedBy: ['known issues C-'], limitedByNames: ['known issues'] })).toBe('known issues')
+    expect(at({ score: 76, grade: 'C', cappedBy: ['1 failing test'], limitedBy: ['known issues C-'], limitedByNames: ['known issues'] })).toBe('1 failing test · known issues')
+    const text = `x CODE HEALTH  C · ${at({ score: 76, grade: 'C', limitedBy: ['known issues C-'], limitedByNames: ['known issues'] })} d: details h: rescan`
     expect(text.length <= 54).toBe(true)
   })
   test('text that names no dimension shows as the kit gives it; no limit shows nothing', async () => {
-    expect(at({ score: 76, grade: 'C', limitedBy: ['something else'] })).toBe('something else')
+    expect(at({ score: 76, grade: 'C', limitedBy: ['something else'], limitedByNames: ['something else'] })).toBe('something else')
     expect(at({ score: 100, grade: 'A+' })).toBe(null)
   })
 })

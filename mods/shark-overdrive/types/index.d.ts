@@ -19,7 +19,8 @@ export type Board = {
 // The last test run that the kit recorded (hooks/test-results.mjs), as `health.mjs grade` gives it.
 // passed and failed are null when the summary was cut (`cut`); `failing` says a failure marker was still there.
 // `coverage` is there only for the state green, and not from an older kit (D-20261201-dfbb).
-export type TestRun = { command: string; passed: number | null; failed: number | null; at: number; ms?: number; cut?: boolean; failing?: boolean; exit?: 'ok' | 'failed'; state?: 'green' | 'red' | 'stale' | 'none'; coverage?: 'whole' | 'partial' }
+// `verdict` is the kit's one reading of the run (`red` over `old` over `partial`), none from an older kit.
+export type TestRun = { command: string; passed: number | null; failed: number | null; at: number; ms?: number; cut?: boolean; failing?: boolean; exit?: 'ok' | 'failed'; state?: 'green' | 'red' | 'stale' | 'none'; coverage?: 'whole' | 'partial'; verdict?: 'red' | 'old' | 'partial' | 'green' }
 
 // Tool calls per 10-second bucket: bucket number (epoch ms / 10 000) -> count.
 export type Activity = Record<string, number>
@@ -29,7 +30,7 @@ export type HealthFinding = { ruleId: string; level: 'error' | 'warning' | 'note
 
 // The code-health review of the working tree against HEAD (shark:code-health).
 export type Health = {
-  status: 'unknown' | 'running' | 'clean' | 'findings' | 'stale' | 'not-set-up' | 'not-verified' | 'no-shark'
+  status: 'unknown' | 'running' | 'clean' | 'findings' | 'stale' | 'not-set-up' | 'not-verified' | 'no-shark' | 'unsupported-kit'
   findings: HealthFinding[]
   notVerified: string[]
   files: number // the changed files in the range
@@ -44,8 +45,9 @@ export type Health = {
 export type GradeDimension = { name: string; score: number | null; grade: string | null; reason: string; missing?: boolean }
 export type RepoGrade = {
   // cappedBy: the blockers that cap the kit's grade at C (grade.mjs, since 2026-11-29); notPerformed: the dimensions
-  // whose check did not run (D-20261130-e1c0); limitedBy: the worst dimensions, when they hold the grade down
-  overall: { score: number; grade: string; cappedBy?: string[]; limitedBy?: string[]; notPerformed?: string[] } | null
+  // whose check did not run (D-20261130-e1c0); limitedBy: the worst dimensions, when they hold the grade down;
+  // limitedByNames: the names of those dimensions, from the kit (none from an older kit)
+  overall: { score: number; grade: string; cappedBy?: string[]; limitedBy?: string[]; limitedByNames?: string[]; notPerformed?: string[] } | null
   dimensions: GradeDimension[]
   at: number
   stale?: boolean // something changed since this grade (`grade --cached`)
@@ -55,7 +57,11 @@ export type RepoGrade = {
 }
 
 // The project file's facts, as `health.mjs project --json` gives them.
-export type ProjectInfo = { root: string; repositories: Repo[]; commands: Record<string, string[]> }
+// `gradeRepos` is the repositories to grade, as the kit decides them.
+export type ProjectInfo = { root: string; repositories: Repo[]; gradeRepos: Repo[]; commands: Record<string, string[]> }
+
+// The kit's absolute paths, as `health.mjs paths --json` gives them.
+export type KitPaths = { reviewHook: string; decisionsScript: string; testsFile: string; operatorDir: string }
 
 // The repositories the Health block grades: one, or the workspace's `## Repositories`.
 export type Repo = { name: string; path: string }

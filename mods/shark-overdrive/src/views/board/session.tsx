@@ -2,7 +2,6 @@
 import { BUCKET_MS, samplesOf } from '../../model/activity'
 import { fit, seconds } from '../../model/format'
 import type { SessionLook } from '../../model/session'
-import { isPartial } from '../../model/test-run'
 import { chartCells, sparkText } from '../../ui/braille'
 import type { Icons } from '../../ui/icons'
 import { ACCENT, AMBER, CORAL, MUTED } from '../../ui/palette'
@@ -52,7 +51,7 @@ const GATE_LOOK = { green: { icon: 'ok', colour: ACCENT }, red: { icon: 'error',
 type GateIcons = Pick<Icons, 'ok' | 'warn' | 'error'> & Partial<Pick<Icons, 'half'>>
 
 /** Gives the icon of the gate row: the half icon for a partial run, else the icon of the run's state. */
-export const gateMark = (run: TestRun, I: GateIcons) => (isPartial(run) ? I.half : I[GATE_LOOK[run.state ?? 'stale'].icon])
+export const gateMark = (run: TestRun, I: GateIcons) => (run.verdict === 'partial' ? I.half : I[GATE_LOOK[run.state ?? 'stale'].icon])
 
 /** Gives the gate's text and colour from the kit's test state, and treats a run without a state as stale. */
 export function gateText(run: TestRun | null, I: GateIcons): { text: string; colour: string | undefined } {
@@ -60,7 +59,7 @@ export function gateText(run: TestRun | null, I: GateIcons): { text: string; col
   const state = run.state ?? 'stale'
   const time = state === 'green' || state === 'red' ? (run.ms === undefined ? '' : `  ${seconds(run.ms)}`) : '  stale'
   const text = [gateMark(run, I), `${run.command}${time}`].filter(Boolean).join(' ')
-  return isPartial(run) ? { text: `${text} · part`, colour: AMBER } : { text, colour: GATE_LOOK[state].colour }
+  return run.verdict === 'partial' ? { text: `${text} · part`, colour: AMBER } : { text, colour: GATE_LOOK[state].colour }
 }
 
 function gateLine(el: El, I: Icons, d: SessionData): RenderChildren {

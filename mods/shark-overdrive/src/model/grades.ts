@@ -1,11 +1,10 @@
-/** Rules of the grades: which repositories to grade, when to read again, and the look of a score. */
-import type { Grades, ProjectInfo, Repo } from '../../types'
+/** Rules of the grades: when to read again, and the look of a score. */
+import type { Grades, Repo } from '../../types'
 
 export const EMPTY_GRADES: Grades = { repos: [], byPath: {}, running: null, tab: 'overview' }
 
-/** Gives the repositories to grade: the workspace's, else the session's own root. */
-export const reposOf = (info: ProjectInfo | null, root: string): Repo[] =>
-  info !== null && info.repositories.length > 0 ? info.repositories : [{ name: root.split('/').pop() ?? 'repository', path: root }]
+/** Gives the session's own root as the one repository to grade, for a session where the kit gives no project facts. */
+export const rootRepos = (root: string): Repo[] => [{ name: root.split('/').pop() ?? 'repository', path: root }]
 
 const KIT_HOOK_START_READS = 2
 const FOLLOW_MAX_READS = 60

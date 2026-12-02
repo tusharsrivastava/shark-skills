@@ -3,6 +3,7 @@ import { boardIsOpen, sectionsNow } from './options'
 import { questionsFromStore } from '../../kit/decisions'
 import { gitFacts } from '../../kit/git'
 import { handoffFacts } from '../../kit/handoff'
+import { kitPaths } from '../../kit/paths'
 import { KEEP_BUCKETS, bucketOf } from '../../model/activity'
 import type { Activity } from '../../../types'
 import type { EngineInterface } from 'claude-code'
@@ -45,20 +46,14 @@ export async function rescanHealth($: Engine) {
   await refreshGrades($, true, grades.tab === 'overview' ? undefined : grades.tab)
 }
 
-let testsFile: string | null | undefined
 let testsSeen = ''
 /** Reads the grades again when the kit's test record changed. */
 export async function refreshIfTested($: Engine) {
   try {
     if (!(await boardIsOpen($))) return
-    if (testsFile === undefined) {
-      const root = await $.session.root()
-      const ran = await $.process.run(['git', 'rev-parse', '--git-path', 'shark-health/tests.json'], { cwd: root })
-      const file = ran.stdout.trim()
-      testsFile = ran.exitCode === 0 ? (file.startsWith('/') ? file : `${root}/${file}`) : null
-    }
-    if (testsFile === null || !(await $.fs.exists(testsFile))) return
-    const text = await $.fs.read(testsFile)
+    const paths = await kitPaths($)
+    if (paths === null || !(await $.fs.exists(paths.testsFile))) return
+    const text = await $.fs.read(paths.testsFile)
     if (text === testsSeen) return
     testsSeen = text
     await refreshGrades($, false)

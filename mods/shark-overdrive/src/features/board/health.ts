@@ -1,9 +1,10 @@
 import type { EngineInterface } from 'claude-code'
 import { findHealthScript } from '../../kit/locate'
-import { EMPTY_HEALTH, REVIEW_TIMEOUT_MS, healthFrom, reviewArgv, reviewHookOf, switchedScope } from '../../model/health'
+import { EMPTY_HEALTH, REVIEW_TIMEOUT_MS, healthFrom, reviewArgv, switchedScope } from '../../model/health'
 import { readHealth, updateHealth, readGrades, updateGrades } from './state'
 import { askProject } from '../../kit/project'
-import { followsGrade, reposOf } from '../../model/grades'
+import { kitPaths } from '../../kit/paths'
+import { followsGrade, rootRepos } from '../../model/grades'
 import type { Repo, RepoGrade } from '../../../types'
 
 type Engine = EngineInterface
@@ -11,9 +12,9 @@ type Engine = EngineInterface
 let running = false
 
 /** The commit the stop review uses as its base in this session (recorded at its start), or null. */
-async function sessionBase($: Engine, script: string, root: string): Promise<string | null> {
+async function sessionBase($: Engine, reviewHook: string, root: string): Promise<string | null> {
   const input = JSON.stringify({ session_id: await $.session.id(), cwd: root })
-  const ran = await $.process.run(['node', reviewHookOf(script), 'base'], { cwd: root, stdin: input, timeoutMs: 10_000 })
+  const ran = await $.process.run(['node', reviewHook, 'base'], { cwd: root, stdin: input, timeoutMs: 10_000 })
   const sha = ran.stdout.trim()
   return ran.exitCode === 0 && /^[0-9a-f]{7,64}$/.test(sha) ? sha : null
 }
@@ -35,10 +36,15 @@ export async function runHealth($: Engine, tree: string, run: boolean) {
       await updateHealth($, prev => ({ ...EMPTY_HEALTH, status: 'no-shark' as const, at: Date.now(), tree, scope: prev.scope }))
       return
     }
+    const paths = await kitPaths($)
+    if (paths === null) {
+      await updateHealth($, prev => ({ ...EMPTY_HEALTH, status: 'unsupported-kit' as const, at: Date.now(), tree, scope: prev.scope }))
+      return
+    }
     if (run) await updateHealth($, prev => ({ ...prev, status: 'running' as const }))
     const root = await $.session.root()
     const scope = last.scope ?? 'session'
-    const base = scope === 'session' ? await sessionBase($, scriptPath, root) : null
+    const base = scope === 'session' ? await sessionBase($, paths.reviewHook, root) : null
     const ran = await $.process.run(reviewArgv(scriptPath, scope, base, run), { cwd: root, timeoutMs: REVIEW_TIMEOUT_MS })
     await updateHealth($, () => ({ ...healthFrom(ran.exitCode, ran.stdout, tree, Date.now()), scope, base }))
   } catch (error) {
@@ -72,7 +78,7 @@ async function gradeOne($: Engine, script: string, repo: Repo, force: boolean) {
 export async function refreshGrades($: Engine, force: boolean, only?: string) {
   const script = await findHealthScript($)
   if (script === null) return
-  const repos = reposOf(await askProject($), await $.session.root())
+  const repos = (await askProject($))?.gradeRepos ?? rootRepos(await $.session.root())
   await updateGrades($, g => ({ ...g, repos, tab: g.tab === 'overview' || repos.some(r => r.path === g.tab) ? g.tab : 'overview' }))
   const targets = only === undefined ? repos : repos.filter(r => r.path === only)
   gradeQueue = gradeQueue.then(async () => {

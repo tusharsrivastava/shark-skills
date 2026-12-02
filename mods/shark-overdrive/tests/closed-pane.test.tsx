@@ -18,8 +18,8 @@ const setup = (on: On, open: boolean, tests: { text: string }) => {
   on('process.run', (_, e) => {
     const line = e.argv.join(' ')
     if (line.includes('grade')) asked.push(line)
-    const isGit = e.argv[0] === 'git'
-    return { value: { exitCode: 0, stdout: isGit ? 'x/tests.json\n' : '{}', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
+    const isPaths = e.argv.includes('paths')
+    return { value: { exitCode: 0, stdout: isPaths ? '{"paths":{"testsFile":"x/tests.json"}}' : '{}', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
   })
   on('tool.call', () => ({ result: { stdout: 'ok', stderr: '', exitCode: 0 } }) as never)
   return asked
