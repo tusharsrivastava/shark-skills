@@ -35,7 +35,10 @@ function nodeOf(token: string): FlowNode | null {
 
 /** One statement: a chain of node groups joined by edges. Null when it is not one. */
 function statement(line: string): { groups: FlowNode[][]; labels: string[] } | null {
-  const withPipeLabels = line.replace(/--\s+([^>|-][^>]*?)\s+-->/g, '-->|$1|')
+  const withPipeLabels = line
+    .replace(/--\s+([^>|-][^>]*?)\s+-->/g, '-->|$1|')
+    .replace(/-\.\s+(.+?)\s+\.->/g, '-.->|$1|')
+    .replace(/==\s+([^=>][^>]*?)\s+==>/g, '==>|$1|')
   const labels: string[] = []
   const groups: FlowNode[][] = []
   for (const [i, raw] of withPipeLabels.split(OP).entries()) {

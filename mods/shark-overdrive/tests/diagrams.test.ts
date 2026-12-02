@@ -36,6 +36,11 @@ describe('parseFlow', () => {
     expect(f?.edges.map(e => e.label)).toEqual(['one two'])
   })
 
+  test('a label inside a dotted or a thick edge: A -. text .-> B and A == text ==> B (seen in take 5, 2026-12-02)', async () => {
+    const f = parseFlow('flowchart TD\n  B -. "remainder is not used" .-> E[Lost cents]\n  E == fix ==> F[Done]')
+    expect(f?.edges.map(e => `${e.from}>${e.to}:${e.label}`)).toEqual(['B>E:remainder is not used', 'E>F:fix'])
+  })
+
   test('nodes with shapes and labels, edges with labels, the dotted edge back to the start', async () => {
     const f = parseFlow(chain)
     expect(f?.direction).toBe('TD')
