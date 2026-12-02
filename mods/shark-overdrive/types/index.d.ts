@@ -44,8 +44,9 @@ export type Health = {
 export type GradeDimension = { name: string; score: number | null; grade: string | null; reason: string; missing?: boolean }
 export type RepoGrade = {
   // cappedBy: the blockers that cap the kit's grade at C (grade.mjs, since 2026-11-29); notPerformed: the dimensions
-  // whose check did not run (D-20261130-e1c0); limitedBy: the worst dimensions, when they hold the grade down
-  overall: { score: number; grade: string; cappedBy?: string[]; limitedBy?: string[]; notPerformed?: string[] } | null
+  // whose check did not run (D-20261130-e1c0); limitedBy: the worst dimensions, when they hold the grade down;
+  // limitedByNames: the names of those dimensions, from the kit (none from an older kit)
+  overall: { score: number; grade: string; cappedBy?: string[]; limitedBy?: string[]; limitedByNames?: string[]; notPerformed?: string[] } | null
   dimensions: GradeDimension[]
   at: number
   stale?: boolean // something changed since this grade (`grade --cached`)

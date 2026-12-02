@@ -48,11 +48,8 @@ const overviewFacts = (grades: Grades) => {
   }
 }
 
-const limitNames = (current: RepoGrade | null): string[] =>
-  (current?.overall?.limitedBy ?? []).map(limit => current?.dimensions.find(d => `${d.name} ${d.grade}` === limit)?.name ?? limit)
-
 const repoFacts = (current: RepoGrade | null) => ({
-  kitCaps: [...(current?.overall?.cappedBy ?? []), ...limitNames(current)],
+  kitCaps: [...(current?.overall?.cappedBy ?? []), ...(current?.overall?.limitedByNames ?? [])],
   headline: `${current?.overall?.grade ?? 'not graded'}${current?.stale === true ? ' · stale' : ''}`,
   colour: current?.stale === true ? AMBER : toneOf(current?.overall?.grade),
   gradedAt: current?.at ?? Infinity,
