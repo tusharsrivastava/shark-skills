@@ -4,21 +4,6 @@ import type { Board, Question } from '../../types'
 /** Tells whether a shell command runs the decisions script, so the store may have changed. */
 export const touchesStore = (command: string) => /\bdecisions\.mjs\b/.test(command)
 
-const STORE_ID = /^D-\d{8}-[0-9a-f]{4}$/
-
-/** Reads the open questions from `decisions.mjs list --open --json` output, and gives none for other output. */
-export function storeQuestions(json: string): Question[] {
-  try {
-    const list: unknown = JSON.parse(json)
-    if (!Array.isArray(list)) return []
-    return list
-      .filter((d): d is { id: string; question: string; status: string; recommend?: string } => typeof d?.id === 'string' && STORE_ID.test(d.id) && typeof d?.question === 'string')
-      .map(d => ({ id: d.id, text: d.question, isDefault: d.status === 'default', ...(d.recommend ? { recommend: d.recommend } : {}) }))
-  } catch {
-    return []
-  }
-}
-
 /**
  * Reads the handoff file's Next items and Queue from `health.mjs handoff --json`, and gives null without a handoff.
  * The kit owns the handoff format (owner decision 2026-11-29).
