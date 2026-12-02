@@ -1,7 +1,9 @@
-// A Mermaid flowchart subset: `flowchart TD|LR` or `graph TD`; nodes `A`, `A[text]`,
-// `A(text)`, `A((text))`, `A{text}`, `A>text]`; edges `-->`, `---`, `-.->`, `==>`,
-// with `|label|` or `-- label -->`; chains `A --> B --> C`; `A & B --> C`.
-// Lines it does not know (classDef, style, subgraph, comments) are skipped.
+/**
+ * A Mermaid flowchart subset: `flowchart TD|LR` or `graph TD`.
+ * Nodes: `A`, `A[text]`, `A(text)`, `A((text))`, `A{text}`, `A>text]`.
+ * Edges: `-->`, `---`, `-.->`, `==>`, with `|label|` or `-- label -->`. Chains `A --> B --> C` and groups `A & B --> C` work.
+ * The reader skips classDef, style, subgraph and comment lines.
+ */
 
 export type FlowNode = { id: string; label: string; shape: 'box' | 'round' | 'circle' | 'diamond' | 'flag' }
 export type FlowEdge = { from: string; to: string; label: string }
@@ -32,11 +34,10 @@ function nodeOf(token: string): FlowNode | null {
 
 /** One statement: a chain of node groups joined by edges. Null when it is not one. */
 function statement(line: string): { groups: FlowNode[][]; labels: string[] } | null {
-  // `A -- text --> B` is `A -->|text| B`.
-  const norm = line.replace(/--\s+([^>|-][^>]*?)\s+-->/g, '-->|$1|')
+  const withPipeLabels = line.replace(/--\s+([^>|-][^>]*?)\s+-->/g, '-->|$1|')
   const labels: string[] = []
   const groups: FlowNode[][] = []
-  for (const [i, raw] of norm.split(OP).entries()) {
+  for (const [i, raw] of withPipeLabels.split(OP).entries()) {
     const lab = /^\|([^|]*)\|\s*/.exec(raw)
     if (i > 0) labels.push(lab === null ? '' : unquote(lab[1] ?? ''))
     const part = lab === null ? raw : raw.slice(lab[0].length)
@@ -47,6 +48,7 @@ function statement(line: string): { groups: FlowNode[][]; labels: string[] } | n
   return { groups, labels }
 }
 
+/** Reads a flowchart. Gives null when the source is not a flowchart, or a line cannot be read. */
 export function parseFlow(source: string): Flow | null {
   const lines = source.split('\n').map(l => l.trim()).filter(l => l !== '')
   const head = HEADER.exec(lines[0] ?? '')
@@ -60,7 +62,7 @@ export function parseFlow(source: string): Flow | null {
   for (const line of lines.slice(1)) {
     if (SKIP.test(line)) continue
     const st = statement(line.replace(/;$/, ''))
-    if (st === null) return null // a line we cannot read: show the source, never a wrong picture
+    if (st === null) return null
     st.groups.flat().forEach(keep)
     st.groups.slice(1).forEach((to, i) => {
       for (const a of st.groups[i] ?? []) for (const b of to) edges.push({ from: a.id, to: b.id, label: st.labels[i] ?? '' })
@@ -89,9 +91,8 @@ export function layersOf(flow: Flow): FlowNode[][] {
   const isBack = (e: FlowEdge) => (index.get(e.to) ?? 0) <= (index.get(e.from) ?? 0) && flow.edges.some(x => x.from === e.to && x.to === e.from)
   const pushing = flow.edges.filter(e => !isBack(e))
   const depth = new Map<string, number>(flow.nodes.map(n => [n.id, 0]))
-  for (let round = 0; round < flow.nodes.length && relax(pushing, depth, flow.nodes.length); round += 1) {
-    // relax until stable; a cycle stops at the node count
-  }
+  let rounds = 0
+  while (rounds < flow.nodes.length && relax(pushing, depth, flow.nodes.length)) rounds += 1
   const layers: FlowNode[][] = []
   for (const n of flow.nodes) (layers[depth.get(n.id) ?? 0] ??= []).push(n)
   return layers.filter(l => l !== undefined && l.length > 0)

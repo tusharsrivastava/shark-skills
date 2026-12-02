@@ -1,7 +1,7 @@
 import type { CommandRunInput, EngineInterface as Engine, On } from 'claude-code'
 import { iconSet, type Icons } from '../../ui/icons'
 import { GREEN } from '../../ui/palette'
-import type { El } from '../../ui/panel'
+import { type El, widthFor } from '../../ui/panel'
 import { typesetDoc } from './typeset-run'
 import { drawDoc } from '../../views/reader/doc'
 import { parseMarkdown } from '../../model/markdown'
@@ -15,7 +15,7 @@ const MAX_CHARS = 200_000
 let I: Icons = iconSet('nerd')
 type ReaderMode = 'auto' | 'typeset' | 'text'
 let mode: ReaderMode = 'auto'
-const widthOf = (columns: number | undefined) => Math.max(40, Math.min(120, (columns ?? 100) - 6))
+const widthOf = (columns: number | undefined) => widthFor(columns, 120, 6)
 
 const SHOW_TOOL = 'show_document'
 const SHOW_TOOL_MATCH = new RegExp(`^mcp__shark-overdrive__${SHOW_TOOL}$`)

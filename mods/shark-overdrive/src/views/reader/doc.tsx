@@ -1,8 +1,6 @@
 import type { RenderChildren, RenderElement } from 'claude-code'
-import { drawFlow, drawTimeline, drawZones } from '../diagrams'
-import { parseFlow } from '../../model/diagrams/flow'
-import { parseGantt } from '../../model/diagrams/gantt'
-import { parseZones } from '../../model/diagrams/zones'
+import { drawDiagram } from '../diagrams'
+import { diagramOf } from '../../model/diagrams'
 import type { Icons } from '../../ui/icons'
 import { ACCENT, AMBER, GREEN, MUTED, SEPARATOR, STEEL, VIOLET } from '../../ui/palette'
 import { type El, rule, table } from '../../ui/panel'
@@ -98,12 +96,8 @@ function codeLines(el: El, source: string, lang: string, key: string): RenderChi
 
 function code(el: El, I: Icons, b: Extract<Block, { kind: 'code' }>, key: string, width: number): RenderChildren {
   const { Box, Text } = el
-  const flow = b.lang === 'mermaid' ? parseFlow(b.source) : null
-  if (flow !== null) return <Box key={key}>{drawFlow(el, I, flow, width)}</Box>
-  const timeline = b.lang === 'mermaid' ? parseGantt(b.source) : null
-  if (timeline !== null) return <Box key={key}>{drawTimeline(el, timeline, width)}</Box>
-  const zones = b.lang === 'shark-zones' ? parseZones(b.source) : null
-  if (zones !== null) return <Box key={key}>{drawZones(el, I, zones, width)}</Box>
+  const diagram = diagramOf(b.lang, b.source)
+  if (diagram !== null) return <Box key={key}>{drawDiagram(el, I, diagram, width)}</Box>
   const known = langOf(b.lang) !== null
   return (
     <Box key={key} flexDirection="column" borderStyle="round" borderColor={SEPARATOR} paddingX={1}>

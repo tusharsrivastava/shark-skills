@@ -1,6 +1,4 @@
-import { parseFlow } from '../../model/diagrams/flow'
-import { parseGantt } from '../../model/diagrams/gantt'
-import { parseZones } from '../../model/diagrams/zones'
+import { diagramOf } from '../../model/diagrams'
 import { ACCENT, AMBER, GREEN, MUTED, STEEL, TRACK } from '../../ui/palette'
 import { type Block, type ListItem, spansOf } from '../../model/markdown'
 
@@ -95,8 +93,7 @@ export function blockTypst(b: Block, images: Images): string {
   return (TYPST[b.kind] as (b: Block, images: Images) => string)(b, images)
 }
 
-const isDiagram = (b: Block) =>
-  b.kind === 'code' && ((b.lang === 'mermaid' && (parseFlow(b.source) !== null || parseGantt(b.source) !== null)) || (b.lang === 'shark-zones' && parseZones(b.source) !== null))
+const isDiagram = (b: Block) => b.kind === 'code' && diagramOf(b.lang, b.source) !== null
 
 /** Splits a document into Typst sources and diagram blocks, in order; `widthPt` is the page width in points. */
 export function toSegments(blocks: Block[], widthPt: number, images: Record<string, string | null>): Segment[] {
