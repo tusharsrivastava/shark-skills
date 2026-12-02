@@ -16,6 +16,8 @@ const COMMENT = /#[^\n]*/y;
 const WORD_END = /[ \t\n;&|<>()]/; // the shell's own blanks: a carriage return or a no-break space is part of a word
 const ASSIGNMENT = /^[A-Za-z_]\w*\+?=/;
 const VARIABLE = /\w+|[@*#?$!\[-]/y;
+const NAME = /^[A-Za-z_]\w*$/;
+const ASSIGNING_EXPANSION = /^[A-Za-z_]\w*:?=/;
 const MAX_DEPTH = 100;
 const TILDE = /~[^\s;&|<>()/"'`$\\]*/y;
 
@@ -117,7 +119,7 @@ class Reader {
   arithmetic(end) {
     const raw = this.text.slice(this.at, end);
     this.at = end;
-    return { value: null, raw, isPlain: false, inner: [] };
+    return { ...newWord(false), value: null, parts: [null], raw, clears: true };
   }
 
   /** The target of a redirection: null, or the substitutions in it. */
@@ -154,7 +156,7 @@ class Reader {
 
   word() {
     const start = this.at;
-    const word = { value: "", isPlain: true, inner: [] };
+    const word = newWord(true);
     if (this.match(PROCESS) !== undefined) this.nested(() => this.substitution(word, true));
     while (!this.isEnd() && !WORD_END.test(this.next())) this.part(word);
     if (this.at === start) this.lose(); // no rule reads this text: the reader never stays at one place
@@ -234,7 +236,9 @@ class Reader {
     if (char === "{") return this.nested(() => this.braces(word, isBare));
     if (isBare && char === "'") return this.ansi(word);
     if (isBare && char === '"') return;
-    add(word, this.match(VARIABLE) === undefined ? "$" : null);
+    const name = this.match(VARIABLE);
+    if (name === undefined) add(word, "$");
+    else addVariable(word, name, isBare);
   }
 
   /** Reads a nested part; a part that is too deep to read ends the text. */
@@ -255,6 +259,7 @@ class Reader {
     add(word, null);
     const end = this.next() === "(" ? arithmeticEnd(this.text, this.at + 1, this.closers()) : -1;
     if (end !== -1) {
+      word.clears = true;
       this.at = end;
       return;
     }
@@ -266,17 +271,19 @@ class Reader {
 
   /** Reads `{ … }` of a variable; its value is not known. */
   braces(word, isBare) {
-    const ignored = { value: "", isPlain: false, inner: [] };
+    const ignored = newWord(false);
+    const start = this.at + 1;
     while (!this.isEnd() && this.next() !== "}") {
       const char = this.next();
       const isPart = '\\"$`'.includes(char) || (isBare && char === "'");
       if (isPart) this.part(ignored);
       else this.at++;
     }
-    this.isLost ||= this.isEnd();
+    const body = this.isEnd() ? null : this.text.slice(start, this.at);
+    this.isLost ||= body === null;
     this.at++;
     for (const token of ignored.inner) word.inner.push(token);
-    add(word, null);
+    addExpansion(word, body, isBare);
   }
 
   ansi(word) {
@@ -291,9 +298,32 @@ class Reader {
   }
 }
 
+/**
+ * A word. `parts`: its text in order, a string for a known text, null for a text that is not known, and `{ name,
+ * isQuoted }` for a variable that the text names alone. `clears`: the word can set a variable of the shell.
+ */
+const newWord = (isPlain) => ({ value: "", isPlain, inner: [], parts: [], clears: false });
+
 /** Adds a text to a word; a word with a text that is not known (null) is not known. */
 function add(word, text) {
   word.value = word.value === null || text === null ? null : word.value + text;
+  const last = word.parts.length - 1;
+  if (typeof text === "string" && typeof word.parts[last] === "string") word.parts[last] += text;
+  else word.parts.push(text);
+}
+
+/** Adds `${body}` to a word: a variable that is named alone gets its value from a walker that knows it. */
+function addExpansion(word, body, isBare) {
+  word.clears = word.clears || ASSIGNING_EXPANSION.test(body ?? "");
+  if (body !== null && NAME.test(body)) addVariable(word, body, isBare);
+  else add(word, null);
+}
+
+/** Adds a variable to a word: its value is not known here, but a walker that knows the variable can fill it in. */
+function addVariable(word, name, isBare) {
+  if (!NAME.test(name)) return add(word, null);
+  add(word, null);
+  word.parts[word.parts.length - 1] = { name, isQuoted: !isBare };
 }
 
 /** Whether a `~` is a folder here: at the start of a word or of the value of an assignment. */
@@ -405,6 +435,8 @@ class Walker {
     this.steps = [];
     this.made = new Map();
     this.namedSteps = 0;
+    this.vars = new Map();
+    this.isVarsOff = false;
   }
 
   walk(tokens) {
@@ -429,6 +461,7 @@ class Walker {
 
   /** Walks one step; `after` is the operator that ends it. */
   step(tokens, after) {
+    this.isVarsOff ||= this.isFunction;
     for (const { inner } of tokens) if (inner.length) this.walkInner(inner);
     const words = tokens.filter((t) => !t.isTarget);
     while (words.length && this.keyword(words[0], after)) words.shift();
@@ -440,11 +473,12 @@ class Walker {
 
   /** Walks the steps of a substitution: they run in a shell of their own. */
   walkInner(tokens) {
-    const { dir, list, moves, isFunction } = this;
+    const { dir, list, moves, isFunction, vars } = this;
     this.list = newList(this);
     this.isFunction = false;
+    this.vars = new Map();
     this.walk(tokens);
-    Object.assign(this, { dir, list, moves, isFunction });
+    Object.assign(this, { dir, list, moves, isFunction, vars });
   }
 
   /** Whether a word is a shell word, which is not in the words of a step. */
@@ -467,11 +501,68 @@ class Walker {
   emit(tokens, after) {
     const count = tokens.findIndex((t) => !ASSIGNMENT.test(t.raw));
     const own = count === -1 ? tokens : tokens.slice(0, count);
-    const words = tokens.slice(own.length).map((t) => t.value);
+    const command = tokens.slice(own.length);
+    const words = this.resolvedWords(command);
     const env = Object.fromEntries(own.map(({ raw, value }) => [raw.match(/^\w+/)[0], value === null ? null : value.replace(ASSIGNMENT, "")]));
+    this.track(tokens, own, command, after);
     this.steps.push({ words, env, raw: tokens.map((t) => t.raw).join(" "), dir: this.isBlind ? null : this.dir });
     if (CHANGES.has(words[0])) this.change(words, after);
     else this.list.isOnlyCd = false;
+  }
+
+  /** Whether the variables of the command are the same for each run of this step: not in a body, a function or a blind text. */
+  isVarsSure() {
+    return !this.isVarsOff && !this.isBlind && !this.isFunction && this.frames.length === 0;
+  }
+
+  /** The text of a word with the variables that the command assigned; null when it is not known. */
+  resolve({ value, parts }) {
+    if (value !== null) return value;
+    let text = "";
+    for (const part of parts) {
+      const known = typeof part === "string" || part === null ? part : this.variable(part);
+      if (known === null || known === undefined) return null;
+      text += known;
+    }
+    return text;
+  }
+
+  /** The value of a variable in a word: null when it is not known or when the shell would split or expand it. */
+  variable({ name, isQuoted }) {
+    const value = this.isVarsSure() ? this.vars.get(name) : undefined;
+    return value === undefined || (!isQuoted && /[\s*?[{]/.test(value)) ? null : value;
+  }
+
+  /** The words of a step; only the target of `cd`, `pushd` and `git -C` gets the variables that the command assigned. */
+  resolvedWords(tokens) {
+    const words = tokens.map((t) => t.value);
+    if (words[0] === "cd" || words[0] === "pushd") return tokens.map((t) => this.resolve(t));
+    if (words[0] !== "git") return words;
+    for (let at = 1; /^-/.test(words[at] ?? ""); at += /^-[cC]$/.test(words[at]) ? 2 : 1) {
+      if (words[at] === "-C" && at + 1 < words.length) words[at + 1] = this.resolve(tokens[at + 1]);
+    }
+    return words;
+  }
+
+  /** Keeps the variables of the command: a literal assignment that is sure sets one; each other change forgets it. */
+  track(tokens, own, command, after) {
+    if (tokens.some((t) => t.clears)) this.vars.clear();
+    const name = command[0]?.isPlain ? command[0].value : null;
+    if (command.length === 0) return this.assign(own, after);
+    if (name === "export") return this.assign(command.slice(1).filter((t) => ASSIGNMENT.test(t.raw)), after);
+    if (name === null || FORGETTING.has(name)) this.vars.clear();
+    if (name === null || BREAKING.has(name)) this.isVarsOff = true;
+  }
+
+  assign(assignments, after) {
+    const isSure = this.isVarsSure() && this.list.before === ";" && ASSIGN_ENDS.has(after);
+    for (const token of assignments) {
+      const name = token.raw.match(/^\w+/)[0];
+      const value = token.value === null ? null : token.value.replace(ASSIGNMENT, "");
+      const isLiteral = isSure && !token.raw.startsWith(`${name}+=`) && value !== null && value !== "" && !/[*?[{]/.test(value);
+      if (isLiteral) this.vars.set(name, value);
+      else this.vars.delete(name);
+    }
   }
 
   /** Changes the folder; a step of a pipe that is not the last one changes it for itself only. */
@@ -571,6 +662,13 @@ class Walker {
     this.list = { ...frame.list, isOnlyCd: false, before: ";" };
   }
 }
+
+/** Commands that can set a variable of the shell: the variables are not known after them. */
+const FORGETTING = new Set(["unset", "read", "declare", "typeset", "local", "readonly", "let", "printf", "mapfile", "readarray", "getopts", "for", "select", "command", "builtin", "set", "shift", "wait"]);
+/** Commands that can run text that this reader does not see: no variable is known after them. */
+const BREAKING = new Set(["eval", "source", ".", "function", "exec", "trap", "alias", "command", "builtin"]);
+/** The operators after which an assignment is sure: the next step runs in the same shell after it. */
+const ASSIGN_ENDS = new Set([";", "\n", "&&"]);
 
 const isPipe = (op) => op === "|" || op === "|&";
 const isInList = (op) => isPipe(op) || op === "&&" || op === "||";

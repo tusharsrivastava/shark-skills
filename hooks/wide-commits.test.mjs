@@ -74,7 +74,7 @@ describe("decide", () => {
   test("W1: an unknown folder asks only when the session branch has a wide commit", () => {
     const api = repo(6);
     const clean = repo(1);
-    for (const cd of ['cd "$WT"', "cd $(pwd)/api", "cd `pwd`", "cd -", "cd", `pushd ${api}`]) {
+    for (const cd of ['cd "${WT%/}"', "cd $(pwd)/api", "cd `pwd`", "cd -", "cd", `pushd ${api}`]) {
       for (const join of [" && ", "\n"]) {
         assert.equal(decide(bash(clean, `WT=${api}; ${cd}${join}gh pr create --fill`), {}), null, cd);
         const reason = decide(bash(api, `${cd}${join}gh pr create --fill`), {});
@@ -83,6 +83,9 @@ describe("decide", () => {
     }
     assert.notEqual(decide(bash(clean, `cd "$WT"; cd "${api}" && gh pr create --fill`), {}), null, "a literal path after it is known");
     assert.match(decide(bash(clean, `cd "${api}" && gh pr create --fill`), {}), /everything at once/, "a quoted path is a path");
+    const known = decide(bash(clean, `WT=${api}; cd "$WT" && gh pr create --fill`), {});
+    assert.match(known ?? "", /everything at once/, "a literal assignment of the same command gives the folder");
+    assert.doesNotMatch(known, /folder of this command is not known/);
   });
 
   test("S5: a missing folder is the session folder for a pull request", () => {

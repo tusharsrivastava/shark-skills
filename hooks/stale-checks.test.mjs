@@ -113,7 +113,7 @@ describe("the push gate", () => {
     git(session, "push", "-q");
     const other = branch(UNSAFE);
     health(["review", "--base", git(other, "rev-parse", "@{u}")], other);
-    for (const command of [`WT=${other}; cd "$WT" && git push`, `WT=${other}\ncd "$WT"\ngit push`, `ls ${other}; cd "$WT" && gh pr create --fill`]) {
+    for (const command of [`WT=${other}; cd "\${WT%/}" && git push`, `WT=${other}\ncd "\${WT%/}"\ngit push`, `ls ${other}; cd "$WT" && gh pr create --fill`]) {
       for (const time of ["first", "second"]) {
         const answer = await decide(call(session, command));
         assert.equal(answer?.decision, "ask", `${command}, ${time}`);
@@ -122,6 +122,8 @@ describe("the push gate", () => {
       }
     }
     for (const command of ['git -C "$WT" push', "git -C ~/x push", "cd $(pwd) && git push", "git -C `pwd` push"]) assert.equal(await decide(call(session, command)), null, command);
+    const known = await decide(call(session, `WT=${other}; cd "$WT" && git push`));
+    assert.deepEqual([known?.decision, /1 open finding/.test(known.reason), known.reason.includes(`${realpathSync(other)}: `)], ["ask", true, false], known.reason);
   });
 
   test("an unknown folder is silent where shark checks nothing: not opted in, hook.review off, no git", async () => {
@@ -391,6 +393,7 @@ describe("the commit gate", () => {
     const idle = (agents) => branch(SAFE + "# x\n", agents);
     const QUOTED = ['git -c user.name="A B" -c user.email=a@b commit -m x', 'GIT_AUTHOR_DATE="2026-01-01 10:00" git commit -m x', "git -c user.name='A B' commit -m x", "echo $((1<<k))\ngit commit -m x"];
     const UNKNOWN = 'cd "$WT" && git commit -m x';
+    const UNSURE = 'cd "${WT%/}" && git commit -m x';
     const workspace = (...repos) => {
       const dir = mkdtempSync(join(tmpdir(), "stale-checks-ws-"));
       dirs.push(dir);
@@ -427,11 +430,11 @@ describe("the commit gate", () => {
     });
     test("C4: an unknown folder asks nothing when no candidate has something to say", async () => {
       const other = idle();
-      for (const c of [`WT=${other}; ${UNKNOWN}`, `WT=${other}\ncd "$WT"\ngit commit -m x`, `git -C "$(git rev-parse --show-toplevel)" commit -m x`, `pushd ${other} && git commit -m x`]) assert.equal(await commit(idle(), c), null, c);
+      for (const c of [`WT=${other}; ${UNSURE}`, `WT=${other}\ncd "\${WT%/}"\ngit commit -m x`, `git -C "$(git rev-parse --show-toplevel)" commit -m x`, `pushd ${other} && git commit -m x`]) assert.equal(await commit(idle(), c), null, c);
       assert.equal(await commit(tested(reviewed(work())), UNKNOWN), null, "staged work that is reviewed and tested");
     });
     test("C5: an unknown folder is checked in each repository that the command names", async () => {
-      for (const make of [(o) => `WT=${o}; ${UNKNOWN}`, (o) => `export WT=${o}\n${UNKNOWN}`, (o) => `pushd ${o} && git commit -m x`, (o) => `GIT_WORK_TREE=${o} git commit -m x`, (o) => `git --work-tree=${o} commit -m x`, (o) => `git --work-tree ${o} commit -m x`, (o) => `export GIT_WORK_TREE=${o}; git commit -m x`]) {
+      for (const make of [(o) => `WT=${o}; ${UNSURE}`, (o) => `export WT=${o}\n${UNSURE}`, (o) => `pushd ${o} && git commit -m x`, (o) => `GIT_WORK_TREE=${o} git commit -m x`, (o) => `git --work-tree=${o} commit -m x`, (o) => `git --work-tree ${o} commit -m x`, (o) => `export GIT_WORK_TREE=${o}; git commit -m x`]) {
         const session = idle();
         const other = work();
         const c = make(other);
@@ -446,11 +449,20 @@ describe("the commit gate", () => {
     test("C5: git add -A in the unknown folder counts for the candidate", async () => {
       const other = work();
       git(other, "reset", "-q");
-      assert.equal(await commit(idle(), `WT=${other}; ${UNKNOWN}`), null, "nothing is staged");
-      assert.equal((await commit(idle(), `WT=${other}; cd "$WT" && git add -A && git commit -m x`)).decision, "deny");
+      assert.equal(await commit(idle(), `WT=${other}; ${UNSURE}`), null, "nothing is staged");
+      assert.equal((await commit(idle(), `WT=${other}; cd "\${WT%/}" && git add -A && git commit -m x`)).decision, "deny");
+    });
+    test("a literal assignment of the same command gives the folder: the gate answers for that repository", async () => {
+      for (const make of [(o) => `WT=${o}; ${UNKNOWN}`, (o) => `export WT=${o}\n${UNKNOWN}`]) {
+        const c = make(work());
+        const first = await commit(idle(), c);
+        assert.equal(first?.decision, "deny", c);
+        assert.ok(first.reason.startsWith("shark code-health, before this commit: not reviewed since the last edit: 1 file (src/q.py)."), first.reason);
+        assert.doesNotMatch(first.reason, /folder of this command is not known/);
+      }
     });
     test("C6: an unknown folder falls back to the session repository (changed expectation, D-20261201-beb8)", async () => {
-      for (const c of [UNKNOWN, 'WT=/x; cd "$WT" && git commit -m x', 'git $OPTS commit -m x', 'git -C "$WT" commit -m x']) {
+      for (const c of [UNKNOWN, 'WT=/x; cd "${WT%/}" && git commit -m x', 'git $OPTS commit -m x', 'git -C "$WT" commit -m x']) {
         const session = work();
         const first = await commit(session, c);
         assert.equal(first?.decision, "deny", c);

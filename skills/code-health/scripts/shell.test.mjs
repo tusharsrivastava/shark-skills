@@ -497,3 +497,123 @@ describe("oracle: a known folder is the folder of the shell", { skip: hasBash ? 
     }
   });
 });
+
+describe("stepsOf, a literal assignment in the same command", () => {
+  test("a literal assignment resolves a later cd, pushd and git -C target", () => {
+    assertDirs([
+      ["P=/B; cd $P && git commit -m x", "/B"],
+      ['P=/B; cd "$P" && git commit -m x', "/B"],
+      ["P=/B; cd ${P} && git commit -m x", "/B"],
+      ['P="/B"; cd "${P}" && git commit -m x', "/B"],
+      ["P=/B\ncd $P/sub/dir && git commit -m x", "/B/sub/dir"],
+      ['P=/B && cd "$P/sub" && git commit -m x', "/B/sub"],
+      ["export P=/B; cd $P && git commit -m x", "/B"],
+      ["P='/B'; cd $P && git commit -m x", "/B"],
+      ["P=/B; pushd $P && git commit -m x", null],
+      ["P=sub; cd $P && git commit -m x", "/A/work/sub"],
+    ]);
+  });
+
+  test("a literal assignment resolves the -C target of git, and only that word", () => {
+    assert.deepEqual(read("P=/B; git -C $P commit -m x")[1].words, ["git", "-C", "/B", "commit", "-m", "x"]);
+    assert.deepEqual(read("P=/B; git -C ${P}/sub commit -m x")[1].words.slice(0, 3), ["git", "-C", "/B/sub"]);
+    assert.deepEqual(read("P=/B; git -C $Q commit -m $P")[1].words, ["git", "-C", null, "commit", "-m", null]);
+    assert.deepEqual(read("git -C $P commit")[0].words, ["git", "-C", null, "commit"]);
+  });
+
+  test("a later literal assignment replaces the value", () => {
+    assertDirs([["P=/B; P=/C; cd $P && git commit -m x", "/C"]]);
+  });
+
+  test("a prefix assignment sets the variable for its own command only", () => {
+    assertDirs([
+      ["P=/B cd $P && git commit -m x", null],
+      ["P=/B true; cd $P && git commit -m x", null],
+    ]);
+  });
+
+  test("an assignment in a body, a subshell, a pipeline or after || stays unknown", () => {
+    assertDirs([
+      ["if true; then P=/B; fi; cd $P && git commit -m x", null],
+      ["while true; do P=/B; break; done; cd $P && git commit -m x", null],
+      ["for i in 1; do P=/B; done; cd $P && git commit -m x", null],
+      ["case x in x) P=/B;; esac; cd $P && git commit -m x", null],
+      ["f() { P=/B; }; f; cd $P && git commit -m x", null],
+      ["f() { P=/B; }; P=/C; f; cd $P && git commit -m x", null],
+      ["(P=/B); cd $P && git commit -m x", null],
+      ["P=/B | cat; cd $P && git commit -m x", null],
+      ["true || P=/B; cd $P && git commit -m x", null],
+      ["true && P=/B; cd $P && git commit -m x", null],
+      ["P=/B & cd $P && git commit -m x", null],
+      ["true | P=/B; cd $P && git commit -m x", null],
+    ]);
+  });
+
+  test("a use inside a body does not resolve, since the body can run again", () => {
+    assertDirs([
+      ["P=/B; for i in 1 2; do cd $P && git commit -m x; P=/C; done", null],
+      ["P=/B; (cd $P && git commit -m x)", null],
+      ["P=/B; if true; then cd $P && git commit -m x; fi", null],
+    ]);
+  });
+
+  test("a change of the value that is not literal makes the variable unknown", () => {
+    assertDirs([
+      ["P=/B; P=$(pwd); cd $P && git commit -m x", null],
+      ["P=/B; P=`pwd`; cd $P && git commit -m x", null],
+      ["P=/B; P=$Q/x; cd $P && git commit -m x", null],
+      ["P=/B; P=/B/*; cd $P && git commit -m x", null],
+      ["P=/B; P+=/x; cd $P && git commit -m x", null],
+      ["P=/B; P=; cd $P && git commit -m x", null],
+      ["P=/B; export P=$(pwd); cd $P && git commit -m x", null],
+      ["P=$(pwd); cd $P && git commit -m x", null],
+    ]);
+  });
+
+  test("unset, read and the other builtins that set a variable make it unknown", () => {
+    assertDirs([
+      ["P=/B; unset P; cd $P && git commit -m x", null],
+      ["P=/B; read P; cd $P && git commit -m x", null],
+      ["P=/B; read -r P <x; cd $P && git commit -m x", null],
+      ["P=/B; printf -v P x; cd $P && git commit -m x", null],
+      ["P=/B; declare P=/C; cd $P && git commit -m x", null],
+      ["P=/B; eval 'P=/C'; cd $P && git commit -m x", null],
+      ["P=/B; source ./env.sh; cd $P && git commit -m x", null],
+      ["P=/B; : ${P:=/C}; cd $P && git commit -m x", null],
+      ["P=/B; ((P=3)); cd $P && git commit -m x", null],
+      ["P=/B; echo $((P=3)); cd $P && git commit -m x", null],
+      ["P=/B; for P in /C; do :; done; cd $P && git commit -m x", null],
+    ]);
+  });
+
+  test("a parameter expansion with an operator and a variable that is not assigned stay unknown", () => {
+    assertDirs([
+      ["P=/B; cd ${P:-/C} && git commit -m x", null],
+      ["P=/B/; cd ${P%/} && git commit -m x", null],
+      ["P=/B; cd ${P/B/C} && git commit -m x", null],
+      ["cd $P && git commit -m x", null],
+      ['cd "$P/sub" && git commit -m x', null],
+      ["P=/B; cd $Q && git commit -m x", null],
+      ["P=/B; cd $1 && git commit -m x", null],
+    ]);
+  });
+
+  test("an unquoted value with a blank or a glob is not one word, so it stays unknown", () => {
+    assertDirs([
+      ["P='/B C'; cd $P && git commit -m x", null],
+      ['P="/B C"; cd "$P" && git commit -m x', "/B C"],
+      ["P='/B*'; cd $P && git commit -m x", null],
+    ]);
+  });
+
+  test("an assignment in a substitution does not reach the outer command", () => {
+    assertDirs([["echo $(P=/B); cd $P && git commit -m x", null]]);
+  });
+
+  test("a variable resolves only when the cd reaches it: a step in a pipe or after || keeps its rules", () => {
+    assertDirs([
+      ["P=/B; cd $P | cat; git commit -m x", CWD],
+      ["P=/B; false || cd $P; git commit -m x", null],
+    ]);
+  });
+});
