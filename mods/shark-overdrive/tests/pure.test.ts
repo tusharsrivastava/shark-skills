@@ -40,7 +40,7 @@ describe('gateText', () => {
     expect(gateText(run('green'), icons)).toEqual({ text: 'ok gate:fast  3 s', colour: ACCENT })
     expect(gateText(run('red'), icons)).toEqual({ text: 'x gate:fast  3 s', colour: CORAL })
     expect(gateText(run('stale'), icons)).toEqual({ text: '! gate:fast  stale', colour: AMBER })
-    expect(gateText(null, icons)).toEqual({ text: 'none yet', colour: undefined })
+    expect(gateText(null, icons)).toEqual({ text: '-', colour: undefined })
   })
 
   // D-20261201-dfbb; the look is the owner's answer of 2026-12-01 to D3.1.

@@ -55,7 +55,7 @@ export const gateMark = (run: TestRun, I: GateIcons) => (run.verdict === 'partia
 
 /** Gives the gate's text and colour from the kit's test state, and treats a run without a state as stale. */
 export function gateText(run: TestRun | null, I: GateIcons): { text: string; colour: string | undefined } {
-  if (run === null) return { text: 'none yet', colour: undefined }
+  if (run === null) return { text: '-', colour: undefined }
   const state = run.state ?? 'stale'
   const time = state === 'green' || state === 'red' ? (run.ms === undefined ? '' : `  ${seconds(run.ms)}`) : '  stale'
   const text = [gateMark(run, I), `${run.command}${time}`].filter(Boolean).join(' ')
