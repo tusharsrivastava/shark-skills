@@ -11,6 +11,8 @@ only in Claude Code. The shark plugin works without it in Codex, Cursor and Clau
 /plugin install shark-overdrive@shark-skills
 ```
 
+Needs Claude Code 2.1.333 or later (`engines` in `plugin.json`): the mod hooks `session.state`, which older builds do not have.
+
 ## What it adds
 
 | Part | What it does |

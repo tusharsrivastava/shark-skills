@@ -91,6 +91,8 @@ You'll also need git, and Node.js with `npx`. The debugger MCP server runs throu
 /plugin install shark-overdrive@shark-skills
 ```
 
+It needs Claude Code 2.1.333 or later. On an older build, the install refuses it.
+
 shark-overdrive puts the state of your session beside the chat, so you see it without asking
 ([see it in action](#see-it-in-action)):
 

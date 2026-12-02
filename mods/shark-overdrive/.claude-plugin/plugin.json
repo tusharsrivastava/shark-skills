@@ -9,6 +9,7 @@
   "homepage": "https://github.com/tusharsrivastava/shark-skills/tree/main/mods/shark-overdrive",
   "repository": "https://github.com/tusharsrivastava/shark-skills",
   "license": "MIT",
+  "engines": { "claude-code": ">=2.1.333" },
   "userConfig": {
     "statusLine": {
       "type": "string",
