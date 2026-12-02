@@ -37,6 +37,7 @@ node "$D" answer <id> --answer "<the user's answer>"                      # the 
 node "$D" decide --question "<what>" --answer "<the decision>" [--supersedes <id>]
 node "$D" withdraw <id> --reason "<why it no longer matters>"
 node "$D" list --open                                                     # what waits on the user
+node "$D" questions --json                                                # the open entries as [{ id, text, isDefault, recommend? }]
 node "$D" render                                                          # Markdown for people
 ```
 
