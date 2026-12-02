@@ -1,7 +1,5 @@
 import { findHealthScript } from './locate'
-import type { EngineInterface } from 'claude-code'
-
-type Engine = EngineInterface
+import type { EngineInterface as Engine } from 'claude-code'
 
 /** Reads the shark working rules that the spinner shows as tips (`health.mjs tips --json`), or none without the kit. */
 export async function readTips($: Engine): Promise<string[]> {

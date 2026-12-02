@@ -1,8 +1,6 @@
 import { kitPaths } from './paths'
 import type { Question } from '../../types'
-import type { EngineInterface } from 'claude-code'
-
-type Engine = EngineInterface
+import type { EngineInterface as Engine } from 'claude-code'
 
 /** Reads the open entries of `.shark/decisions.jsonl` with the kit's `decisions.mjs questions --json` (owner decision 2026-11-29). */
 export async function questionsFromStore($: Engine): Promise<Question[]> {

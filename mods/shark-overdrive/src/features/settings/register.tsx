@@ -2,13 +2,11 @@
  * The settings pane, opened by `/shark-overdrive:settings` and `/shark-settings`.
  * It shows each field with its value now and its source, and saves the picked values to the user settings.
  */
-import type { CommandRunInput, EngineInterface, Hook, On, PluginOptions } from 'claude-code'
+import type { CommandRunInput, EngineInterface as Engine, Hook, On, PluginOptions } from 'claude-code'
 import { iconSet } from '../../ui/icons'
 import { groupPanel, savePanel, settingsHeader, type SettingRow, type Source } from '../../views/settings'
 import { FIELDS, asChoice, fieldKey, fromChoice, nextChoice, type Field, type GroupName, type Value } from '../../model/settings'
 import { pluginKey, readSources, saveToUser } from './store'
-
-type Engine = EngineInterface
 
 const PANE = 'shark-overdrive-settings'
 const COMMAND = 'shark-overdrive:settings'

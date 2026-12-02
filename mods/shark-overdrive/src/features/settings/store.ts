@@ -1,8 +1,7 @@
 import { FIELDS, type Value } from '../../model/settings'
 import type { Source } from '../../views/settings'
-import type { EngineInterface } from 'claude-code'
+import type { EngineInterface as Engine } from 'claude-code'
 
-type Engine = EngineInterface
 export const PLUGIN = 'shark-overdrive'
 
 type Json = Record<string, unknown>

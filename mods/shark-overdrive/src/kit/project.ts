@@ -1,8 +1,7 @@
 import { findHealthScript } from './locate'
 import type { ProjectInfo } from '../../types'
-import type { EngineInterface } from 'claude-code'
+import type { EngineInterface as Engine } from 'claude-code'
 
-type Engine = EngineInterface
 /** The project file's facts as the kit reads them (`health.mjs project --json`), or null without the kit. */
 export async function askProject($: Engine): Promise<ProjectInfo | null> {
   const script = await findHealthScript($)

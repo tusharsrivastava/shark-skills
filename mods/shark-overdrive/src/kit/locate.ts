@@ -1,6 +1,4 @@
-import type { EngineInterface } from 'claude-code'
-
-type Engine = EngineInterface
+import type { EngineInterface as Engine } from 'claude-code'
 
 export const SCRIPT = 'skills/code-health/scripts/health.mjs'
 

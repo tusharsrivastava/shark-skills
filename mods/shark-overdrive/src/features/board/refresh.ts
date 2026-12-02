@@ -6,10 +6,8 @@ import { handoffFacts } from '../../kit/handoff'
 import { kitPaths } from '../../kit/paths'
 import { KEEP_BUCKETS, bucketOf } from '../../model/activity'
 import type { Activity } from '../../../types'
-import type { EngineInterface } from 'claude-code'
+import type { EngineInterface as Engine } from 'claude-code'
 import { readGrades, updateActivity, updateBoard } from './state'
-
-type Engine = EngineInterface
 
 /** Counts one tool call in its 10 s bucket and drops the buckets older than an hour. */
 export async function countCall($: Engine) {

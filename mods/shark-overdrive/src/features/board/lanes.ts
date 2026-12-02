@@ -1,9 +1,8 @@
 import { endedLanes, namedLanes, startedLanes } from '../../model/lanes'
 import type { Lane } from '../../../types'
-import type { EngineInterface } from 'claude-code'
+import type { EngineInterface as Engine } from 'claude-code'
 import { updateLanes } from './state'
 
-type Engine = EngineInterface
 const ELAPSED_REDRAW_MS = 15_000
 let laneTimer: { cancel: () => void } | undefined
 

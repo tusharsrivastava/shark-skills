@@ -1,4 +1,4 @@
-import type { EngineInterface } from 'claude-code'
+import type { EngineInterface as Engine } from 'claude-code'
 import { findHealthScript } from '../../kit/locate'
 import { EMPTY_HEALTH, REVIEW_TIMEOUT_MS, healthFrom, reviewArgv, switchedScope } from '../../model/health'
 import { readHealth, updateHealth, readGrades, updateGrades } from './state'
@@ -6,8 +6,6 @@ import { askProject } from '../../kit/project'
 import { kitPaths } from '../../kit/paths'
 import { followsGrade, rootRepos } from '../../model/grades'
 import type { Repo, RepoGrade } from '../../../types'
-
-type Engine = EngineInterface
 
 let running = false
 

@@ -16,7 +16,7 @@ import { lanesPanel } from '../../views/board/lanes'
 import { projectPanel, type ProjectTab } from '../../views/board/project'
 import { sessionPanel, sonarRow } from '../../views/board/session'
 import { topHeader, widgetLine } from '../../views/board/top'
-import type { CommandRunInput, EngineInterface, On, RenderInput } from 'claude-code'
+import type { CommandRunInput, EngineInterface as Engine, On, RenderInput } from 'claude-code'
 import type { Question } from '../../../types'
 import { readActivity, readBoard, readGrades, readHealth, readLanes } from './state'
 
@@ -25,7 +25,6 @@ import { readActivity, readBoard, readGrades, readHealth, readLanes } from './st
  * The pane only shows what the transcript, the handoff file, the agent and tool events, and git give.
  */
 
-type Engine = EngineInterface
 type PaneInput = RenderInput<'Pane'>
 type PaneState = Awaited<ReturnType<typeof readPaneState>>
 type PaneData = PaneState & { look: ReturnType<typeof sessionLook>; model: string }

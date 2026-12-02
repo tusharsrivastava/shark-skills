@@ -1,6 +1,4 @@
-import type { EngineInterface } from 'claude-code'
-
-type Engine = EngineInterface
+import type { EngineInterface as Engine } from 'claude-code'
 
 /** Reads the branch, the changed-file count and the porcelain text of the work tree, or null when git fails. */
 export async function gitFacts($: Engine) {

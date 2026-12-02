@@ -1,8 +1,6 @@
 import { facts } from '../session-facts'
 import { findHealthScript } from '../../kit/locate'
-import type { EngineInterface } from 'claude-code'
-
-type Engine = EngineInterface
+import type { EngineInterface as Engine } from 'claude-code'
 
 /**
  * Tells if the kit started the operator for this session (`health.mjs operator status`).

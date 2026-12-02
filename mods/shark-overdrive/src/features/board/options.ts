@@ -1,7 +1,6 @@
 import { DEFAULT_SECTIONS, type Layout, type Section } from '../../model/board'
-import type { EngineInterface } from 'claude-code'
+import type { EngineInterface as Engine } from 'claude-code'
 
-type Engine = EngineInterface
 export const PANE = 'shark-board'
 
 let layout: Layout = 'auto'

@@ -1,9 +1,7 @@
 /** The kit's own answer to where its files and the git files of the work tree are (`health.mjs paths --json`). */
 import { findHealthScript } from './locate'
 import type { KitPaths } from '../../types'
-import type { EngineInterface } from 'claude-code'
-
-type Engine = EngineInterface
+import type { EngineInterface as Engine } from 'claude-code'
 
 const KIT_USAGE_EXIT = 2
 

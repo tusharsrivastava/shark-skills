@@ -1,10 +1,9 @@
 import { PANE, boardIsOpen, layoutNow, sectionsNow } from './options'
 import { refreshBoard } from './refresh'
 import { LAYOUT_COLUMNS } from '../../model/board'
-import type { EngineInterface } from 'claude-code'
+import type { EngineInterface as Engine } from 'claude-code'
 import { refreshAndFollow } from './health'
 
-type Engine = EngineInterface
 const TERMINAL_BACKGROUND = 'transparent'
 
 /** Refreshes the board and opens its pane. */

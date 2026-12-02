@@ -1,8 +1,6 @@
 import { SCRIPT as HEALTH_SCRIPT, sharkDataDir } from './locate'
 import { handoffOf } from '../model/board'
-import type { EngineInterface } from 'claude-code'
-
-type Engine = EngineInterface
+import type { EngineInterface as Engine } from 'claude-code'
 
 /** Reads the handoff file facts through the kit, or null without the kit. */
 export async function handoffFacts($: Engine) {
