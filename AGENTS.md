@@ -262,3 +262,8 @@ owns. Wait on completion notices, never in a sleep loop. Give unattended agents 
 
 The pitfalls table (lane, test-database, type-check and wait-loop traps, with the rule for each) is in the
 `shark:operator` reference `pitfalls.md`.
+
+### 12. Existing code is input
+
+The existing code is the input of each change: know its design defects, leave the code that you touch better, and
+prefer fewer lines when the complexity and the reading time do not go up (`shark:code-authoring` §7).
