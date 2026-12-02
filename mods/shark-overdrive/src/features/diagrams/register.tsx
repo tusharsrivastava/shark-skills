@@ -1,5 +1,6 @@
 import type { On } from 'claude-code'
 import { iconSet, type Icons } from '../../ui/icons'
+import { widthFor } from '../../ui/panel'
 import { drawDiagram } from '../../views/diagrams'
 import { diagramOf } from '../../model/diagrams'
 
@@ -10,7 +11,7 @@ import { diagramOf } from '../../model/diagrams'
 // message and /copy keep the source.
 
 let I: Icons = iconSet('nerd')
-const widthOf = (columns: number | undefined) => Math.max(40, Math.min(110, (columns ?? 100) - 4))
+const widthOf = (columns: number | undefined) => widthFor(columns, 110, 4)
 
 export const registerDiagrams = (on: On, icons: string) => {
   I = iconSet(icons)
