@@ -49,7 +49,7 @@ Code does not read a mod's options from the project or local settings, so the pa
 | `spinnerVerbs` | on | Shark words in the spinner. |
 | `tips` | on | Shark tips while Claude works. |
 | `theme` | `deep-water` | The desktop theme, or `off`. |
-| `panesOnStartup` | off | Opens the board docked beside the transcript when the session starts, in the fullscreen layout. The main-screen layout never opens it by itself. |
+| `panesOnStartup` | off | Opens the board docked beside the transcript when the session starts, in the fullscreen layout. The main-screen layout never opens it by itself. Claude Code docks a pane that opens by itself only from 144 columns (110 when you had it open before); in a narrower window the board waits until the window is wide enough. |
 | `dockSections` | `session,health,waiting` | The blocks of the board, top to bottom. The name `waiting` is the Project block. |
 | `icons` | `nerd` | `nerd` (a Nerd Font) or `plain`. |
 | `layout` | `auto` | `auto`, `compact`, `wide` or `mini`. |
