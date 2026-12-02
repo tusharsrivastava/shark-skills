@@ -22,7 +22,7 @@ flowchart TD
 
 How to read it (observed):
 
-- **The repository is the state.** `AGENTS.md` holds the commands and rules, `HANDOFF.md` holds Next, Queue and Backlog,
+- **The repository is the state.** `AGENTS.md` holds the commands and rules, the task store `.shark/tasks.jsonl` holds Next, Queue and Backlog (`HANDOFF.md` keeps the notes),
   `.shark/decisions.jsonl` holds questions and decisions, and `.shark/rules/` holds the security rules.
 - **The kit is the logic.** Only kit scripts write the state or turn it into facts: grades, findings, open questions.
   Each one runs from a shell with no Claude Code present (`node skills/.../x.mjs`).
@@ -39,7 +39,7 @@ How to read it (observed):
 | Session review | `health.mjs review` (runs and records it), `review --status` and `reviewed.mjs` (what is stale), `review --json` (one `status` word), `hooks/health-review.mjs` (the notice at a stop, `base`), `hooks/stale-checks.mjs` (the commit gate: before a commit, a push or a pull request) | `model/health.ts` builds the `review --json` command; `h` runs the review, `v` switches session or live | No |
 | Questions and decisions | `decisions.mjs` and `.shark/decisions.jsonl`; `decisions.mjs questions --json` | `kit/decisions.ts` runs `questions --json`. Project block, Questions tab: `1-9` explains one, `e` explains all, `a` answers; `w` steps through the tabs | No |
 | Tests row and test cap | `hooks/test-results.mjs` records each test run with the code it tested (`testState`: red, green, stale; partial for a green run of some tests; `tests dismiss` for a red run with no result); `grade` caps at C on failing tests; `tests.verdict` is the one verdict to show | Draws `tests.verdict` (`red`, `old`, `partial`, `green`) | No |
-| Next, Queue and Backlog | `skills/handoff` (format); `health.mjs handoff --json` | `kit/handoff.ts` runs `handoff --json`. Project block: the Todo tab shows Next, the Backlog tab shows Backlog; `1-9` adds a line, never sends. Code health block: the Queue as known defects | No |
+| Next, Queue and Backlog | `skills/handoff/scripts/tasks.mjs` (the only writer of `.shark/tasks.jsonl`), `task-store.mjs` (the reader); `health.mjs handoff --json` | `kit/handoff.ts` runs `handoff --json`. Project block: the Todo tab shows Next, the Backlog tab shows Backlog; `1-9` adds a line, never sends. Code health block: the Queue as known defects | No |
 | Where the kit is | `health.mjs paths --json`: `reviewHook`, `decisionsScript`, `testsFile`, `operatorDir`; a kit without the command exits 2 | `kit/paths.ts` asks once for each session folder. On exit 2 the header and the Code health block say `unsupported kit version` | No |
 | Tips | `health.mjs tips --json` (8 rules, from `skills/operator/references/tips.json`) | `kit/tips.ts` shows one in turn | No |
 | Secrets guard, wide commits | `hooks/deny-secrets.mjs`, `hooks/wide-commits.mjs` | none | No |

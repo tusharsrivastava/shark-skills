@@ -2,3 +2,5 @@
 mods/shark-overdrive/src/make-colors.js linguist-generated=true
 # shark decisions store: append-only, so a merge keeps the lines of both sides.
 .shark/decisions.jsonl merge=union
+# shark task store: append-only, so a merge keeps the lines of both sides.
+.shark/tasks.jsonl merge=union

@@ -51,6 +51,28 @@ node "$D" render                                                          # Mark
 - The first write marks the file `merge=union` in `.gitattributes`, so two branches that both append merge
   cleanly. Commit the store with the work that the decision changes.
 
+## The task store
+
+The Next, Queue and Backlog items live in one committed file: `.shark/tasks.jsonl` at the repository root
+(D-20261202-e9eb). It is append-only JSON lines, like the decisions store. Write it **only** with the script next to
+this skill:
+
+```bash
+T="${CLAUDE_PLUGIN_ROOT:-<directory of this skill>/../..}/skills/handoff/scripts/tasks.mjs"
+node "$T" add --list next --title "<what>" --path <file or folder that finishes it> --ref <decision id> [--top]
+node "$T" add --list queue --title "<name>" --detail "<the failure>" --path <where>   # a Queue item needs its failure
+node "$T" add --list backlog --title "<name>" --detail "<the wish>"
+node "$T" close <id> --reason "<why it is done>" --commit <sha>                      # done
+node "$T" drop <id> --reason "<why it no longer matters>"                             # dropped by the owner
+node "$T" edit <id> --detail "<new text>"        node "$T" move <id> --list next --top
+node "$T" list --open                            node "$T" render                    # Markdown for people
+```
+
+- **Paths:** give each item the files or folders whose change finishes it, and the decision ids that it waits on.
+- **Close, never delete:** a `close` line keeps the reason and the commit. The code-health grade counts the open Queue
+  items; the side pane shows the open Next items as Todo and the Backlog.
+- A project with no store keeps its items in the handoff file sections, as before.
+
 **Do not copy the state of the repository.** git holds the commit, the branch, the distance to the remote, a
 clean or changed tree, and the worktrees, and git is never stale. A new session gets them with `git status -sb`,
 `git log -1 --oneline`, and `git worktree list`. Write a git fact only when its *reason* is not in git, for
@@ -73,10 +95,10 @@ point to it.
 |---|---|---|
 | Header line | `Last edited: <YYYY-MM-DD HH:MM> <time zone>`, nothing else. The local time of the edit, written before the commit | Write it again at each edit |
 | Start here | Session start steps that `AGENTS.md` does not give | `AGENTS.md` or a skill now gives the step: delete |
-| Next | The one thing to do first, then five more at most | Done: delete; the commit records it |
+| Next | One line: `tasks.mjs list --open` (the items live in the task store). The one thing to do first, then five more at most | Done: `close` with the reason and the commit |
 | Waiting on the user | One line: `decisions.mjs list --open` (the questions live in the decisions store, not here) | Never: the store holds the questions and their answers |
-| Queue | Known defects only, each with its failure: what, where, the failure. A defect is a Queue line when an ordinary session can meet it (name the real use or the real command) and the result is wrong with nothing that tells the LLM. A hidden counted failure is always a Queue line. It stays until it is fixed. Next can point to it in one line | Fixed: delete. A dated item ("on or after ...") is due: Next points to it, and it stays here |
-| Backlog | Features and enhancements that are not done yet, each with the wish. The grade never counts them | Built, or dropped by the owner: delete |
+| Queue | In the task store (`--list queue`). Known defects only, each with its failure: what, where, the failure. A defect is a Queue line when an ordinary session can meet it (name the real use or the real command) and the result is wrong with nothing that tells the LLM. A hidden counted failure is always a Queue line. It stays until it is fixed. Next can point to it in one line | Fixed: `close`. A dated item ("on or after ...") is due: Next points to it, and it stays here |
+| Backlog | In the task store (`--list backlog`). Features and enhancements that are not done yet, each with the wish. The grade never counts them | Built: `close`; dropped by the owner: `drop` |
 | Recently merged | Merges that the user has not tried by hand yet, one entry for each merge, with its commit range | The user's test round covered it, or 14 days passed: delete; `git log` holds it |
 | Direction | Pointers to the plans and to the stage status in the build plan | A plan is finished: its row says so in one word |
 | Left open on purpose | Decisions parked on purpose, and known limits that are no Queue line (found by attack, or the LLM is told), each with the condition that opens it again. Never scored | Opened again and decided: the answer goes where it acts; delete |
@@ -86,7 +108,7 @@ point to it.
 
 Add or change one entry. This usually happens at the end of a turn.
 
-1. **Search first.** `grep` the file for the subject of the entry. If an entry exists, update it in place. The
+1. **Search first.** `grep` the file, and `tasks.mjs list --open` for an item, for the subject of the entry. If an entry exists, update it in place. The
    same item twice is one item.
 2. **Put it in its section**, by the table above, in one to three lines. If it needs more detail, write the
    detail in a plan file, and let the entry name the file.

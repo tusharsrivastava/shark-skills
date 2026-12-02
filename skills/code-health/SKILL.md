@@ -130,7 +130,7 @@ Your report has one line: `Code health: <n> new, <n> allowed (ids and reasons), 
 | `health.mjs paths [--json]` | The absolute paths of the kit and the work tree: `reviewHook`, `decisionsScript`, `testsFile` (the test record) and `operatorDir` (the operator markers). The git folder is the one of this work tree, also for a linked work tree or a subfolder. |
 | `health.mjs operator status --session <id> [--json]` | Tells if the kit started the operator for the session: `operator.on` is true only when the marker of that session in `operatorDir` names it. A missing, foreign or unreadable marker is off. |
 | `health.mjs tips [--json]` | The 8 short rules of the kit, in order, from `skills/operator/references/tips.json`, for a display that shows one in turn. |
-| `health.mjs handoff [--json]` | The handoff file's path, its Next items, its Queue size and items, and its Backlog items, for the side pane. |
+| `health.mjs handoff [--json]` | The open Next items, the Queue size and items, and the Backlog items, for the side pane: of the task store `.shark/tasks.jsonl` when it has items, else of the handoff file. |
 
 Exit codes: 0 clean, 1 new findings, 2 usage error, 3 a command row is missing in AGENTS.md, 4 an analyzer crashed
 or timed out.

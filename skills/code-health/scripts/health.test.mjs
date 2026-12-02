@@ -601,6 +601,21 @@ describe("handoff", () => {
     assert.deepEqual(JSON.parse(out.stdout).handoff, { path: "HANDOFF.md", next: ["Fix the split", "Ship it"], queue: 3, queued: ["a", "b", "c"], backlog: [] });
   });
 
+  test("the task store, when it has items, gives the open Next, Queue and Backlog items (D-20261202-e9eb)", () => {
+    const event = (e) => JSON.stringify({ v: 1, at: "2026-12-03T00:00:00Z", ...e });
+    const store = [
+      event({ id: "T-1", op: "add", list: "next", title: "New" }),
+      event({ id: "T-2", op: "add", list: "queue", title: "Bug", detail: "it fails" }),
+      event({ id: "T-3", op: "add", list: "backlog", title: "Wish" }),
+      event({ id: "T-4", op: "add", list: "next", title: "Done" }),
+      event({ id: "T-4", op: "close", reason: "shipped" }),
+    ].join("\n");
+    const dir = repo({ "a.py": SAFE, "HANDOFF.md": "# H\n\n## Next\n\n1. Old\n", ".shark/tasks.jsonl": `${store}\n` });
+    assert.deepEqual(handoffFacts(loadProject(dir)), { path: "HANDOFF.md", next: ["New"], queue: 1, queued: ["Bug: it fails"], backlog: ["Wish"] });
+    rmSync(join(dir, "HANDOFF.md"));
+    assert.equal(handoffFacts(loadProject(dir)).path, ".shark/tasks.jsonl");
+  });
+
   test("only top-level list items count", () => {
     const dir = repo({ "a.py": SAFE });
     write(dir, { "HANDOFF.md": "# H\n\n## Next\n\n1. x\n   - y\n\n## Queue\n\n- **one** the failure\n  - detail a\n  - detail b\n1. two\n   - sub\n     - deeper\n" });

@@ -41,6 +41,7 @@ import { depcruiseToSarif, isDepcruise } from "./depcruise2sarif.mjs";
 import { importLinterToSarif, isImportLinter, unreadContracts } from "./importlinter2sarif.mjs";
 import { analysisInputs } from "./inputs.mjs";
 import { checksOf, isSource, securityGaps, starterRule } from "./languages.mjs";
+import { openTasks, readTasks, TASKS_STORE, taskText } from "./task-store.mjs";
 import { COMPLEXITY_DEFAULTS, isBlocking, isWorse, metricsOf } from "./limits.mjs";
 import { scanMarkers } from "./markers.mjs";
 import { cells, findRoot, projectFile, projectText, readCommands, repositories, sectionOf, unquote } from "./project.mjs";
@@ -50,6 +51,7 @@ import { foldAll, isCounted, isDismissable, isDismissed, isDoubt, isRed, isTestR
 // Other skills reach languages.mjs through this shared file (.dependency-cruiser.cjs, SHARED): doctor uses them.
 export { readCommands, repositories } from "./project.mjs";
 export { coveredLanguages, isSource, LANGS, mainLanguages, SECURITY_TOOLS, securityProgram, STARTER_RULES } from "./languages.mjs";
+export { foldTasks, LISTS, openTasks, readTasks, TASKS_STORE, taskText, touchedTasks } from "./task-store.mjs";
 import { isLizard, lizardToSarif, parseLizard } from "./lizard2sarif.mjs";
 import { category, displayRule, fingerprint, flatten, functionsOf, hash, LEVELS, parseSarif, toSarif } from "./sarif.mjs";
 import { toolEnv } from "./toolenv.mjs";
@@ -931,10 +933,20 @@ function listItems(text) {
   return items;
 }
 
-/** The handoff file's Next items, Queue size and items, and Backlog items, or null without a handoff file. The side pane reads these. */
+/** The open items of the task store by list, or null when it has no items (D-20261202-e9eb). */
+function storeItems(root) {
+  const { tasks } = readTasks(root);
+  if (!tasks.length) return null;
+  const items = (list) => openTasks(tasks, list).map(taskText);
+  return { next: items("next"), queued: items("queue"), backlog: items("backlog") };
+}
+
+/** The Next items, Queue size and items, and Backlog items: of the task store when it has items, else of the handoff file; null without both. The side pane reads these. */
 export function handoffFacts(project) {
   const path = handoffPath(project);
   const p = join(project.root, path);
+  const store = storeItems(project.root);
+  if (store) return { path: existsSync(p) ? path : TASKS_STORE, next: store.next, queue: store.queued.length, queued: store.queued, backlog: store.backlog };
   if (!existsSync(p)) return null;
   const text = readFileSync(p, "utf8");
   const queued = listItems(sectionOf(text, "Queue"));
