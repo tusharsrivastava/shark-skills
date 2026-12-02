@@ -1,33 +1,24 @@
-import { atom, read, update } from 'claude-code'
-import type { CommandRunInput, EngineInterface, On, RenderChildren } from 'claude-code'
-
-import type { Activity, Board, Lane, Question } from '../types'
-import { ACCENT, AMBER, BASELINE, CORAL, DEEP, GREEN, MUTED, SEPARATOR, STEEL, VIOLET } from '../src/ui/palette'
-import type { Section } from '../src/model/board'
-import { facts, modeWord } from './facts'
-import { iconSet, type Icons } from '../src/ui/icons'
-import { laneName } from '../src/model/format'
-import { runHealth, switchScope } from './health'
-import { nextTab, overviewTab, refreshAndFollow, refreshGrades } from './grades'
-import { fixIssueLine, healthModel, healthPanel } from '../src/views/board/health'
-import { panel, type El, type PanelSpec } from '../src/ui/panel'
-import { endedLanes, namedLanes, startedLanes } from '../src/model/lanes'
-import { prettyModel } from '../src/model/format'
-import { KEEP_BUCKETS, bucketOf } from '../src/model/activity'
-import { EMPTY_HEALTH } from '../src/model/health'
-import { sharkDataDir } from '../src/kit/locate'
-import { EMPTY_GRADES } from '../src/model/grades'
-import { liveAgents } from '../src/kit/agents'
-import { oldestRunning, sessionLook } from '../src/model/session'
-import { lanesPanel } from '../src/views/board/lanes'
-import { sessionPanel, sonarRow } from '../src/views/board/session'
-import { topHeader, widgetLine } from '../src/views/board/top'
-import { projectPanel, type ProjectTab } from '../src/views/board/project'
-import { DEFAULT_SECTIONS, LAYOUT_COLUMNS, answerLine, appended, backlogOf, explainAllLine, explainLine, layoutOf, startLine, todoOf, touchesStore, type Layout, type TodoItem } from '../src/model/board'
-import { questionsFromStore } from '../src/kit/decisions'
-import { gitFacts } from '../src/kit/git'
-import { handoffFacts } from '../src/kit/handoff'
-
+import { switchScope, nextTab, overviewTab } from './health'
+import { openBoard, refreshBoardIfOpen } from './open'
+import { layoutNow, sectionsNow, setBoardOptions } from './options'
+import { countCall, refreshBoard, refreshIfTested, rescanHealth } from './refresh'
+import { facts, modeWord } from '../session-facts'
+import { liveAgents } from '../../kit/agents'
+import { gitFacts } from '../../kit/git'
+import { answerLine, appended, backlogOf, explainAllLine, explainLine, layoutOf, startLine, todoOf, touchesStore, type Layout } from '../../model/board'
+import { prettyModel } from '../../model/format'
+import { oldestRunning, sessionLook } from '../../model/session'
+import { iconSet, type Icons } from '../../ui/icons'
+import { ACCENT, AMBER, MUTED, STEEL, VIOLET } from '../../ui/palette'
+import { panel, type El, type PanelSpec } from '../../ui/panel'
+import { fixIssueLine, healthModel, healthPanel } from '../../views/board/health'
+import { lanesPanel } from '../../views/board/lanes'
+import { projectPanel, type ProjectTab } from '../../views/board/project'
+import { sessionPanel, sonarRow } from '../../views/board/session'
+import { topHeader, widgetLine } from '../../views/board/top'
+import type { CommandRunInput, EngineInterface, On } from 'claude-code'
+import type { Question } from '../../../types'
+import { readActivity, readBoard, readGrades, readHealth, readLanes } from './state'
 // The side panel (`/shark-pane`): stacked blocks, like split panes in an IDE.
 // Waiting for you (questions of the latest reply and the handoff file), Lanes
 // (optional: the agents that run), and the Session footer (sonar chart of tool
@@ -36,99 +27,9 @@ import { handoffFacts } from '../src/kit/handoff'
 
 type Engine = EngineInterface
 
-const PANE = 'shark-board'
-export const PANE_COMMAND = 'shark-pane'
-
-
-// Drawn state lives in $.state, so a hot reload keeps it (types/index.d.ts).
-// Change a shape tag when its type changes: an older stored value then reads
-// as the initial one.
-const EMPTY_BOARD: Board = { questions: [], next: [], queue: 0, handoffPath: null, branch: null, changed: null }
-const boardState = atom({ plugin: 'shark-overdrive', key: 'board' } as const, EMPTY_BOARD, { shape: 'board-1' })
-const laneState = atom({ plugin: 'shark-overdrive', key: 'lanes' } as const, [] as Lane[], { shape: 'lanes-1' })
-// A colour between two hex colours: t = 0 gives a, t = 1 gives b.
-
-// The same stored value health.ts writes: the validator reads a state source
-// only from an atom declared in the file that uses it.
-const healthState = atom({ plugin: 'shark-overdrive', key: 'health' } as const, EMPTY_HEALTH, { shape: 'health-1' })
-const gradesState = atom({ plugin: 'shark-overdrive', key: 'grades' } as const, EMPTY_GRADES, { shape: 'grades-1' })
-const activityState = atom({ plugin: 'shark-overdrive', key: 'activity' } as const, {} as Activity, { shape: 'activity-1' })
-
-// ---- Sonar: tool calls per 10 s, drawn as a braille chart --------------------
-
-
-// Counts one tool call in its 10 s bucket and drops buckets older than an hour.
-async function countCall($: Engine) {
-  const now = bucketOf(Date.now())
-  await update($, activityState, prev => {
-    const next: Activity = {}
-    for (const [k, v] of Object.entries(prev)) if (Number(k) > now - KEEP_BUCKETS) next[k] = v
-    next[String(now)] = (next[String(now)] ?? 0) + 1
-    return next
-  })
-}
-
-
-// ---- Questions: the kit's decisions store ------------------------------------
-
-
-// ---- The handoff file ---------------------------------------------------------
-
-
-// Reads every source again. Called when the pane opens, after each main turn,
-// and on the `r` key. The pane draws from the state this writes.
-export async function refreshBoard($: Engine) {
-  const [questions, handoff, git] = await Promise.all([questionsFromStore($), handoffFacts($), gitFacts($)])
-  // What code-health did not review: the kit computes it (no analyzer runs); not awaited, so the panel does not wait.
-  if (git !== null && sections.includes('health')) void runHealth($, git.tree, false)
-  await update($, boardState, prev => ({
-    questions,
-    next: handoff?.next ?? [],
-    queue: handoff?.queue ?? 0,
-    queued: handoff?.queued ?? [],
-    backlog: handoff?.backlog ?? [],
-    handoffPath: handoff?.path ?? null,
-    branch: git?.branch ?? prev.branch,
-    changed: git?.changed ?? prev.changed,
-  }))
-}
-
-// The `h` key: run the review and the grade now.
-async function rescanHealth($: Engine) {
-  const git = await gitFacts($)
-  void runHealth($, git?.tree ?? '', true)
-  const grades = await read($, gradesState)
-  await refreshGrades($, true, grades.tab === 'overview' ? undefined : grades.tab)
-}
-
-// ---- Gate ------------------------------------------------------------------------
-
-// The kit records each test run (hooks/test-results.mjs) and the grade carries its state; the pane only draws it.
-// After a Bash call it looks if the record changed, so a gate run shows at once.
-let testsFile: string | null | undefined
-let testsSeen = ''
-async function refreshIfTested($: Engine) {
-  try {
-    if (!(await boardIsOpen($))) return
-    if (testsFile === undefined) {
-      const root = await $.session.root()
-      const ran = await $.process.run(['git', 'rev-parse', '--git-path', 'shark-health/tests.json'], { cwd: root })
-      const file = ran.stdout.trim()
-      testsFile = ran.exitCode === 0 ? (file.startsWith('/') ? file : `${root}/${file}`) : null
-    }
-    if (testsFile === null || !(await $.fs.exists(testsFile))) return
-    const text = await $.fs.read(testsFile)
-    if (text === testsSeen) return
-    testsSeen = text
-    await refreshGrades($, false)
-  } catch {
-    // The next turn end refreshes it.
-  }
-}
 
 // ---- Open and the command -----------------------------------------------------
 
-let layout: Layout = 'auto'
 let selectedQuestion = 0 // the Questions row that `a` answers: the last one clicked
 let projectTab: ProjectTab = 'questions' // the open tab of the PROJECT block; not stored, a reload opens Questions
 
@@ -136,13 +37,6 @@ let startupPending = false
 let startupTries = 3 // a failed open is tried again at a later drawing
 let I: Icons = iconSet('nerd')
 
-export async function openBoard($: Engine) {
-  await refreshBoard($)
-  if (sections.includes('health')) void refreshAndFollow($)
-  // Transparent: the terminal's own background shows through, light or dark.
-  const columns = LAYOUT_COLUMNS[layout]
-  await $.ui.open({ id: PANE, title: 'shark', ...(columns !== undefined ? { columns } : {}), backgroundColor: 'transparent' })
-}
 
 async function openAtStartup($: Engine) {
   try {
@@ -152,6 +46,10 @@ async function openAtStartup($: Engine) {
     $.ui.log(`shark-overdrive: board not opened at start: ${String(error)}`)
   }
 }
+
+
+const PANE = 'shark-board'
+const PANE_COMMAND = 'shark-pane'
 
 export async function startBoard($: Engine) {
   try {
@@ -180,29 +78,6 @@ const answerPane = async ($: Engine, e: CommandRunInput) => {
 
 // ---- Lanes ----------------------------------------------------------------------
 
-let laneTimer: { cancel: () => void } | undefined
-
-
-// Called from the module's agent.spawn hook for each agent.
-export async function laneStarted($: Engine, d: { type: string; goal: string; token: string; resumed?: string }) {
-  await update($, laneState, list => startedLanes(list, { ...d, at: Date.now() }))
-  // Keep the elapsed minutes moving while a lane runs.
-  if (laneTimer === undefined) laneTimer = $.clock.every(15_000, () => $.ui.invalidate('ui.render'))
-}
-
-// The spawn answer gives the row its agent's id.
-export async function laneNamed($: Engine, token: string, id: string) {
-  await update($, laneState, list => namedLanes(list, token, id))
-}
-
-// Called from the module's agent.report hook, and for a spawn that started no agent.
-export async function laneEnded($: Engine, d: { agentId?: string; token?: string; type: string; status: 'completed' | 'failed' | 'stopped' }) {
-  const list = await update($, laneState, prev => endedLanes(prev, { ...d, at: Date.now() }))
-  if (Array.isArray(list) && !list.some((l: Lane) => l.status === 'running')) {
-    laneTimer?.cancel()
-    laneTimer = undefined
-  }
-}
 
 // ---- Drawing --------------------------------------------------------------------
 
@@ -216,16 +91,13 @@ const redrawLater = ($: Engine) => {
   idleRedraw = $.clock.after(IDLE_REDRAW_MS, () => $.ui.invalidate('ui.render'))
 }
 
-let sections: Section[] = DEFAULT_SECTIONS
-
 
 const modeColour = () => (!facts.operatorOn ? MUTED : facts.sharkAgents > 0 ? AMBER : STEEL)
 
 export const registerBoard = (on: On, chosen: Layout, openAtStart: boolean, order: Section[], icons: string) => {
-  layout = chosen
   I = iconSet(icons)
   startupPending = openAtStart
-  sections = order
+  setBoardOptions(chosen, order)
 
   // Open at start only in the fullscreen layout, where the pane docks beside the
   // transcript. The first footer drawing says which layout the session has.
@@ -274,14 +146,14 @@ export const registerBoard = (on: On, chosen: Layout, openAtStart: boolean, orde
   // a PanelSpec from panel-views.tsx or health-view.tsx, drawn by panel().
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
     const el: El = $.ui.resolve(e)
-    const board = await read($, boardState)
-    const activity = await read($, activityState)
-    const health = await read($, healthState)
-    const grades = await read($, gradesState)
+    const board = await readBoard($)
+    const activity = await readActivity($)
+    const health = await readHealth($)
+    const grades = await readGrades($)
     const root = grades.repos[0]?.path ?? ''
     const rootGrade = grades.byPath[root]
     const lastGate = rootGrade !== undefined && 'tests' in rootGrade ? (rootGrade.tests ?? null) : null
-    const lanes = await read($, laneState)
+    const lanes = await readLanes($)
     const width = Math.max(20, e.props.bodyColumns - 4)
     const qs = board.questions
 
@@ -317,8 +189,8 @@ export const registerBoard = (on: On, chosen: Layout, openAtStart: boolean, orde
     const hm = healthModel(grades)
     const lay = layoutOf({
       placement: e.props.placement,
-      layout,
-      sections,
+      layout: layoutNow(),
+      sections: sectionsNow(),
       hasHandoff: board.handoffPath !== null,
       hasGrades: hm.hasGrades,
       bodyRows: e.props.scroll.bodyRows,
@@ -399,17 +271,3 @@ export const registerBoard = (on: On, chosen: Layout, openAtStart: boolean, orde
   })
 }
 
-const boardIsOpen = async ($: Engine) => (await $.ui.panes()).some(p => p.id === PANE)
-
-// After a main turn, and at a start: refresh only while the board is open.
-export async function refreshBoardIfOpen($: Engine) {
-  try {
-    if (await boardIsOpen($)) {
-      await refreshBoard($)
-      // The kit answers with its last grade, without a scan, so this is cheap.
-      if (sections.includes('health')) void refreshAndFollow($)
-    }
-  } catch {
-    // The next open refreshes it.
-  }
-}

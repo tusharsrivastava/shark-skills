@@ -1,5 +1,7 @@
 import type { EngineInterface } from 'claude-code'
-import { fromBase64, pngSize, type ImageSrc, type PngInfo } from '../../src/model/png'
+import { fromBase64, pngSize, type ImageSrc, type PngInfo } from '../../model/png'
+import type { Block } from '../../model/markdown'
+import type { ImageInfo } from '../../views/reader/doc'
 
 // PNG files for the reader: the pixel size from the header, read without a
 // decoder. Used for images in documents and for the typeset pictures.
@@ -46,3 +48,13 @@ export async function imageSource($: Engine, path: string): Promise<ImageSrc> {
   return { file: path, format: 'png' }
 }
 
+/** The local PNG images of a document, by their `src`; others (remote, not PNG) are null: alt text. */
+export async function imagesOf($: Engine, doc: string, blocks: Block[]) {
+  const dir = doc.slice(0, doc.lastIndexOf('/'))
+  const out: Record<string, ImageInfo> = {}
+  for (const b of blocks) {
+    if (b.kind !== 'image' || b.src in out) continue
+    out[b.src] = /^[a-z]+:/i.test(b.src) ? null : await pngInfo($, b.src.startsWith('/') ? b.src : `${dir}/${b.src.replace(/^\.\//, '')}`)
+  }
+  return out
+}

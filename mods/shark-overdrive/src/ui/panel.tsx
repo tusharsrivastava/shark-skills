@@ -1,6 +1,6 @@
 import type { RenderChildren } from 'claude-code'
-
 import { ACCENT, BASELINE, BRIGHT, HOVER, SEPARATOR } from './palette'
+
 
 // The one pane pattern of the side panel. Every block is a PanelSpec: a header
 // (icon, TITLE, a status word; keys and a stat on the right), an area, and an

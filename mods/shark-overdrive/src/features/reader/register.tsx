@@ -1,15 +1,14 @@
-import { atom, read, update } from 'claude-code'
-import type { CommandRunInput, EngineInterface, On } from 'claude-code'
+import { read, type CommandRunInput, type EngineInterface, type On } from 'claude-code'
+import { iconSet, type Icons } from '../../ui/icons'
+import { GREEN } from '../../ui/palette'
+import type { El } from '../../ui/panel'
+import { typesetDoc } from './typeset-run'
+import { drawDoc } from '../../views/reader/doc'
+import { parseMarkdown } from '../../model/markdown'
+import { docPath, isMarkdown } from '../../model/path'
+import { imagesOf } from './images'
+import { readReading, updateReading } from './state'
 
-import type { Reading } from '../../types'
-import { iconSet, type Icons } from '../../src/ui/icons'
-import { GREEN } from '../../src/ui/palette'
-import type { El } from '../../src/ui/panel'
-import { typesetDoc } from '../../src/features/reader/typeset-run'
-import { drawDoc, type ImageInfo } from '../../src/views/reader/doc'
-import { parseMarkdown, type Block } from '../../src/model/markdown'
-import { docPath, isMarkdown } from '../../src/model/path'
-import { pngInfo } from './png'
 
 // The document reader: `/shark-read <file.md>` places the drawn document in the
 // transcript at full width, typeset as pictures when Typst is there (`reader`
@@ -21,8 +20,6 @@ type Engine = EngineInterface
 
 export const READ_COMMAND = 'shark-read'
 const MAX_CHARS = 200_000 // a larger file is not read
-const EMPTY: Reading = { docs: {}, active: null, selected: 0 }
-const readingState = atom({ plugin: 'shark-overdrive', key: 'reading' } as const, EMPTY, { shape: 'reading-1' })
 
 let I: Icons = iconSet('nerd')
 export type ReaderMode = 'auto' | 'typeset' | 'text'
@@ -72,7 +69,7 @@ async function openFile($: Engine, arg: string): Promise<{ ok: boolean; text: st
   const source = await $.fs.read(path)
   if (source.length > MAX_CHARS) return { ok: false, text: `shark-overdrive: ${arg} is over ${MAX_CHARS / 1000}k characters; open a smaller file.` }
   const id = `doc-${Date.now()}`
-  await update($, readingState, r => ({ docs: { ...r.docs, [id]: { path: shown, source, file: path } }, active: id, selected: 0 }))
+  await updateReading($, r => ({ docs: { ...r.docs, [id]: { path: shown, source, file: path } }, active: id, selected: 0 }))
   await $.ui.place({ id })
   return { ok: true, text: `shark-overdrive: reading ${shown}. The band above the prompt picks a section; c starts a comment.${await itermNote($)}` }
 }
@@ -141,16 +138,6 @@ async function itermNote($: Engine) {
 
 // ---- Images: local PNGs next to the document --------------------------------
 
-/** The local PNG images of a document, by their `src`; others (remote, not PNG) are null: alt text. */
-async function imagesOf($: Engine, doc: string, blocks: Block[]) {
-  const dir = doc.slice(0, doc.lastIndexOf('/'))
-  const out: Record<string, ImageInfo> = {}
-  for (const b of blocks) {
-    if (b.kind !== 'image' || b.src in out) continue
-    out[b.src] = /^[a-z]+:/i.test(b.src) ? null : await pngInfo($, b.src.startsWith('/') ? b.src : `${dir}/${b.src.replace(/^\.\//, '')}`)
-  }
-  return out
-}
 
 export const registerReader = (on: On, icons: string, readerMode: ReaderMode, showFiles: boolean) => {
   I = iconSet(icons)
@@ -168,7 +155,7 @@ export const registerReader = (on: On, icons: string, readerMode: ReaderMode, sh
   // The document row in the transcript.
   on('ui.render', { component: 'Placed' }, async ($, e, next) => {
     if (e.props.plugin !== 'shark-overdrive' || !e.props.id.startsWith('doc-')) return next(e)
-    const doc = (await read($, readingState)).docs[e.props.id]
+    const doc = (await readReading($)).docs[e.props.id]
     if (doc === undefined) return next(e)
     const parsed = parseMarkdown(doc.source)
     const words = doc.source.split(/\s+/).filter(w => w !== '').length
@@ -185,16 +172,16 @@ export const registerReader = (on: On, icons: string, readerMode: ReaderMode, sh
   // The band closes by itself when the user sends a message that is not a
   // comment on the open document ("On <path> …").
   on('prompt.submit', async ($, e, next) => {
-    const reading = await read($, readingState)
+    const reading = await readReading($)
     const doc = reading.active === null ? undefined : reading.docs[reading.active]
-    if (doc !== undefined && !e.text.includes(`On ${doc.path}`)) await update($, readingState, r => ({ ...r, active: null }))
+    if (doc !== undefined && !e.text.includes(`On ${doc.path}`)) await updateReading($, r => ({ ...r, active: null }))
     return next(e)
   }).catch(($, e, next) => next(e))
 
   // The review band, while a document is open.
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
     if (e.plugin !== 'shark-overdrive' || e.props.hasSurvey) return next(e)
-    const reading = await read($, readingState)
+    const reading = await readReading($)
     const doc = reading.active === null ? undefined : reading.docs[reading.active]
     if (doc === undefined) return next(e)
     const { Box, Text, Button, Select } = $.ui.resolve(e)
@@ -213,11 +200,11 @@ export const registerReader = (on: On, icons: string, readerMode: ReaderMode, sh
             label="§"
             options={sections.map((s, i) => ({ value: String(i), label: s.num !== '' ? `${s.num} · ${s.title}` : s.title }))}
             value={String(Math.min(reading.selected, sections.length - 1))}
-            onSelect={(value: string) => void update($, readingState, r => ({ ...r, selected: Number(value) }))}
+            onSelect={(value: string) => void updateReading($, r => ({ ...r, selected: Number(value) }))}
           />
         ) : null}
         <Button key="comment" hotkey="c" plain label="comment" onPress={comment} />
-        <Button key="done" hotkey="x" plain dimColor label="done" onPress={() => void update($, readingState, r => ({ ...r, active: null }))} />
+        <Button key="done" hotkey="x" plain dimColor label="done" onPress={() => void updateReading($, r => ({ ...r, active: null }))} />
       </Box>
     )
   })

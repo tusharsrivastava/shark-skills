@@ -3,8 +3,8 @@ import { describe, expect, mock, test } from 'claude-code/testing'
 import type { Engine } from 'claude-code/testing'
 
 import { endedLanes, namedLanes, startedLanes } from '../src/model/lanes'
-import type { Lane } from '../types'
 import { oldestRunning, sessionLook } from '../src/model/session'
+import type { Lane } from '../types'
 
 // D-20261201-f25b: with only background agents at work the pane said "idle" and "READY".
 const PANE = {

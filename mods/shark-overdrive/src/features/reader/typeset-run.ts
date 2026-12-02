@@ -1,10 +1,10 @@
 import type { EngineInterface } from 'claude-code'
-
 import type { Block } from '../../model/markdown'
-import { pngInfo } from '../../../hooks/reader/png'
+import { pngInfo } from './images'
 import { hashOf, toSegments } from '../../views/reader/typst'
 import { sharkDataDir } from '../../kit/locate'
-import type { PngInfo, TypesetPart } from '../../model/png'
+import type { TypesetPart } from '../../model/png'
+
 
 // The typeset reader's compile: each Typst part of a document becomes a PNG in
 // the shark tool folder's `reader-cache/`, named by the hash of its source, so a

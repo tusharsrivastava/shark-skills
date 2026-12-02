@@ -1,17 +1,15 @@
 import type { RenderChildren, RenderElement } from 'claude-code'
-
 import { drawFlow, drawTimeline, drawZones } from '../diagrams'
 import { parseFlow } from '../../model/diagrams/flow'
 import { parseGantt } from '../../model/diagrams/gantt'
 import { parseZones } from '../../model/diagrams/zones'
 import type { Icons } from '../../ui/icons'
 import { ACCENT, AMBER, GREEN, MUTED, SEPARATOR, STEEL, VIOLET } from '../../ui/palette'
-import type { El } from '../../ui/panel'
-import { rule, table } from '../../ui/panel'
-import type { Block, Section, Span } from '../../model/markdown'
-import { spansOf } from '../../model/markdown'
+import { type El, rule, table } from '../../ui/panel'
+import { type Block, type Section, type Span, spansOf } from '../../model/markdown'
 import { langOf, tokens, type Token } from '../../model/highlight'
 import { rowsFor, type PngInfo, type TypesetPart } from '../../model/png'
+
 
 // Draws a parsed Markdown document as one transcript row: a header (path,
 // title, size), the sections at a glance, then each block. Pure: no `$`.

@@ -1,7 +1,5 @@
 import type { RenderChildren } from 'claude-code'
-
 import type { GradeDimension, Grades, Health, RepoGrade, TestRun } from '../../../types'
-
 import { ago, fit } from '../../model/format'
 import type { Icons } from '../../ui/icons'
 import { ACCENT, AMBER, CORAL, GREEN, MUTED, SEPARATOR } from '../../ui/palette'
@@ -9,6 +7,8 @@ import { hasRoomForFooter, rowButton, rowHover, tabStrip, type El, type PanelSpe
 import { gradeTone, scoreBar } from '../../model/grades'
 import { reviewedScope, scopeLook, switchedScope } from '../../model/health'
 import { isOldRun, isPartial, isRedRun } from '../../model/test-run'
+
+
 
 // The Health block's drawing, one small function per part. No `$` here: the
 // board passes the data and the callbacks (keys that send prompts, tabs).

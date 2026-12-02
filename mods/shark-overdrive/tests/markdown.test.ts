@@ -1,7 +1,6 @@
 import { describe, expect, test } from 'claude-code/testing'
 
 import { parseMarkdown, spansOf } from '../src/model/markdown'
-import type { Scope } from '../src/model/health'
 
 const SPEC = [
   '# Refund spec',

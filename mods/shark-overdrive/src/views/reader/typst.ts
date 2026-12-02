@@ -2,9 +2,7 @@ import { parseFlow } from '../../model/diagrams/flow'
 import { parseGantt } from '../../model/diagrams/gantt'
 import { parseZones } from '../../model/diagrams/zones'
 import { ACCENT, AMBER, GREEN, MUTED, STEEL, TRACK } from '../../ui/palette'
-import type { Block, ListItem } from '../../model/markdown'
-import { spansOf } from '../../model/markdown'
-import { rule, table } from '../../ui/panel'
+import { type Block, type ListItem, spansOf } from '../../model/markdown'
 
 // Markdown blocks to Typst markup, for the typeset reader: a real type scale,
 // proportional text, aligned tables and highlighted code, drawn as a picture.

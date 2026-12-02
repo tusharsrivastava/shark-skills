@@ -1,11 +1,11 @@
 import type { On } from 'claude-code'
-
 import { iconSet, type Icons } from '../../ui/icons'
 import type { El } from '../../ui/panel'
 import { drawFlow, drawTimeline, drawZones } from '../../views/diagrams'
 import { parseFlow } from '../../model/diagrams/flow'
 import { parseGantt } from '../../model/diagrams/gantt'
 import { parseZones } from '../../model/diagrams/zones'
+
 
 // Draws diagram fences in replies, in the terminal: ```mermaid (flowchart,
 // gantt) and ```shark-zones. Anything it cannot read keeps the engine's own

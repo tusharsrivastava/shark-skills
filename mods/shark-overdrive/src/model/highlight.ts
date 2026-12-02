@@ -1,4 +1,3 @@
-import { table } from '../ui/panel'
 // A small line highlighter for code blocks in the reader: comments, strings,
 // numbers and keywords, for the languages a spec usually holds. Pure functions.
 // The colours follow the theme's code roles: keywords accent, strings success,

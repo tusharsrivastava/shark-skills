@@ -1,8 +1,9 @@
 import type { CommandRunInput, EngineInterface, Hook, On, PluginOptions } from 'claude-code'
+import { iconSet } from '../../ui/icons'
+import { groupPanel, savePanel, settingsHeader, type SettingRow, type Source } from '../../views/settings'
+import { FIELDS, asChoice, fieldKey, fromChoice, nextChoice, type Field, type GroupName, type Value } from '../../model/settings'
+import { pluginKey, readSources, saveToUser } from './store'
 
-import { iconSet } from '../src/ui/icons'
-import { groupPanel, savePanel, settingsHeader, type SettingRow, type Source } from '../src/views/settings'
-import { FIELDS, asChoice, fieldKey, fromChoice, nextChoice, type Field, type GroupName, type Value } from '../src/model/settings'
 
 // The settings pane: `/shark-overdrive:settings`. It shows each userConfig
 // field with its value now and where that value comes from, lets the user pick
@@ -17,7 +18,6 @@ type Engine = EngineInterface
 const PANE = 'shark-overdrive-settings'
 const COMMAND = 'shark-overdrive:settings'
 const SHORT_COMMAND = 'shark-settings'
-const PLUGIN = 'shark-overdrive'
 
 
 // Pane state. Module state is enough: a save reloads the mod, and the pane then
@@ -26,46 +26,6 @@ let draft: Record<string, string> = {}
 let sources: Record<string, Source> = {}
 let message = ''
 
-type Json = Record<string, unknown>
-const isObject = (v: unknown): v is Json => typeof v === 'object' && v !== null && !Array.isArray(v)
-
-// The options that one settings source holds for this plugin, under any key
-// that names it (`shark-overdrive`, `shark-overdrive@inline`, ...).
-const optionsIn = (settings: unknown): Json => {
-  if (!isObject(settings) || !isObject(settings.pluginConfigs)) return {}
-  const configs = settings.pluginConfigs
-  const merged: Json = {}
-  for (const [name, entry] of Object.entries(configs)) {
-    if ((name === PLUGIN || name.startsWith(`${PLUGIN}@`)) && isObject(entry) && isObject(entry.options)) {
-      Object.assign(merged, entry.options)
-    }
-  }
-  return merged
-}
-
-// Where each field's value comes from: the user settings or the default.
-const readSources = async ($: Engine) => {
-  const found: Record<string, Source> = {}
-  for (const field of FIELDS) found[field.key] = 'default'
-  try {
-    const held = optionsIn(await $.settings.read({ source: 'user' }))
-    for (const field of FIELDS) if (field.key in held) found[field.key] = 'user'
-  } catch {
-    // Settings that cannot be read set nothing.
-  }
-  return found
-}
-
-// The key this plugin's settings use in the files: the one /config uses.
-const pluginKey = async ($: Engine) => {
-  try {
-    const row = (await $.config.list()).find(r => FIELDS.some(f => r.key.endsWith(`.${f.key}`)) && r.key.startsWith(PLUGIN))
-    if (row !== undefined) return row.key.slice(0, row.key.lastIndexOf('.'))
-  } catch {
-    // Fall back to the plain name.
-  }
-  return PLUGIN
-}
 
 const changedValues = (options: PluginOptions) => {
   const out: Record<string, Value> = {}
@@ -77,13 +37,6 @@ const changedValues = (options: PluginOptions) => {
   return out
 }
 
-const saveToUser = async ($: Engine, key: string, values: Record<string, Value>) => {
-  for (const [field, value] of Object.entries(values)) {
-    const result = await $.config.set({ key: `${key}.${field}`, value })
-    if ('deny' in result && result.deny !== undefined) return `Not saved: ${field}: ${String(result.deny)}`
-  }
-  return ''
-}
 
 // Like Claude Code's own panels: the pane opens with the keys, Esc closes it,
 // and typing in the prompt closes it (the prompt.edit hook below).
