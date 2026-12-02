@@ -15,7 +15,7 @@
 </p>
 
 <p align="center">
-  <a href="#installation-2-minute-setup">Install</a> •
+  <a href="#getting-started-2-minute-setup"><b>Getting started</b></a> •
   <a href="#see-it-in-action">Shark Overdrive</a> •
   <a href="#why-shark-exists">Why <b>shark</b></a> •
   <a href="#reference">Reference</a> •
@@ -24,9 +24,14 @@
 
 ---
 
-**My Claude Code setup for building real features with a team of agents.** **shark** is what I ended up with after
-building a production system this way. Every rule in here exists because breaking it cost me hours. Steal them.
-Change them. Make them stricter for your project.
+<h3 align="center">My Claude Code setup for building real features with a team of agents.</h3>
+
+<p align="center"><b>shark</b> is what I ended up with after building a production system this way. Every rule in here
+exists because breaking it cost me hours. Steal them. Change them. Make them stricter for your project.</p>
+
+<p align="center">
+  <img alt="Claude Code with shark: on the left, a flowchart drawn in the chat shows the life of one request (the operator picks the direct, orchestrated or debug path; agents write, debug and merge; invariant-guard and the reviewer check the diff; commit-blocks makes one commit for each reason; the commit gate checks that the code is tested and reviewed; the kit scripts write the repository state). On the right, the shark-overdrive side pane shows the session, a code-health grade of A+ and the project backlog" src="assets/architecture.png" width="100%">
+</p>
 
 One Claude Code session is sufficient for a small fix. For a feature that changes many modules, more agents do
 not solve the problem. Parallel agents overwrite each other's files. An agent makes a failing test pass because it
@@ -121,7 +126,7 @@ What happens in those 59 seconds:
 The pane only shows what shark's own scripts produce: the grade, the last test run, and the decisions store in
 `.shark/decisions.jsonl`. So the pane, the command line and CI always agree.
 
-## Installation (2-minute setup)
+## Getting started (2-minute setup)
 
 ### 1. Get the plugin
 
