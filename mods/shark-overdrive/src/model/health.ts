@@ -11,9 +11,6 @@ export const nextScope = (s: Scope): Scope => (s === 'session' ? 'live' : 'sessi
 /** Gives the footer's look of a range: its icon (an Icons key) and its name. */
 export const scopeLook = (s: Scope) =>
   s === 'session' ? ({ icon: 'since', name: 'session' } as const) : ({ icon: 'live', name: 'live' } as const)
-/** Gives the path of the stop-review hook that sits next to the health script. */
-export const reviewHookOf = (healthScript: string) => healthScript.replace(/skills\/code-health\/scripts\/health\.mjs$/, 'hooks/health-review.mjs')
-
 /**
  * Gives the review command: it uses the session's base for `session`, else the working tree.
  * Without `run` it only asks what is stale, and no analyzer runs.

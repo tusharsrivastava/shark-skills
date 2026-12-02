@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'claude-code/testing'
 
-import { healthFrom, reviewArgv, nextScope, reviewHookOf, scopeLook, switchedScope } from '../src/model/health'
+import { healthFrom, reviewArgv, nextScope, scopeLook, switchedScope } from '../src/model/health'
 import { liveText } from '../src/views/board/health'
 import { reviewedScope } from '../src/model/health'
 
@@ -51,10 +51,6 @@ describe('review scope', () => {
   test('live, or a session with no recorded base: the uncommitted changes only', async () => {
     expect(reviewArgv('/k/health.mjs', 'live', 'abc123', true)).toEqual(['node', '/k/health.mjs', 'review', '--json'])
     expect(reviewArgv('/k/health.mjs', 'session', null, true)).toEqual(['node', '/k/health.mjs', 'review', '--json'])
-  })
-
-  test('the review hook sits next to the health script in the kit', async () => {
-    expect(reviewHookOf('/k/skills/code-health/scripts/health.mjs')).toBe('/k/hooks/health-review.mjs')
   })
 
   test('each scope has its name in the footer, with its own icon (no words: owner, 2026-11-30)', async () => {

@@ -1,8 +1,9 @@
 import type { EngineInterface } from 'claude-code'
 import { findHealthScript } from '../../kit/locate'
-import { EMPTY_HEALTH, REVIEW_TIMEOUT_MS, healthFrom, reviewArgv, reviewHookOf, switchedScope } from '../../model/health'
+import { EMPTY_HEALTH, REVIEW_TIMEOUT_MS, healthFrom, reviewArgv, switchedScope } from '../../model/health'
 import { readHealth, updateHealth, readGrades, updateGrades } from './state'
 import { askProject } from '../../kit/project'
+import { kitPaths } from '../../kit/paths'
 import { followsGrade, reposOf } from '../../model/grades'
 import type { Repo, RepoGrade } from '../../../types'
 
@@ -11,9 +12,11 @@ type Engine = EngineInterface
 let running = false
 
 /** The commit the stop review uses as its base in this session (recorded at its start), or null. */
-async function sessionBase($: Engine, script: string, root: string): Promise<string | null> {
+async function sessionBase($: Engine, root: string): Promise<string | null> {
+  const paths = await kitPaths($)
+  if (paths === null) return null
   const input = JSON.stringify({ session_id: await $.session.id(), cwd: root })
-  const ran = await $.process.run(['node', reviewHookOf(script), 'base'], { cwd: root, stdin: input, timeoutMs: 10_000 })
+  const ran = await $.process.run(['node', paths.reviewHook, 'base'], { cwd: root, stdin: input, timeoutMs: 10_000 })
   const sha = ran.stdout.trim()
   return ran.exitCode === 0 && /^[0-9a-f]{7,64}$/.test(sha) ? sha : null
 }
@@ -38,7 +41,7 @@ export async function runHealth($: Engine, tree: string, run: boolean) {
     if (run) await updateHealth($, prev => ({ ...prev, status: 'running' as const }))
     const root = await $.session.root()
     const scope = last.scope ?? 'session'
-    const base = scope === 'session' ? await sessionBase($, scriptPath, root) : null
+    const base = scope === 'session' ? await sessionBase($, root) : null
     const ran = await $.process.run(reviewArgv(scriptPath, scope, base, run), { cwd: root, timeoutMs: REVIEW_TIMEOUT_MS })
     await updateHealth($, () => ({ ...healthFrom(ran.exitCode, ran.stdout, tree, Date.now()), scope, base }))
   } catch (error) {
