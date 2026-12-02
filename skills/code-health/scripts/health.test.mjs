@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { cmdGrade, DEFAULT_BUDGETS, delta, digest, functionKeys, generatedPaths, handoffFacts, lastTestRun, loadProject, main, projectOptedIn, readBudgets, readCommands, recordStagedRun, recordTestRun, runRow, stagedFingerprint, stagedTestState, startGrade, testCoverage, testState } from "./health.mjs";
+import { cmdGrade, DEFAULT_BUDGETS, delta, digest, functionKeys, generatedPaths, handoffFacts, lastTestRun, loadProject, main, projectOptedIn, readBudgets, readCommands, recordOperatorStart, recordStagedRun, recordTestRun, runRow, stagedFingerprint, stagedTestState, startGrade, testCoverage, testState } from "./health.mjs";
 
 const SCRIPT = fileURLToPath(new URL("./health.mjs", import.meta.url));
 const SAST = fileURLToPath(new URL("./testdata/fake-sast.mjs", import.meta.url));
@@ -2535,6 +2535,49 @@ describe("what a test run covers", () => {
       const { tests } = main(["grade"], dir).grade;
       assert.deepEqual([tests.dismissed.map((run) => run.command), tests.failing, tests.state], [[TYPO], false, "stale"]);
     });
+  });
+});
+
+describe("operator status --json", () => {
+  const onFor = (cwd, session) => JSON.parse(spawnSync("node", [SCRIPT, "operator", "status", "--session", session, "--json"], { cwd, encoding: "utf8" }).stdout).operator.on;
+
+  test("on for the session that has its marker", () => {
+    const dir = repo({ "src/q.py": SAFE });
+    recordOperatorStart(dir, "s-1", { session_id: "s-1", source: "startup", at: 1 });
+    assert.equal(onFor(dir, "s-1"), true);
+  });
+
+  test("off for another session", () => {
+    const dir = repo({ "src/q.py": SAFE });
+    recordOperatorStart(dir, "s-1", { session_id: "s-1", source: "startup", at: 1 });
+    assert.equal(onFor(dir, "s-2"), false);
+  });
+
+  test("off when a marker names another session", () => {
+    const dir = repo({ "src/q.py": SAFE });
+    recordOperatorStart(dir, "s-1", { session_id: "s-9", source: "startup", at: 1 });
+    assert.equal(onFor(dir, "s-1"), false);
+  });
+
+  test("off when the operator folder does not exist", () => {
+    assert.equal(onFor(repo({ "src/q.py": SAFE }), "s-1"), false);
+  });
+
+  test("off when the marker is not JSON", () => {
+    const dir = repo({ "src/q.py": SAFE });
+    write(dir, { ".git/shark-health/operator/s-1.json": "{not json" });
+    assert.equal(onFor(dir, "s-1"), false);
+  });
+
+  test("a session id with odd characters finds its marker", () => {
+    const dir = repo({ "src/q.py": SAFE });
+    recordOperatorStart(dir, "a/b c", { session_id: "a/b c", source: "startup", at: 1 });
+    assert.equal(onFor(dir, "a/b c"), true);
+  });
+
+  test("a missing --session is a usage error", () => {
+    const dir = repo({ "src/q.py": SAFE });
+    assert.equal(spawnSync("node", [SCRIPT, "operator", "status"], { cwd: dir }).status, 2);
   });
 });
 
