@@ -49,7 +49,7 @@ const { theme, problems } = makeColors({
 
 const LOOK: ThemeSetArgs = { colors: theme }
 
-const config = (options: PluginOptions) => {
+export const config = (options: PluginOptions) => {
   const bool = (key: string, fallback: boolean) => (typeof options[key] === 'boolean' ? (options[key] as boolean) : fallback)
   const pick = <T extends string>(key: string, allowed: readonly T[], fallback: T): T => {
     const value = options[key]

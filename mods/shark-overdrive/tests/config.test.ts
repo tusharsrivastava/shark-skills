@@ -1,0 +1,62 @@
+import { describe, expect, test } from 'claude-code/testing'
+
+import { config } from '../src/register'
+
+type Field = { key: string; kind: 'pick' | 'toggle'; choices: string[]; fallback: string | boolean }
+
+const FIELDS: Field[] = [
+  { key: 'statusLine', kind: 'pick', choices: ['shark', 'shark+command', 'command'], fallback: 'shark' },
+  { key: 'spinnerVerbs', kind: 'toggle', choices: [], fallback: true },
+  { key: 'tips', kind: 'toggle', choices: [], fallback: true },
+  { key: 'theme', kind: 'pick', choices: ['deep-water', 'off'], fallback: 'deep-water' },
+  { key: 'panesOnStartup', kind: 'toggle', choices: [], fallback: false },
+  { key: 'icons', kind: 'pick', choices: ['nerd', 'plain'], fallback: 'nerd' },
+  { key: 'renderDiagrams', kind: 'toggle', choices: [], fallback: true },
+  { key: 'reader', kind: 'pick', choices: ['auto', 'typeset', 'text'], fallback: 'auto' },
+  { key: 'readerShowFiles', kind: 'toggle', choices: [], fallback: true },
+  { key: 'layout', kind: 'pick', choices: ['auto', 'compact', 'wide', 'mini'], fallback: 'auto' },
+]
+const DOCK_SECTIONS_DEFAULT = 'session,health,waiting'
+
+const WRONG_TYPE = { pick: [42, true, null, ['shark']], toggle: ['true', 1, null] }
+const read = (key: string, value: unknown) => (config({ [key]: value } as never) as Record<string, unknown>)[key]
+
+test('config gives one value for each field of the manifest and no other', () => {
+  expect(Object.keys(config({})).sort()).toEqual([...FIELDS.map(f => f.key), 'dockSections'].sort())
+})
+
+for (const field of FIELDS) {
+  describe(`config field ${field.key}`, () => {
+    test('a missing value gives the default', () => {
+      expect(read(field.key, undefined)).toBe(field.fallback)
+    })
+
+    test('a wrong type gives the default', () => {
+      for (const value of WRONG_TYPE[field.kind]) expect(read(field.key, value)).toBe(field.fallback)
+    })
+
+    if (field.kind === 'pick') {
+      test('a value outside its choices gives the default', () => {
+        expect(read(field.key, 'not-a-choice')).toBe(field.fallback)
+      })
+    }
+
+    test('a valid value is kept', () => {
+      for (const value of field.kind === 'toggle' ? [true, false] : field.choices) expect(read(field.key, value)).toBe(value)
+    })
+  })
+}
+
+describe('config field dockSections', () => {
+  test('a missing value gives the default', () => {
+    expect(read('dockSections', undefined)).toBe(DOCK_SECTIONS_DEFAULT)
+  })
+
+  test('a wrong type gives the default', () => {
+    for (const value of [42, true, null, ['session']]) expect(read('dockSections', value)).toBe(DOCK_SECTIONS_DEFAULT)
+  })
+
+  test('any string is kept, also one that is not in the choices of the manifest', () => {
+    for (const value of ['waiting,session', 'lanes,session', 'nonsense', '']) expect(read('dockSections', value)).toBe(value)
+  })
+})
