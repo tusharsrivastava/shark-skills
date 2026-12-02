@@ -12,12 +12,10 @@ import { operatorMarked, watchMarker } from './features/status/operator'
 import { registerStatus, type StatusLineMode } from './features/status/register'
 import { registerAgents } from './features/agents/register'
 
-
-// shark-overdrive: the Claude Code layer over the portable shark kit.
-// This module: the desktop theme, the status line (mode, context, model, cost),
-// spinner and turn-end words, working-rule tips, the operator mode (read from the kit's marker), and the
-// agent counts. The side panel is board-pane.tsx; the settings pane is
-// settings-pane.tsx.
+/**
+ * Registers the shark-overdrive features: the desktop theme, the status line, the spinner words, the tips,
+ * the operator mode and the agent counts, with the settings, diagram, reader and board features.
+ */
 
 const { theme, problems } = makeColors({
   label: 'Shark deep water',
@@ -51,9 +49,6 @@ const { theme, problems } = makeColors({
 
 const LOOK: ThemeSetArgs = { colors: theme }
 
-
-// The user's settings (plugin.json `userConfig`; settings.json `pluginConfigs`).
-// A change reloads the module, so each hook is registered only when it is on.
 const config = (options: PluginOptions) => {
   const bool = (key: string, fallback: boolean) => (typeof options[key] === 'boolean' ? (options[key] as boolean) : fallback)
   const pick = <T extends string>(key: string, allowed: readonly T[], fallback: T): T => {
@@ -91,7 +86,6 @@ export function register(on: On, options: PluginOptions) {
         }
         await $.theme.set(LOOK)
       } else {
-        // The user set the theme off in the settings: that is the ask to clear it.
         await $.theme.clear()
       }
     } catch (error) {
@@ -100,10 +94,8 @@ export function register(on: On, options: PluginOptions) {
     await startSettings($)
     await startBoard($)
     await startReader($, cfg.readerShowFiles)
-    // A reload, a resume or a new session (/clear) reads the marker again; a manual /shark:operator holds for its session.
     facts.operatorOn = facts.manualOperator === await $.session.id() || await operatorMarked($)
     watchMarker($)
-    // A reload keeps the stored state but not the timers: an open pane reads the grade again, or "grading…" would stay.
     void refreshBoardIfOpen($)
     $.ui.invalidate('ui.render')
     return next(e)
