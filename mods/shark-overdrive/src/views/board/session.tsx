@@ -1,3 +1,4 @@
+/** The SESSION block of the board: tool activity, last test gate, changed files and the next item. */
 import { BUCKET_MS, samplesOf } from '../../model/activity'
 import { fit, seconds } from '../../model/format'
 import type { SessionLook } from '../../model/session'
@@ -8,11 +9,10 @@ import { ACCENT, AMBER, CORAL, MUTED } from '../../ui/palette'
 import type { El, PanelSpec } from '../../ui/panel'
 import type { RenderChildren } from 'claude-code'
 import type { Activity, Board, TestRun } from '../../../types'
-// ---- Session ---------------------------------------------------------------
 
-export type SonarData = { activity: Activity; width: number; isRaster: boolean }
+type SonarData = { activity: Activity; width: number; isRaster: boolean }
 
-/** tools per 10 s: the counts are sized first and the chart takes the rest, so the row never wraps. */
+/** Draws the tool-activity row: the counts get their width first and the chart takes the rest. */
 export function sonarRow(el: El, I: Icons, d: SonarData): RenderChildren {
   const { Box, Text } = el
   const label = `${I.tools} tools    `
@@ -38,22 +38,23 @@ export function sonarRow(el: El, I: Icons, d: SonarData): RenderChildren {
   )
 }
 
-export type SessionData = {
+type SessionData = {
   board: Board
-  lastGate: TestRun | null // the kit's test record
+  lastGate: TestRun | null
   look: SessionLook
   width: number
   sonar: RenderChildren
-  refresh: RenderChildren // the refresh key, made by the board (it needs `$`)
+  refresh: RenderChildren
 }
 
 const GATE_LOOK = { green: { icon: 'ok', colour: ACCENT }, red: { icon: 'error', colour: CORAL }, stale: { icon: 'warn', colour: AMBER }, none: { icon: 'warn', colour: AMBER } } as const
 
 type GateIcons = Pick<Icons, 'ok' | 'warn' | 'error'> & Partial<Pick<Icons, 'half'>>
 
+/** Gives the icon of the gate row: the half icon for a partial run, else the icon of the run's state. */
 export const gateMark = (run: TestRun, I: GateIcons) => (isPartial(run) ? I.half : I[GATE_LOOK[run.state ?? 'stale'].icon])
 
-/** The gate's text and colour from the kit's test state; a run that is not of the code as it is now is stale. */
+/** Gives the gate's text and colour from the kit's test state, and treats a run without a state as stale. */
 export function gateText(run: TestRun | null, I: GateIcons): { text: string; colour: string | undefined } {
   if (run === null) return { text: 'none yet', colour: undefined }
   const state = run.state ?? 'stale'
@@ -86,9 +87,11 @@ function changedLine(el: El, I: Icons, b: Board): RenderChildren {
   )
 }
 
+/** The colour of each look of the session. */
 export const LOOK_COLOUR = { working: ACCENT, background: AMBER, needs: AMBER, idle: MUTED } as const
 const LOOK_ICON: Record<SessionLook['kind'], (I: Icons) => string> = { working: I => `${I.running} `, background: I => `${I.running} `, needs: I => `${I.warn} `, idle: () => '' }
 
+/** Makes the SESSION block from the board and the last gate. */
 export function sessionPanel(el: El, I: Icons, d: SessionData): PanelSpec {
   const { Box, Text } = el
   const next =

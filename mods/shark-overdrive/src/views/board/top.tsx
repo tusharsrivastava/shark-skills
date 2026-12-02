@@ -1,3 +1,4 @@
+/** The top header of the board and its desktop widget line. */
 import type { SessionLook } from '../../model/session'
 import type { Icons } from '../../ui/icons'
 import { ACCENT, AMBER, STEEL } from '../../ui/palette'
@@ -6,9 +7,7 @@ import type { RenderChildren, RenderElement } from 'claude-code'
 import type { TestRun } from '../../../types'
 import { LOOK_COLOUR, gateMark } from './session'
 
-// ---- The top header and the widget -----------------------------------------
-
-export type TopData = {
+type TopData = {
   model: string
   look: SessionLook
   mode: string
@@ -18,7 +17,7 @@ export type TopData = {
   columns: number
 }
 
-/** "▲ SHARK · OPUS 5.5 WORKS · DIRECT", the colour legend, and a dull line. */
+/** Draws the top header: the title with model, state and mode, the colour legend and a dull line. */
 export function topHeader(el: El, d: TopData): RenderChildren {
   const { Box, Text } = el
   return (
@@ -45,7 +44,7 @@ export function topHeader(el: El, d: TopData): RenderChildren {
   )
 }
 
-/** The desktop widget: one glance line. */
+/** Draws the desktop widget as one glance line. */
 export function widgetLine(el: El, I: Icons, open: number, running: number, gate: TestRun | null): RenderElement {
   const { Text } = el
   const mark = gate === null ? '–' : gateMark(gate, I)

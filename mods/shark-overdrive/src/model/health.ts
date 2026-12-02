@@ -1,25 +1,24 @@
+/** Rules of the Health block's code review: its range, its command and its state from the review's output. */
 import type { Health, HealthFinding } from '../../types'
+
 export const EMPTY_HEALTH: Health = { status: 'unknown', findings: [], notVerified: [], files: 0, at: null, tree: '' }
 
-export const EXIT_MISSING_ROWS = 3
+const EXIT_MISSING_ROWS = 3
 
 export const REVIEW_TIMEOUT_MS = 300_000
 
-// ---- Scope: what range the block reviews ------------------------------------
-// `session` (the default) reviews what changed since the session started,
-// committed or not: the range of the stop review (hooks/health-review.mjs).
-// `live` reviews only the changes that are not committed.
-
+/** The range of the review: `session` covers all changes since the session started, `live` only the uncommitted ones. */
 export type Scope = 'session' | 'live'
 export const nextScope = (s: Scope): Scope => (s === 'session' ? 'live' : 'session')
-/** The footer's look of a range: its icon (an Icons key) and its name. */
+/** Gives the footer's look of a range: its icon (an Icons key) and its name. */
 export const scopeLook = (s: Scope) =>
   s === 'session' ? ({ icon: 'since', name: 'session' } as const) : ({ icon: 'live', name: 'live' } as const)
+/** Gives the path of the stop-review hook that sits next to the health script. */
 export const reviewHookOf = (healthScript: string) => healthScript.replace(/skills\/code-health\/scripts\/health\.mjs$/, 'hooks/health-review.mjs')
 
 /**
- * The review command: with the session's base for `session`, else (live, or no recorded base) the working tree.
- * Without `run` it only asks what is stale; no analyzer runs.
+ * Gives the review command: it uses the session's base for `session`, else the working tree.
+ * Without `run` it only asks what is stale, and no analyzer runs.
  */
 export const reviewArgv = (script: string, scope: Scope, base: string | null, run: boolean) => [
   'node', script, 'review', '--json',
@@ -27,10 +26,10 @@ export const reviewArgv = (script: string, scope: Scope, base: string | null, ru
   ...(scope === 'session' && base !== null ? ['--base', base] : []),
 ]
 
-/** The range the last review covered: the session only when it had the session's base. */
+/** Gives the range the last review covered: the session only when it had the session's base. */
 export const reviewedScope = (h: Health): Scope => ((h.scope ?? 'session') === 'session' && typeof h.base === 'string' ? 'session' : 'live')
 
-/** The scope `v` picks: the one the block does not show now. */
+/** Gives the scope that the `v` key picks: the one the block does not show now. */
 export const switchedScope = (h: Health): Scope => nextScope(reviewedScope(h))
 
 const statusOf = (h: { findings: HealthFinding[]; notVerified: string[]; stale: number }): Health['status'] => {
@@ -39,7 +38,7 @@ const statusOf = (h: { findings: HealthFinding[]; notVerified: string[]; stale: 
   return h.stale > 0 ? 'stale' : 'clean'
 }
 
-// What `health.mjs review --json` printed, as the block's state.
+/** Makes the block's state from the output of `health.mjs review --json`. */
 export const healthFrom = (exitCode: number, stdout: string, tree: string, at: number): Health => {
   let parsed: { code?: number; findings?: HealthFinding[]; notVerified?: string[]; files?: string[]; review?: { stale: string[] } } = {}
   try {
