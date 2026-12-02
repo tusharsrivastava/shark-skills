@@ -1,4 +1,4 @@
-import { read, type CommandRunInput, type EngineInterface, type On } from 'claude-code'
+import type { CommandRunInput, EngineInterface as Engine, On } from 'claude-code'
 import { iconSet, type Icons } from '../../ui/icons'
 import { GREEN } from '../../ui/palette'
 import type { El } from '../../ui/panel'
@@ -9,32 +9,26 @@ import { docPath, isMarkdown } from '../../model/path'
 import { imagesOf } from './images'
 import { readReading, updateReading } from './state'
 
-
-// The document reader: `/shark-read <file.md>` places the drawn document in the
-// transcript at full width, typeset as pictures when Typst is there (`reader`
-// setting), else as text. While it is open, a band above the prompt picks a
-// section and starts a review comment on it (`c`); it closes on `x`, or by
-// itself when the user sends a message that is not a comment on the document.
-
-type Engine = EngineInterface
-
-export const READ_COMMAND = 'shark-read'
-const MAX_CHARS = 200_000 // a larger file is not read
+const READ_COMMAND = 'shark-read'
+const MAX_CHARS = 200_000
 
 let I: Icons = iconSet('nerd')
-export type ReaderMode = 'auto' | 'typeset' | 'text'
+type ReaderMode = 'auto' | 'typeset' | 'text'
 let mode: ReaderMode = 'auto'
 const widthOf = (columns: number | undefined) => Math.max(40, Math.min(120, (columns ?? 100) - 6))
 
-// The model's tool for "show me <file.md>" (setting `readerShowFiles`): it opens the file as /shark-read does.
-export const SHOW_TOOL = 'show_document'
-const SHOW_TOOL_MATCH = new RegExp(`^mcp__shark-overdrive__${SHOW_TOOL}$`) // a mod's own tool has no name in the typed list
+const SHOW_TOOL = 'show_document'
+const SHOW_TOOL_MATCH = new RegExp(`^mcp__shark-overdrive__${SHOW_TOOL}$`)
 const SHOW_DESCRIPTION = [
   "Shows a Markdown file to the person in the shark document reader, typeset in the transcript, with a band to comment section by section.",
   'Use it when the person asks to show, open, display or read a Markdown (.md) file. Not for other files, and not to read a file for yourself (use Read).',
   'After the call, do not repeat the document in your reply: say in one line that it is open.',
 ].join(' ')
 
+/**
+ * Registers the `/shark-read` command, and the `show_document` tool when `showFiles` is true.
+ * A failed registration goes to the log.
+ */
 export async function startReader($: Engine, showFiles: boolean) {
   try {
     await $.command.register({ name: READ_COMMAND, description: 'Read a Markdown file as a document; review it section by section', argumentHint: '<file.md>' })
@@ -61,7 +55,7 @@ const openDoc = async ($: Engine, e: CommandRunInput) => {
   return { text: (await openFile($, arg)).text }
 }
 
-/** Opens `arg` in the reader; `ok` false when there is no such file or it is too large. */
+/** Opens `arg` in the reader; `ok` is false when the file is missing or too large. */
 async function openFile($: Engine, arg: string): Promise<{ ok: boolean; text: string }> {
   const path = docPath(arg, await $.session.cwd())
   const shown = arg.replace(/^@/, '')
@@ -74,11 +68,7 @@ async function openFile($: Engine, arg: string): Promise<{ ok: boolean; text: st
   return { ok: true, text: `shark-overdrive: reading ${shown}. The band above the prompt picks a section; c starts a comment.${await itermNote($)}` }
 }
 
-/**
- * The directories that the model's tool may open files from (decision 4919): the session root, and the directories added
- * to the session, as the engine states them (`rules.directories`). The engine keeps no list when the rules are held on
- * another machine or are too large (`undefined`): then the root alone. Each is resolved like the file is.
- */
+/** Lists the real paths of the session root and its added directories, which `show_document` may open (decision 4919). */
 async function sessionDirectories($: Engine): Promise<string[]> {
   const { value } = await $.state.get({ plugin: 'engine', key: 'rules' })
   const added = value === undefined ? [] : value.directories.map(d => d.path)
@@ -90,7 +80,7 @@ async function sessionDirectories($: Engine): Promise<string[]> {
   return real
 }
 
-/** True when `path` leads, every link followed, to a place inside the session's directories; a path that leads nowhere is not. */
+/** Tells whether `path`, with every link followed, is inside the session's directories. */
 async function isInsideSession($: Engine, path: string): Promise<boolean> {
   const stat = await $.fs.stat(path, { resolve: true }).catch(() => undefined)
   const real = stat?.realPath
@@ -98,7 +88,7 @@ async function isInsideSession($: Engine, path: string): Promise<boolean> {
   return (await sessionDirectories($)).some(dir => real === dir || real.startsWith(`${dir}/`))
 }
 
-/** The tool call: a Markdown path inside the session opens in the reader; anything else is refused with the reason. */
+/** Opens a Markdown path inside the session in the reader; refuses any other path with the reason. */
 async function showTool($: Engine, path: unknown) {
   if (typeof path !== 'string' || path.trim() === '') return { deny: `${SHOW_TOOL} needs a path.` }
   if (!isMarkdown(path)) return { deny: `${SHOW_TOOL} opens Markdown files only; show ${path} the usual way.` }
@@ -109,17 +99,9 @@ async function showTool($: Engine, path: unknown) {
   return opened.ok ? { result: `${opened.text} It is open in the transcript; do not repeat it.` } : { deny: opened.text }
 }
 
-// ---- When pictures are sent ---------------------------------------------------
-
-/** Terminals that draw a picture without asking: kitty and Ghostty. */
 const quietTerminal = (program: string, term: string) => program === 'ghostty' || term.includes('kitty') || term.includes('ghostty')
 
-/**
- * Pictures (typeset pages, document images) go out only where no prompt can stop
- * the session: `auto` sends them to kitty and Ghostty only; iTerm2 first asks
- * "Allow Terminal-Initiated Display?", which held a session on 2026-11-27, so
- * there `auto` draws text. `typeset` is the user's opt-in; `text` never sends one.
- */
+/** Tells whether pictures may go out: `typeset` always, `text` never, `auto` only to terminals that draw without asking. */
 async function picturesAllowed($: Engine): Promise<boolean> {
   if (mode === 'text') return false
   if (mode === 'typeset') return true
@@ -128,7 +110,6 @@ async function picturesAllowed($: Engine): Promise<boolean> {
   return quietTerminal(program, term)
 }
 
-/** The one line an iTerm2 user needs before opting in to pictures. */
 async function itermNote($: Engine) {
   const program = ((await $.env.get('TERM_PROGRAM')) ?? '').toLowerCase()
   return mode === 'typeset' && program === 'iterm.app'
@@ -136,9 +117,15 @@ async function itermNote($: Engine) {
     : ''
 }
 
-// ---- Images: local PNGs next to the document --------------------------------
-
-
+/**
+ * Registers the reader: the `/shark-read` command, the document row in the transcript, and the review band.
+ * The band closes when the user sends a message that is not a comment on the open document.
+ *
+ * @param on - The engine's event registrar.
+ * @param icons - The icon set name.
+ * @param readerMode - `auto`, `typeset` or `text`.
+ * @param showFiles - True to let the model open files with `show_document`.
+ */
 export const registerReader = (on: On, icons: string, readerMode: ReaderMode, showFiles: boolean) => {
   I = iconSet(icons)
   mode = readerMode
@@ -152,14 +139,12 @@ export const registerReader = (on: On, icons: string, readerMode: ReaderMode, sh
     next.called ? next(e) : { text: `shark-overdrive: /${READ_COMMAND} failed; see the debug log.` },
   )
 
-  // The document row in the transcript.
   on('ui.render', { component: 'Placed' }, async ($, e, next) => {
     if (e.props.plugin !== 'shark-overdrive' || !e.props.id.startsWith('doc-')) return next(e)
     const doc = (await readReading($)).docs[e.props.id]
     if (doc === undefined) return next(e)
     const parsed = parseMarkdown(doc.source)
     const words = doc.source.split(/\s+/).filter(w => w !== '').length
-    // No picture goes to a terminal that would stop to ask (see picturesAllowed).
     const pictures = await picturesAllowed($)
     const images = pictures ? await imagesOf($, doc.file ?? docPath(doc.path, await $.session.root()), parsed.blocks) : {}
     const width = widthOf(e.viewport?.columns)
@@ -169,8 +154,6 @@ export const registerReader = (on: On, icons: string, readerMode: ReaderMode, sh
     return drawDoc($.ui.resolve(e) as El, I, view, width)
   })
 
-  // The band closes by itself when the user sends a message that is not a
-  // comment on the open document ("On <path> …").
   on('prompt.submit', async ($, e, next) => {
     const reading = await readReading($)
     const doc = reading.active === null ? undefined : reading.docs[reading.active]
@@ -178,7 +161,6 @@ export const registerReader = (on: On, icons: string, readerMode: ReaderMode, sh
     return next(e)
   }).catch(($, e, next) => next(e))
 
-  // The review band, while a document is open.
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
     if (e.plugin !== 'shark-overdrive' || e.props.hasSurvey) return next(e)
     const reading = await readReading($)

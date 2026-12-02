@@ -1,21 +1,12 @@
-import type { EngineInterface } from 'claude-code'
+import type { EngineInterface as Engine } from 'claude-code'
 import type { Block } from '../../model/markdown'
 import { pngInfo } from './images'
 import { hashOf, toSegments } from '../../views/reader/typst'
 import { sharkDataDir } from '../../kit/locate'
 import type { TypesetPart } from '../../model/png'
 
-
-// The typeset reader's compile: each Typst part of a document becomes a PNG in
-// the shark tool folder's `reader-cache/`, named by the hash of its source, so a
-// redraw or a reopened document compiles nothing. Typst comes from the shark
-// tool folder (`/shark:doctor` installs the pinned one), else from PATH.
-
-type Engine = EngineInterface
-
-
-const PT_PER_COLUMN = 6.6 // 11 pt text in a terminal cell about 0.6 em wide
-let typst: { bin: string; cache: string } | null | undefined // undefined: not looked for yet
+const PT_PER_COLUMN = 6.6
+let typst: { bin: string; cache: string } | null | undefined
 
 async function findTypst($: Engine): Promise<{ bin: string; cache: string } | null> {
   const shark = await sharkDataDir($)
@@ -25,26 +16,24 @@ async function findTypst($: Engine): Promise<{ bin: string; cache: string } | nu
       const r = await $.process.run([bin, '--version'], { timeoutMs: 5000 })
       if (r.exitCode === 0) return { bin, cache: `${shark.data}/reader-cache` }
     } catch {
-      // Try the next one.
+      continue
     }
   }
   return null
 }
 
-/** True when the typeset reader can run (Typst found). Looked up once per module load. */
-export async function hasTypst($: Engine) {
+async function hasTypst($: Engine) {
   if (typst === undefined) typst = await findTypst($)
   return typst !== null
 }
 
-/** The page files of a compiled part, in page order (`<name>-1.png`, `<name>-2.png`, …). */
 async function pagesOf($: Engine, cache: string, base: string): Promise<string[]> {
   const files = (await $.fs.list(cache)).map(e => e.name).filter(n => n.startsWith(`${base}-`) && n.endsWith('.png'))
   const page = (n: string) => Number(n.slice(base.length + 1, -4))
   return files.sort((a, b) => page(a) - page(b)).map(n => `${cache}/${n}`)
 }
 
-/** Compiles `<name>.typ`, then removes it, also when the compile fails (decision fa90); the PNG pages are the cache. */
+/** Compiles `<name>.typ`, then removes it also when the compile fails (decision fa90). */
 async function compileAndForget($: Engine, bin: string, name: string) {
   try {
     return await $.process.run([bin, 'compile', '--root', '/', '--format', 'png', '--ppi', '144', `${name}.typ`, `${name}-{p}.png`], { timeoutMs: 60_000 })
@@ -53,7 +42,6 @@ async function compileAndForget($: Engine, bin: string, name: string) {
   }
 }
 
-/** One Typst part to cached page PNGs; null when the compile fails (the reason goes to the debug log). */
 async function compilePart($: Engine, source: string): Promise<TypesetPart[] | null> {
   if (typst === undefined || typst === null) return null
   const base = hashOf(source)
@@ -77,8 +65,11 @@ async function compilePart($: Engine, source: string): Promise<TypesetPart[] | n
 }
 
 /**
- * The document as typeset pictures and diagram blocks, or null when it cannot be
- * typeset (no Typst, a failed compile): the caller then draws the text reader.
+ * Typesets a document into page pictures and diagram blocks, cached in the shark tool folder's `reader-cache/`.
+ * Returns null when Typst is missing or a compile fails.
+ *
+ * @param columns - The width of the drawing in terminal columns.
+ * @param images - The absolute path of each document image by its `src`, or null.
  */
 export async function typesetDoc($: Engine, blocks: Block[], columns: number, images: Record<string, string | null>): Promise<TypesetPart[] | null> {
   if (!(await hasTypst($))) return null

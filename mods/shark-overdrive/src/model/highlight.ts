@@ -1,8 +1,3 @@
-// A small line highlighter for code blocks in the reader: comments, strings,
-// numbers and keywords, for the languages a spec usually holds. Pure functions.
-// The colours follow the theme's code roles: keywords accent, strings success,
-// literals pro, comments muted.
-
 export type Token = { text: string; kind: 'plain' | 'keyword' | 'string' | 'number' | 'comment' }
 
 const JS = 'const let var function return if else for while do switch case break continue import export from as default class new await async type interface extends implements enum throw try catch finally typeof instanceof in of true false null undefined this void'
@@ -28,7 +23,7 @@ const ALIAS: Record<string, string> = {
   json: 'data', yaml: 'data', yml: 'data', toml: 'data',
 }
 
-/** The highlighter rules for a fence language, or null to draw it plain. */
+/** Gives the highlighter rules for a fence language; null when the language is unknown. */
 export const langOf = (lang: string) => LANGS[ALIAS[lang] ?? lang] ?? null
 
 type Lexer = { words: Set<string>; comments: string[]; caseless: boolean }
@@ -37,7 +32,6 @@ const STRING = /^("(?:[^"\\]|\\.)*"?|'(?:[^'\\]|\\.)*'?|`[^`]*`?)/
 const NUMBER = /^\d+(?:\.\d+)?\b/
 const WORD = /^[A-Za-z_][\w$]*/
 
-/** The token at the start of `rest`, or one plain character. `afterWord`: a digit then continues a name. */
 function nextToken(rest: string, lx: Lexer, afterWord: boolean): Token {
   if (lx.comments.some(c => rest.startsWith(c))) return { text: rest, kind: 'comment' }
   const str = STRING.exec(rest)
@@ -49,7 +43,7 @@ function nextToken(rest: string, lx: Lexer, afterWord: boolean): Token {
   return { text: word[0], kind: lx.words.has(lx.caseless ? word[0].toLowerCase() : word[0]) ? 'keyword' : 'plain' }
 }
 
-/** One line as tokens; runs of plain text join. Unknown languages give one plain token. */
+/** Splits one code line into highlight tokens; an unknown language gives one plain token. */
 export function tokens(line: string, lang: string): Token[] {
   const rules = langOf(lang)
   if (rules === null) return [{ text: line, kind: 'plain' }]

@@ -10,9 +10,11 @@ import { type Block, type Section, type Span, spansOf } from '../../model/markdo
 import { langOf, tokens, type Token } from '../../model/highlight'
 import { rowsFor, type PngInfo, type TypesetPart } from '../../model/png'
 
-
-// Draws a parsed Markdown document as one transcript row: a header (path,
-// title, size), the sections at a glance, then each block. Pure: no `$`.
+/**
+ * Draws a parsed Markdown document as one transcript row: a header, the sections at a glance, then each block.
+ *
+ * @module
+ */
 
 function inline(el: El, text: string, key: string): RenderChildren {
   const { Text } = el
@@ -26,8 +28,6 @@ function inline(el: El, text: string, key: string): RenderChildren {
   return <Text key={key}>{spansOf(text).map(style)}</Text>
 }
 
-// The heading scale, as far as text allows: H1 a full-width inverse bar, H2 a
-// bold accent line over a rule, H3 a bold marker line, deeper a dim bold line.
 function heading(el: El, b: Extract<Block, { kind: 'heading' }>, key: string, width: number): RenderChildren {
   const { Box, Text } = el
   const label = b.num !== '' ? `§${b.num}  ${b.text}` : b.text
@@ -83,7 +83,6 @@ function list(el: El, I: Icons, b: Extract<Block, { kind: 'list' }>, key: string
   )
 }
 
-// Code colours: the theme's code roles.
 const TOKEN_COLOUR: Record<Token['kind'], string | undefined> = { plain: STEEL, keyword: ACCENT, string: GREEN, number: VIOLET, comment: MUTED }
 
 function codeLines(el: El, source: string, lang: string, key: string): RenderChildren {
@@ -97,7 +96,6 @@ function codeLines(el: El, source: string, lang: string, key: string): RenderChi
   ))
 }
 
-/** Diagram fences go to the diagram renderer; other code in a dim frame with its language. */
 function code(el: El, I: Icons, b: Extract<Block, { kind: 'code' }>, key: string, width: number): RenderChildren {
   const { Box, Text } = el
   const flow = b.lang === 'mermaid' ? parseFlow(b.source) : null
@@ -119,20 +117,15 @@ function mdTable(el: El, b: Extract<Block, { kind: 'table' }>, key: string, widt
   const { Text } = el
   const n = b.header.length
   const longest = (i: number) => Math.max(b.header[i]?.length ?? 0, ...b.rows.map(r => (r[i] ?? '').length))
-  // Fixed widths for every column but the last, which takes the rest.
   const columns = b.header.map((h, i) => (i === n - 1 ? { title: h } : { title: h, width: Math.min(Math.max(6, longest(i) + 2), Math.floor(width / n) + 6) }))
   const rows = b.rows.map((r, i) => b.header.map((_, j) => <Text key={`${key}-${i}-${j}`} wrap="truncate-end">{(r[j] ?? '').replace(/`/g, '')}</Text>))
   return table(el, key, columns, rows, { colour: ACCENT, width })
 }
 
-/** What the hook found for an image: a local PNG with its pixel size, or null (alt text only). */
-export type ImageInfo = PngInfo
-
-function image(el: El, I: Icons, b: Extract<Block, { kind: 'image' }>, info: ImageInfo, key: string, width: number): RenderChildren {
+function image(el: El, I: Icons, b: Extract<Block, { kind: 'image' }>, info: PngInfo, key: string, width: number): RenderChildren {
   const { Box, Text, Image } = el as El & { Image?: any }
   const label = `${I.image} ${b.alt !== '' ? b.alt : b.src}`
   if (info === null || Image === undefined) return <Text key={key} dimColor>{label}</Text>
-  // A terminal cell is about twice as tall as wide.
   const columns = Math.max(8, Math.min(width, 80, Math.round(info.width / 8)))
   const rows = Math.max(2, Math.min(40, Math.round((columns * info.height) / info.width / 2)))
   return (
@@ -143,8 +136,7 @@ function image(el: El, I: Icons, b: Extract<Block, { kind: 'image' }>, info: Ima
   )
 }
 
-// What every block draw needs besides the block itself.
-type Ctx = { el: El; I: Icons; width: number; images: Record<string, ImageInfo> }
+type Ctx = { el: El; I: Icons; width: number; images: Record<string, PngInfo> }
 
 function block(c: Ctx, b: Block, i: number): RenderChildren {
   const { el, I, width, images } = c
@@ -167,8 +159,7 @@ function block(c: Ctx, b: Block, i: number): RenderChildren {
   return <Box key={key} marginTop={0}>{inline(el, b.text, key)}</Box>
 }
 
-/** The sections at a glance: the top-level ones, in one wrapped line. */
-/** The sections at a glance: the top-level ones, in one wrapped line. A section without a number shows its title only. */
+/** Draws the top-level sections in one wrapped line; a section without a number shows its title only. */
 function contents(el: El, sections: Section[]): RenderChildren {
   const { Text } = el
   const topLevel = Math.min(...sections.map(s => s.level))
@@ -186,17 +177,16 @@ function contents(el: El, sections: Section[]): RenderChildren {
   )
 }
 
-export type DocView = {
+type DocView = {
   path: string
   title: string
   blocks: Block[]
   sections: Section[]
   words: number
-  images: Record<string, ImageInfo>
-  typeset: TypesetPart[] | null // pictures and diagram blocks; null: the text reader
+  images: Record<string, PngInfo>
+  typeset: TypesetPart[] | null
 }
 
-/** The typeset body: each picture over the full width, diagram blocks drawn as text between. */
 function typesetBody(c: Ctx, parts: TypesetPart[]): RenderChildren {
   const { Image } = c.el as El & { Image?: any }
   return parts.map((p, i) => {
@@ -206,9 +196,13 @@ function typesetBody(c: Ctx, parts: TypesetPart[]): RenderChildren {
   })
 }
 
+/**
+ * Draws a document as one bordered transcript row. A `typeset` view draws page pictures, else the blocks as text.
+ *
+ * @param width - The drawing width in terminal columns.
+ */
 export function drawDoc(el: El, I: Icons, d: DocView, width: number): RenderElement {
   const { Box, Text } = el
-  // The title is in the header; a leading H1 is not drawn twice.
   const body = d.blocks[0]?.kind === 'heading' && d.blocks[0].level === 1 && d.title !== '' ? d.blocks.slice(1) : d.blocks
   return (
     <Box flexDirection="column" borderStyle="round" borderColor={GREEN} paddingX={1} marginY={1}>
