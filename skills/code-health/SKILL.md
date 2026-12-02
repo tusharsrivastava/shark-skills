@@ -112,7 +112,7 @@ Your report has one line: `Code health: <n> new, <n> allowed (ids and reasons), 
 | Command | Does |
 | --- | --- |
 | `health.mjs file <path> [--base <ref>]` | New findings of one file (what the hook runs). |
-| `health.mjs review [--base <ref>] [--status] [--json]` | Runs the review of the changes since the base and records it. `--status` runs no analyzer: the stale files and the open findings. An incomplete run records nothing. |
+| `health.mjs review [--base <ref>] [--status] [--json]` | Runs the review of the changes since the base and records it. `--status` runs no analyzer: the stale files and the open findings. An incomplete run records nothing. `--json` adds `status`: `not-set-up`, `findings`, `not-verified`, `stale` or `clean`, the first that applies. |
 | `health.mjs diff [--base <ref>]` | New findings of all changed files, plus `arch:check`. |
 | `health.mjs baseline record` | Records the committed baseline (`.shark/health-baseline.json`) from the current code. |
 | `health.mjs baseline compare [--base <ref>]` | New, worsened and fixed findings. |

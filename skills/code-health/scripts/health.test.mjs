@@ -1011,6 +1011,50 @@ describe("review: what is stale", () => {
     const out = JSON.parse(spawnSync("node", [SCRIPT, "review", "--json"], { cwd: dir, encoding: "utf8" }).stdout);
     assert.deepEqual([out.files, out.review.stale], [["src/q.py"], []]);
   });
+
+  describe("the JSON status", () => {
+    const statusOf = (dir, ...args) => JSON.parse(spawnSync("node", [SCRIPT, "review", "--json", ...args], { cwd: dir, encoding: "utf8" }).stdout).status;
+    const changed = (text) => {
+      const dir = repo({ "src/q.py": SAFE, "src/r.py": SAFE, ...ARCH_OK });
+      write(dir, { "src/q.py": text });
+      return dir;
+    };
+
+    test("clean after a complete review with no finding", () => {
+      assert.equal(statusOf(changed(SAFE + "# ok\n")), "clean");
+    });
+
+    test("stale when a changed file was not reviewed since its last edit", () => {
+      assert.equal(statusOf(changed(SAFE + "# ok\n"), "--status"), "stale");
+    });
+
+    test("findings when the review found one", () => {
+      assert.equal(statusOf(changed(UNSAFE)), "findings");
+    });
+
+    test("findings come before stale: an open finding and a file edited after the review", () => {
+      const dir = changed(UNSAFE);
+      main(["review"], dir);
+      write(dir, { "src/r.py": SAFE + "# edit\n" });
+      assert.equal(statusOf(dir, "--status"), "findings");
+    });
+
+    test("not-verified comes before stale: a crashed analyzer", () => {
+      const dir = changed(SAFE + "# ok\n");
+      process.env.FAKE_SAST_CRASH = "1";
+      try {
+        assert.equal(statusOf(dir), "not-verified");
+      } finally {
+        delete process.env.FAKE_SAST_CRASH;
+      }
+    });
+
+    test("not-set-up when the project has no analyze row", () => {
+      const dir = repo({ "src/q.py": SAFE }, { file: false });
+      write(dir, { "src/q.py": SAFE + "# ok\n" });
+      assert.equal(statusOf(dir), "not-set-up");
+    });
+  });
 });
 
 describe("grade --cached", () => {

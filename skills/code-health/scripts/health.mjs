@@ -699,8 +699,24 @@ export function reviewStatus(project, base = "HEAD") {
   return { code: findings.length ? EXIT.NEW : EXIT.CLEAN, findings, notVerified: [], files, review: { base: commit, stale }, text };
 }
 
+/**
+ * The one word for a display of a review result: `not-set-up` without rows, then `findings`, `not-verified`,
+ * `stale` and `clean`, in this order.
+ */
+export function reviewVerdict(r) {
+  if (r.code === EXIT.MISSING) return "not-set-up";
+  if (r.findings?.length) return "findings";
+  if (r.notVerified?.length) return "not-verified";
+  return r.review?.stale?.length ? "stale" : "clean";
+}
+
 /** Runs the review of the changes since `base` and records what it covered. An incomplete run records nothing. */
 export function cmdReview(project, { base = "HEAD", status = false } = {}) {
+  const result = reviewResult(project, base, status);
+  return { ...result, status: reviewVerdict(result) };
+}
+
+function reviewResult(project, base, status) {
   if (!hasReviewRow(project)) return cmdDiff(project, { base });
   if (status) return reviewStatus(project, base);
   const commit = commitOf(project, base);
@@ -1628,8 +1644,8 @@ export function main(argv, cwd = process.cwd()) {
 if (isMain(import.meta.url)) {
   const argv = process.argv.slice(2);
   const r = main(argv);
-  const { code, notVerified = [], findings = [], text = "", files, review, grade: graded, handoff, info, dismissed } = r;
-  if (argv.includes("--json")) process.stdout.write(JSON.stringify({ code, notVerified, findings, text, files, review, grade: graded ?? undefined, handoff, info, dismissed }) + "\n");
+  const { code, notVerified = [], findings = [], text = "", files, review, grade: graded, handoff, info, dismissed, status } = r;
+  if (argv.includes("--json")) process.stdout.write(JSON.stringify({ code, notVerified, findings, text, files, review, grade: graded ?? undefined, handoff, info, dismissed, status }) + "\n");
   else if (r.text) (r.code === EXIT.USAGE ? process.stderr : process.stdout).write(r.text + "\n");
   else if (r.code === EXIT.ANALYZER || r.code === EXIT.MISSING) process.stderr.write(`code-health: not verified: ${(r.notVerified ?? []).join("; ")}\n`);
   process.exit(r.code);
