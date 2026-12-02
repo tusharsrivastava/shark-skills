@@ -51,7 +51,7 @@ function otherEdges(el: El, I: Icons, flow: Flow, layers: FlowNode[][]): RenderC
 }
 
 /** Draws a flowchart as layered boxes, `width` columns wide. */
-export function drawFlow(el: El, I: Icons, flow: Flow, width: number): RenderElement {
+function drawFlow(el: El, I: Icons, flow: Flow, width: number): RenderElement {
   const { Box } = el
   const layers = layersOf(flow)
   const maxLabel = Math.max(8, Math.floor(width / Math.max(1, ...layers.map(l => l.length))) - 6)
@@ -89,7 +89,7 @@ function axisRow(el: El, tl: Timeline, labelW: number, cells: number): RenderChi
 }
 
 /** Draws a timeline as bars on one axis, `width` columns wide. */
-export function drawTimeline(el: El, tl: Timeline, width: number): RenderElement {
+function drawTimeline(el: El, tl: Timeline, width: number): RenderElement {
   const { Box, Text } = el
   const labelW = Math.min(22, Math.max(8, ...tl.tasks.map(t => t.name.length)) + 2)
   const cells = Math.max(10, Math.min(80, width - labelW - 2))
@@ -152,7 +152,7 @@ export function drawDiagram(el: El, I: Icons, d: Diagram, width: number): Render
 }
 
 /** Draws the zone board as a table, `width` columns wide. */
-export function drawZones(el: El, I: Icons, z: Zones, width: number): RenderElement {
+function drawZones(el: El, I: Icons, z: Zones, width: number): RenderElement {
   const { Box, Text } = el
   const axisW = Math.max(6, Math.min(12, Math.floor((width - 16) / Math.max(1, z.axes.length))))
   const columns = [{ title: 'PROPERTY' }, ...z.axes.map(a => ({ title: a.toUpperCase(), width: axisW }))]
