@@ -1,31 +1,22 @@
+/**
+ * The settings pane, opened by `/shark-overdrive:settings` and `/shark-settings`.
+ * It shows each field with its value now and its source, and saves the picked values to the user settings.
+ */
 import type { CommandRunInput, EngineInterface, Hook, On, PluginOptions } from 'claude-code'
 import { iconSet } from '../../ui/icons'
 import { groupPanel, savePanel, settingsHeader, type SettingRow, type Source } from '../../views/settings'
 import { FIELDS, asChoice, fieldKey, fromChoice, nextChoice, type Field, type GroupName, type Value } from '../../model/settings'
 import { pluginKey, readSources, saveToUser } from './store'
 
-
-// The settings pane: `/shark-overdrive:settings`. It shows each userConfig
-// field with its value now and where that value comes from, lets the user pick
-// new values, and saves them to the user settings with $.config.set, as the
-// /config menu does. Claude Code does not read a mod's options from the project
-// or local settings, so a save there does nothing (D-20261130-cd90).
-// A save changes the plugin's options, and the engine reloads the mod with them.
-
 type Engine = EngineInterface
-
 
 const PANE = 'shark-overdrive-settings'
 const COMMAND = 'shark-overdrive:settings'
 const SHORT_COMMAND = 'shark-settings'
 
-
-// Pane state. Module state is enough: a save reloads the mod, and the pane then
-// shows the saved values again.
 let draft: Record<string, string> = {}
 let sources: Record<string, Source> = {}
 let message = ''
-
 
 const changedValues = (options: PluginOptions) => {
   const out: Record<string, Value> = {}
@@ -37,10 +28,8 @@ const changedValues = (options: PluginOptions) => {
   return out
 }
 
-
-// Like Claude Code's own panels: the pane opens with the keys, Esc closes it,
-// and typing in the prompt closes it (the prompt.edit hook below).
 let paneOpen = false
+const FOCUS_RETRY_MS = 150
 const OPEN_ARGS = { id: PANE, title: 'shark settings', focus: true, closeOnEscape: true, columns: 84, backgroundColor: 'transparent' } as const
 
 const open = async ($: Engine) => {
@@ -49,14 +38,12 @@ const open = async ($: Engine) => {
   sources = await readSources($)
   await $.ui.open(OPEN_ARGS)
   paneOpen = true
-  // The surface grants focus only over an empty prompt box; while the command
-  // runs, the box may still hold it. Ask again once the box is clear.
-  $.clock.after(150, () => {
+  $.clock.after(FOCUS_RETRY_MS, () => {
     if (paneOpen) void $.ui.open(OPEN_ARGS)
   })
 }
 
-// Called from the module's one session.start hook.
+/** Registers the `/shark-settings` command. The module's session.start hook calls it. */
 export async function startSettings($: Engine) {
   try {
     await $.command.register({
@@ -77,8 +64,6 @@ const USAGE = [
   `Fields: ${FIELDS.map(f => `${f.key} (${f.choices.join('|')})`).join(', ')}`,
 ].join('\n')
 
-// The answer to either command. No arguments: open the pane. Arguments: save
-// one value without the pane (text steering).
 const answer = async ($: Engine, e: CommandRunInput) => {
   const words = e.args.trim().split(/\s+/).filter(w => w !== '')
   if (words.length === 0) {
@@ -101,21 +86,16 @@ const closeOnTyping: Hook<'prompt.edit'> = async ($, e, next) => {
     paneOpen = false
     try {
       await $.ui.close({ id: PANE })
-    } catch {
-      // Already closed by the person.
-    }
+    } catch {}
   }
   return next(e)
 }
 
-
+/**
+ * Registers the settings commands, the prompt hook that closes the pane and the pane render.
+ * `/shark-overdrive:settings` comes from commands/settings.md. `/shark-settings` comes from `startSettings`.
+ */
 export const registerSettings = (on: On, options: PluginOptions) => {
-  // Two names open the pane:
-  // - `/shark-overdrive:settings` comes from commands/settings.md, read when the
-  //   plugin loads (not at a hot reload of the module); this hook answers it in
-  //   place of the file's text.
-  // - `/shark-settings` is registered by the module at session.start
-  //   (startSettings), so it exists after each reload.
   on('command.run', { command: COMMAND }, answer).catch(($, e, next) =>
     next.called ? next(e) : { text: 'shark-overdrive: the settings command failed; see the debug log.' },
   )
@@ -123,11 +103,8 @@ export const registerSettings = (on: On, options: PluginOptions) => {
     next.called ? next(e) : { text: 'shark-overdrive: the settings command failed; see the debug log.' },
   )
 
-  // The person typed in the prompt: the pane steps aside.
   on('prompt.edit', closeOnTyping)
 
-  // One key for each setting (1-9, then letters), s saves.
-  // The look is in settings-view.tsx; this hook gathers the rows and the actions.
   on('ui.render', { component: 'Pane', requestId: PANE }, ($, e) => {
     const el = $.ui.resolve(e)
     const I = iconSet(String(options.icons ?? 'nerd'))
@@ -144,12 +121,10 @@ export const registerSettings = (on: On, options: PluginOptions) => {
       }
       const problem = await save($, values)
       if (problem !== '') {
-        // Keep the pane open, so the user sees why and can try again.
         message = problem
         redraw()
         return
       }
-      // Saved: close at once and say what was saved.
       draft = {}
       paneOpen = false
       await $.ui.close({ id: PANE })

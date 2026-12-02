@@ -1,3 +1,4 @@
+/** The fields of the settings pane: what each one is called, groups under, offers and defaults to. */
 export type GroupName = 'look' | 'panel' | 'work'
 
 export type Value = string | boolean | number
@@ -11,7 +12,7 @@ export type Field = {
   fallback: Value
 }
 
-// In the order the pane shows them: by group, each group's keys in a run.
+/** The fields in the order the pane shows them: by group, each group's keys in a run. */
 export const FIELDS: readonly Field[] = [
   { key: 'statusLine', label: 'Status line', group: 'look', kind: 'pick', choices: ['shark', 'shark+command', 'command'], fallback: 'shark' },
   { key: 'spinnerVerbs', label: 'Spinner words', group: 'look', kind: 'toggle', choices: ['on', 'off'], fallback: true },
@@ -30,7 +31,7 @@ export const asChoice = (field: Field, value: Value) => (field.kind === 'toggle'
 export const fromChoice = (field: Field, choice: string): Value =>
   field.kind === 'toggle' ? choice === 'on' : field.kind === 'number' ? Number(choice) : choice
 
-// One key per field: 1-9, then letters (l p u s are left out; s saves).
+/** One hotkey for each field: 1-9, then letters. The keys l, p, u and s are not in it. */
 export const FIELD_KEYS = '123456789abcdefghijkmnoqrtvwyz'
 export const fieldKey = (i: number) => FIELD_KEYS[i] ?? ''
 

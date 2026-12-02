@@ -1,14 +1,12 @@
+/**
+ * The look of the settings pane: a top header, one framed block for each group of settings, and the Save block.
+ * The functions are pure: they take the engine elements and the data, and call no `$`.
+ */
 import type { RenderChildren } from 'claude-code'
 import type { Icons } from '../ui/icons'
 import { ACCENT, AMBER, CORAL, DEEP, GREEN, MUTED, STEEL, TRACK, VIOLET } from '../ui/palette'
 import { type El, type PanelSpec, panel, rowButton, rowHover, rule } from '../ui/panel'
 import type { GroupName } from '../model/settings'
-
-
-// The settings pane's look, in the side panel's pattern: a top header, then one
-// framed block for each group of settings, then the Save block. Each setting is
-// one row: its key and name, its choices as segments (the picked one lit), and a
-// badge that says where its value comes from. Pure: no `$`.
 
 export type Source = 'user' | 'default'
 
@@ -23,7 +21,7 @@ export type SettingRow = {
   onPress: () => void
 }
 
-export const GROUPS: Record<GroupName, { title: string; icon: keyof Icons; colour: string; note: string }> = {
+const GROUPS: Record<GroupName, { title: string; icon: keyof Icons; colour: string; note: string }> = {
   look: { title: 'LOOK', icon: 'look', colour: ACCENT, note: 'how Claude looks' },
   panel: { title: 'SIDE PANEL', icon: 'dock', colour: VIOLET, note: 'the board beside the chat' },
   work: { title: 'WORK', icon: 'live', colour: GREEN, note: 'how a session runs' },
@@ -39,7 +37,6 @@ const BADGE_W = 9
 const pretty = (choice: string) => choice.replace(/,/g, ' · ')
 const segmentsWidth = (choices: readonly string[]) => choices.reduce((n, c) => n + pretty(c).length + 3, 0)
 
-/** All choices side by side, the picked one lit; amber when it is a change not yet saved. */
 function segments(el: El, row: SettingRow, colour: string): RenderChildren {
   const { Text } = el
   const lit = row.isChanged ? AMBER : colour
@@ -57,7 +54,6 @@ function segments(el: El, row: SettingRow, colour: string): RenderChildren {
   )
 }
 
-/** Too many choices for the row: the picked one between arrows, and its place in the list. */
 function stepper(el: El, row: SettingRow, colour: string): RenderChildren {
   const { Text } = el
   const at = row.choices.indexOf(row.picked) + 1
@@ -91,7 +87,7 @@ function settingRow(el: El, row: SettingRow, colour: string, width: number): Ren
   )
 }
 
-/** One group of settings as a framed block. */
+/** Draws one group of settings as a framed block. */
 export function groupPanel(el: El, I: Icons, name: GroupName, rows: SettingRow[], width: number): RenderChildren {
   const { Text } = el
   const g = GROUPS[name]
@@ -110,8 +106,7 @@ export function groupPanel(el: El, I: Icons, name: GroupName, rows: SettingRow[]
   return panel(el, spec, { framed: true, focused: false, width })
 }
 
-// ---- The top header -------------------------------------------------------------
-
+/** Draws the top header: the title, the changed count, the source legend and the focus hint. */
 export function settingsHeader(el: El, columns: number, focused: boolean, changed: number): RenderChildren {
   const { Box, Text } = el
   return (
@@ -136,15 +131,14 @@ export function settingsHeader(el: El, columns: number, focused: boolean, change
   )
 }
 
-// ---- The Save block --------------------------------------------------------------
-
-export type SaveData = {
+type SaveData = {
   changed: number
   message: string
   onSave: () => void
   onClose: () => void
 }
 
+/** Draws the Save block with the Save and Close buttons and the last message. */
 export function savePanel(el: El, I: Icons, d: SaveData, width: number): RenderChildren {
   const { Box, Text, Button } = el
   const isProblem = d.message.startsWith('Not saved')
