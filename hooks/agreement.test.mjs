@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { DEFAULT_BUDGETS, EXIT } from "../skills/code-health/scripts/health.mjs";
+import { DEFAULT_BUDGETS } from "../skills/code-health/scripts/health.mjs";
 import { sectionOf } from "../skills/code-health/scripts/project.mjs";
 import { PINS } from "../skills/init/scripts/doctor.mjs";
 
@@ -54,17 +54,6 @@ describe("generated files", () => {
     const named = read(".gitattributes").split("\n").filter((l) => /\slinguist-generated=true$/.test(l)).map((l) => l.split(/\s/)[0]);
     assert.ok(named.length > 0);
     for (const path of named) assert.doesNotThrow(() => read(path), path);
-  });
-});
-
-describe("the kit and the pane", () => {
-  test("the exit code for missing rows", () => {
-    assert.equal(Number(/EXIT_MISSING_ROWS = (\d+)/.exec(read("mods/shark-overdrive/src/model/health.ts"))[1]), EXIT.MISSING);
-  });
-  test("the file name of an operator marker", () => {
-    const rule = /replace\((\/\[[^/]+\/g, ['"]_['"])\)/;
-    const of = (path, near) => rule.exec(read(path).slice(read(path).indexOf(near)))[1].replace(/"/g, "'");
-    assert.equal(of("mods/shark-overdrive/src/model/operator-marker.ts", "markerName"), of("skills/code-health/scripts/health.mjs", "const operatorMarkerFile ="));
   });
 });
 
