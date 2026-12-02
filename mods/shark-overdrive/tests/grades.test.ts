@@ -2,8 +2,7 @@ import { describe, expect, test } from 'claude-code/testing'
 
 import { followsGrade, gradeTone, rootRepos, scoreBar } from '../src/model/grades'
 
-// The kit reads the project file (D-20261130-05b1) and gives `gradeRepos`; the pane takes its answer.
-describe('rootRepos', () => {
+describe('rootRepos (the kit gives gradeRepos, D-20261130-05b1)', () => {
   test('the session root is the one repository when the kit gives no project facts', async () => {
     expect(rootRepos('/w/app')).toEqual([{ name: 'app', path: '/w/app' }])
   })
