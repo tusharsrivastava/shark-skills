@@ -55,6 +55,7 @@ export function rule(el: El, key: string, columns: number): RenderChildren {
 export type Tab = { id: string; label: string; press?: { onPress: () => void } }
 
 const BAR = '│'
+/** The hover of a button in a keyed Box of its own size: the terminal inverts it, so the colours are swapped. */
 const SWAPPED_FOR_INVERSION_HOVER = { color: HOVER, backgroundColor: BRIGHT } as const
 
 /** The hover of a list row: the whole row is grey while the pointer is on any part of it. `scope`: the name of the row. */
