@@ -13,6 +13,7 @@ export type Board = {
   handoffPath: string | null
   branch: string | null
   changed: number | null
+  kitUnsupported?: boolean // the kit refused a command that the pane needs; none in a board stored before 2026-12-02
 }
 
 

@@ -3,6 +3,7 @@ import { boardIsOpen, sectionsNow } from './options'
 import { questionsFromStore } from '../../kit/decisions'
 import { gitFacts } from '../../kit/git'
 import { handoffFacts } from '../../kit/handoff'
+import { findHealthScript } from '../../kit/locate'
 import { kitPaths } from '../../kit/paths'
 import { KEEP_BUCKETS, bucketOf } from '../../model/activity'
 import type { Activity } from '../../../types'
@@ -20,9 +21,19 @@ export async function countCall($: Engine) {
   })
 }
 
-/** Reads the questions, the handoff file and git again, and writes them to the board state. */
+/** Tells whether the kit refused the `paths` command. A kit that does not answer is not known to be too old. */
+async function isKitTooOld($: Engine): Promise<boolean> {
+  try {
+    if ((await findHealthScript($)) === null) return false
+    return (await kitPaths($)) === null
+  } catch {
+    return false
+  }
+}
+
+/** Reads the questions, the handoff file, git and the kit version again, and writes them to the board state. */
 export async function refreshBoard($: Engine) {
-  const [questions, handoff, git] = await Promise.all([questionsFromStore($), handoffFacts($), gitFacts($)])
+  const [questions, handoff, git, kitUnsupported] = await Promise.all([questionsFromStore($), handoffFacts($), gitFacts($), isKitTooOld($)])
   if (git !== null && sectionsNow().includes('health')) void runHealth($, git.tree, false)
   await updateBoard($, prev => ({
     questions,
@@ -33,6 +44,7 @@ export async function refreshBoard($: Engine) {
     handoffPath: handoff?.path ?? null,
     branch: git?.branch ?? prev.branch,
     changed: git?.changed ?? prev.changed,
+    kitUnsupported,
   }))
 }
 

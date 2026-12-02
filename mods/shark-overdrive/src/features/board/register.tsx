@@ -7,6 +7,7 @@ import { liveAgents } from '../../kit/agents'
 import { gitFacts } from '../../kit/git'
 import { answerLine, appended, backlogOf, explainAllLine, explainLine, layoutOf, startLine, todoOf, touchesStore, type Layout, type Section } from '../../model/board'
 import { prettyModel } from '../../model/format'
+import { isKitUnsupported } from '../../model/health'
 import { oldestRunning, sessionLook } from '../../model/session'
 import { iconSet, type Icons } from '../../ui/icons'
 import { ACCENT, AMBER, MUTED, STEEL, VIOLET } from '../../ui/palette'
@@ -206,6 +207,7 @@ function drawPane($: Engine, e: PaneInput, data: PaneData) {
     legend: lay.order.map(name => ({ name: legendName[name], colour: legendColour[name] })),
     focused: e.props.isFocused,
     columns: e.props.bodyColumns,
+    kitUnsupported: board.kitUnsupported === true || isKitUnsupported(health),
   })
 
   return (

@@ -3,6 +3,12 @@ import type { Health, HealthFinding } from '../../types'
 
 export const EMPTY_HEALTH: Health = { status: 'unknown', findings: [], notVerified: [], files: 0, at: null, tree: '' }
 
+/** The text that says the kit is too old for the pane, in the header and in the Health block (D-20261202-b376, D-20261202-5528). */
+export const UNSUPPORTED_KIT = 'unsupported kit version'
+
+/** Tells whether the kit refused a command that this pane needs. */
+export const isKitUnsupported = (h: Health) => h.status === 'unsupported-kit'
+
 export const REVIEW_TIMEOUT_MS = 300_000
 
 /** The range of the review: `session` covers all changes since the session started, `live` only the uncommitted ones. */

@@ -1,4 +1,5 @@
 /** The top header of the board and its desktop widget line. */
+import { UNSUPPORTED_KIT } from '../../model/health'
 import type { SessionLook } from '../../model/session'
 import type { Icons } from '../../ui/icons'
 import { ACCENT, AMBER, STEEL } from '../../ui/palette'
@@ -15,9 +16,13 @@ type TopData = {
   legend: { name: string; colour: string }[]
   focused: boolean
   columns: number
+  kitUnsupported: boolean
 }
 
-/** Draws the top header: the title with model, state and mode, the colour legend and a dull line. */
+/**
+ * Draws the top header: the title with model, state and mode, the colour legend and a dull line.
+ * When the kit is too old, one amber line says so here, where it shows whichever blocks are on (D-20261202-5528).
+ */
 export function topHeader(el: El, d: TopData): RenderChildren {
   const { Box, Text } = el
   return (
@@ -39,6 +44,11 @@ export function topHeader(el: El, d: TopData): RenderChildren {
         ))}
         {d.focused ? null : <Text dimColor>· ctrl+x tab</Text>}
       </Box>
+      {d.kitUnsupported ? (
+        <Box flexDirection="row" justifyContent="center">
+          <Text key="kit-unsupported" color={AMBER}>{UNSUPPORTED_KIT}</Text>
+        </Box>
+      ) : null}
       {rule(el, 'line-top', d.columns)}
     </Box>
   )

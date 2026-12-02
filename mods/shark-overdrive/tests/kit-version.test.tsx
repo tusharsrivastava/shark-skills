@@ -48,23 +48,23 @@ const settle = async (clock: { advance: (ms: number) => Promise<unknown> }) => {
 }
 
 describe('the Health block and the version of the kit (D-20261202-b376)', () => {
-  test('a kit without the paths command: one line says the version is not supported', async ($, on) => {
+  test('a kit without the paths command: the header and the block say the version is not supported', async ($, on) => {
     const clock = mock.clock(on)
     session(on, '/old-kit', { stdout: 'health.mjs: unknown command "paths"', exitCode: 2 })
     await $.command.run({ command: 'shark-pane', args: '' } as never)
     await settle(clock)
     const ui = await $.ui.mount(PANE)
-    expect(await ui.findAll({ type: 'Text', text: LINE })).toHaveLength(1)
+    expect(await ui.findAll({ type: 'Text', text: LINE })).toHaveLength(2)
     await ui.unmount()
   })
 
-  test('a kit whose paths answer has no paths object: the same one line', async ($, on) => {
+  test('a kit whose paths answer has no paths object: the same two lines', async ($, on) => {
     const clock = mock.clock(on)
     session(on, '/no-paths-kit', { stdout: JSON.stringify({ code: 0 }), exitCode: 0 })
     await $.command.run({ command: 'shark-pane', args: '' } as never)
     await settle(clock)
     const ui = await $.ui.mount(PANE)
-    expect(await ui.findAll({ type: 'Text', text: LINE })).toHaveLength(1)
+    expect(await ui.findAll({ type: 'Text', text: LINE })).toHaveLength(2)
     await ui.unmount()
   })
 
@@ -87,6 +87,26 @@ describe('the Health block and the version of the kit (D-20261202-b376)', () => 
     const ui = await $.ui.mount(PANE)
     expect(await ui.find({ type: 'Text', text: LINE })).toBeUndefined()
     expect(await ui.find({ type: 'Text', text: /not verified: .*exit 1/ })).toBeDefined()
+    await ui.unmount()
+  })
+
+  test('an old kit with the Health block hidden: the header says it (D-20261202-5528)', { options: { dockSections: 'waiting,session' } }, async ($, on) => {
+    const clock = mock.clock(on)
+    session(on, '/old-kit-hidden', { stdout: 'health.mjs: unknown command "paths"', exitCode: 2 })
+    await $.command.run({ command: 'shark-pane', args: '' } as never)
+    await settle(clock)
+    const ui = await $.ui.mount(PANE)
+    expect(await ui.findAll({ type: 'Text', text: LINE })).toHaveLength(1)
+    await ui.unmount()
+  })
+
+  test('an old kit with the Health block shown: the header and the block both say it', async ($, on) => {
+    const clock = mock.clock(on)
+    session(on, '/old-kit-shown', { stdout: 'health.mjs: unknown command "paths"', exitCode: 2 })
+    await $.command.run({ command: 'shark-pane', args: '' } as never)
+    await settle(clock)
+    const ui = await $.ui.mount(PANE)
+    expect(await ui.findAll({ type: 'Text', text: LINE })).toHaveLength(2)
     await ui.unmount()
   })
 

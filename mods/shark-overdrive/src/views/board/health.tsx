@@ -6,7 +6,7 @@ import type { Icons } from '../../ui/icons'
 import { ACCENT, AMBER, CORAL, GREEN, MUTED, SEPARATOR } from '../../ui/palette'
 import { hasRoomForFooter, rowButton, rowHover, tabStrip, type El, type PanelSpec } from '../../ui/panel'
 import { gradeTone, scoreBar } from '../../model/grades'
-import { reviewedScope, scopeLook, switchedScope } from '../../model/health'
+import { reviewedScope, scopeLook, switchedScope, UNSUPPORTED_KIT } from '../../model/health'
 
 type Finding = Health['findings'][number]
 
@@ -160,9 +160,6 @@ export function liveText(health: Health, I: Pick<Icons, 'ok' | 'warn' | 'error'>
     'unsupported-kit': '',
   }[health.status]
 }
-
-/** The one line of the block when the kit is too old for the pane (D-20261202-b376). */
-const UNSUPPORTED_KIT = 'unsupported kit version'
 
 /** Tells whether the live line hides: "no new issues" above queued issues reads as a contradiction (D-20261201-9585). */
 const isHidden = (health: Health, queued: number) => health.status === 'clean' && queued > 0
