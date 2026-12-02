@@ -10,7 +10,7 @@ import { FIELDS, valueOf } from './model/settings'
 import { refreshBoardIfOpen } from './features/board/open'
 import { makeColors } from './make-colors.js'
 import { operatorMarked, watchMarker } from './features/status/operator'
-import { registerStatus, type StatusLineMode } from './features/status/register'
+import { registerStatus, startTips, type StatusLineMode } from './features/status/register'
 import { registerAgents } from './features/agents/register'
 
 /**
@@ -91,6 +91,7 @@ export function register(on: On, options: PluginOptions) {
     await startSettings($)
     await startBoard($)
     await startReader($, cfg.readerShowFiles)
+    await startTips($)
     facts.operatorOn = facts.manualOperator === await $.session.id() || await operatorMarked($)
     watchMarker($)
     void refreshBoardIfOpen($)

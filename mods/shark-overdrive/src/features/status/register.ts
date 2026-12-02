@@ -2,10 +2,11 @@ import { refreshBoardIfOpen } from '../board/open'
 import { facts } from '../session-facts'
 import { operatorMarked } from './operator'
 import { prettyModel } from '../../model/format'
-import { TIPS, pastFor, verbFor } from '../../model/words'
+import { readTips } from '../../kit/tips'
+import { pastFor, verbFor } from '../../model/words'
 import { RESET, sgr } from '../../ui/ansi'
 import { ACCENT, AMBER, CORAL, MUTED, STEEL, TRACK } from '../../ui/palette'
-import type { On } from 'claude-code'
+import type { EngineInterface, On } from 'claude-code'
 export type StatusLineMode = 'shark' | 'shark+command' | 'command'
 type StatusOptions = { statusLine: StatusLineMode; spinnerVerbs: boolean; tips: boolean }
 
@@ -40,7 +41,13 @@ const costText = () => (costUsd === undefined ? '' : `  ${sgr(MUTED)}$${costUsd.
 const markText = () =>
   `${sgr(ACCENT)}▲ shark${RESET}  ${modeText()}  ${contextBar()}${modelText()}${costText()}`
 
+let tips: string[] = []
 let tipIndex = 0
+
+/** Reads the tips from the kit for the session. */
+export async function startTips($: EngineInterface) {
+  tips = await readTips($)
+}
 
 /** Registers the status line, the spinner words, the tips and the session facts that the status line shows. */
 export const registerStatus = (on: On, cfg: StatusOptions) => {
@@ -118,8 +125,9 @@ export const registerStatus = (on: On, cfg: StatusOptions) => {
   )
 
   if (cfg.tips) on('ui.tip', () => {
-    const at = tipIndex % TIPS.length
+    if (tips.length === 0) return { id: null }
+    const at = tipIndex % tips.length
     tipIndex += 1
-    return { id: `shark-rule-${at}`, text: TIPS[at] ?? TIPS[0]! }
+    return { id: `shark-rule-${at}`, text: tips[at] ?? tips[0]! }
   })
 }

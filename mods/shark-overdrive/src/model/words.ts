@@ -10,15 +10,3 @@ const wordHash = (word: string) => {
 export const verbFor = (word: string, step: number) => VERBS[(wordHash(word) + step) % VERBS.length] ?? word
 /** Gives the past-tense verb for the line that closes a turn. */
 export const pastFor = (word: string) => PAST[wordHash(word) % PAST.length] ?? word
-
-/** The shark working rules, one line each. */
-export const TIPS = [
-  'shark: never git stash. A stash in a shared tree takes the work of another agent.',
-  'shark: never --no-verify. The hooks are the gate.',
-  'shark: one reason for each commit. A refactor never shares a commit with a behaviour change.',
-  'shark: run the scoped gate for each change; the full gate one time, last.',
-  'shark: a known defect gets a failing regression test first, then the fix.',
-  'shark: measure a baseline before you add complexity.',
-  'shark: a report names the gate that ran and each file not committed.',
-  'shark: ask the design question before the build, with one recommendation.',
-]
