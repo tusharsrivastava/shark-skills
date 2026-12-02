@@ -56,7 +56,7 @@ function main() {
   process.stdin.on("end", async () => {
     try {
       const input = JSON.parse(raw);
-      await handle(input).catch(() => null); // a record that cannot be written does not hide the context
+      await handle(input).catch(() => null);
       const context = await contextOf(input);
       if (context) process.stdout.write(JSON.stringify(context));
     } catch {

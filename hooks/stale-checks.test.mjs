@@ -246,7 +246,6 @@ describe("the commit gate", () => {
     });
   });
 
-  // Q1b (D-20261201-f6e4): a red run in an unknown folder puts the record of this repository in doubt.
   describe("a doubt: a red run in a folder that shark does not know", () => {
     const UNKNOWN = 'cd "$W" && pytest';
     const doubtful = (dir) => (recordTestRun(dir, UNKNOWN, "==== 1 failed, 2 passed in 0.1s ====", { exit: "failed" }), dir);

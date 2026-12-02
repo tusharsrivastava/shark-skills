@@ -2376,7 +2376,6 @@ describe("what a test run covers", () => {
       assert.equal(lastTestRun(loadProject(dir)).failing, false);
     });
 
-    // Q1b (D-20261201-f6e4): a red run in an unknown folder is a doubt, shown as a red run with no test result.
     test("a doubt is red with its command, the grade shows it, and a dismissal ends it with its reason", () => {
       const dir = gate("go test ./...");
       ok(dir, "go test ./...", GO);

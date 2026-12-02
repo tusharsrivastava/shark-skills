@@ -65,7 +65,6 @@ test("a red run in an unknown folder is told at once and not recorded", () => {
   }
 });
 
-// Q1b (D-20261201-f6e4): the red run in an unknown folder puts the record of the hook's own repository in doubt.
 const doubts = (dir) => Object.values(record(dir).runs).filter((run) => run.doubt);
 
 test("a red run in an unknown folder writes one doubt: its command, its time and no folder", () => {
