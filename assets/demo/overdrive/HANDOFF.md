@@ -4,6 +4,7 @@
 
 - Make the split tests pass: `splitEvenly` loses the leftover cents.
 - Then add currency codes to `formatMoney`.
+- Then a ledger summary per month.
 
 ## Waiting on the user
 
@@ -11,4 +12,10 @@
 
 ## Queue
 
-- `toCents` accepts "1.234" and drops the third digit without a warning.
+None.
+
+## Backlog
+
+- A CSV export of the ledger.
+- Receipts as PDF.
+- Mixed currencies, once the currency decision is made.
