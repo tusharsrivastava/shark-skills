@@ -6,6 +6,7 @@ import { registerDiagrams } from './features/diagrams/register'
 import { registerReader, startReader } from './features/reader/register'
 import { registerBoard, startBoard } from './features/board/register'
 import { parseSections } from './model/board'
+import { FIELDS, valueOf } from './model/settings'
 import { refreshBoardIfOpen } from './features/board/open'
 import { makeColors } from './make-colors.js'
 import { operatorMarked, watchMarker } from './features/status/operator'
@@ -50,23 +51,19 @@ const { theme, problems } = makeColors({
 const LOOK: ThemeSetArgs = { colors: theme }
 
 export const config = (options: PluginOptions) => {
-  const bool = (key: string, fallback: boolean) => (typeof options[key] === 'boolean' ? (options[key] as boolean) : fallback)
-  const pick = <T extends string>(key: string, allowed: readonly T[], fallback: T): T => {
-    const value = options[key]
-    return typeof value === 'string' && (allowed as readonly string[]).includes(value) ? (value as T) : fallback
-  }
+  const value = (key: string) => valueOf(FIELDS.find(field => field.key === key)!, options[key])
   return {
-    statusLine: pick<StatusLineMode>('statusLine', ['shark', 'shark+command', 'command'], 'shark'),
-    spinnerVerbs: bool('spinnerVerbs', true),
-    tips: bool('tips', true),
-    theme: pick('theme', ['deep-water', 'off'] as const, 'deep-water'),
-    panesOnStartup: bool('panesOnStartup', false),
-    dockSections: typeof options.dockSections === 'string' ? options.dockSections : 'session,health,waiting',
-    icons: pick('icons', ['nerd', 'plain'] as const, 'nerd'),
-    renderDiagrams: bool('renderDiagrams', true),
-    reader: pick('reader', ['auto', 'typeset', 'text'] as const, 'auto'),
-    readerShowFiles: bool('readerShowFiles', true),
-    layout: pick('layout', ['auto', 'compact', 'wide', 'mini'] as const, 'auto'),
+    statusLine: value('statusLine') as StatusLineMode,
+    spinnerVerbs: value('spinnerVerbs') as boolean,
+    tips: value('tips') as boolean,
+    theme: value('theme') as 'deep-water' | 'off',
+    panesOnStartup: value('panesOnStartup') as boolean,
+    dockSections: value('dockSections') as string,
+    icons: value('icons') as 'nerd' | 'plain',
+    renderDiagrams: value('renderDiagrams') as boolean,
+    reader: value('reader') as 'auto' | 'typeset' | 'text',
+    readerShowFiles: value('readerShowFiles') as boolean,
+    layout: value('layout') as 'auto' | 'compact' | 'wide' | 'mini',
   }
 }
 

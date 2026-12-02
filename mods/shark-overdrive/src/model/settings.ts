@@ -10,6 +10,8 @@ export type Field = {
   kind: 'pick' | 'toggle' | 'number'
   choices: readonly string[]
   fallback: Value
+  /** `true`: any string is a valid value, and `choices` only lists the ones that the pane offers. */
+  anyText?: true
 }
 
 /** The fields in the order the pane shows them: by group, each group's keys in a run. */
@@ -21,7 +23,7 @@ export const FIELDS: readonly Field[] = [
   { key: 'icons', label: 'Icons', group: 'look', kind: 'pick', choices: ['nerd', 'plain'], fallback: 'nerd' },
   { key: 'panesOnStartup', label: 'Open at start', group: 'panel', kind: 'toggle', choices: ['on', 'off'], fallback: false },
   { key: 'layout', label: 'Layout', group: 'panel', kind: 'pick', choices: ['auto', 'compact', 'wide', 'mini'], fallback: 'auto' },
-  { key: 'dockSections', label: 'Blocks', group: 'panel', kind: 'pick', choices: ['session,health,waiting', 'session,waiting,health', 'health,waiting,session', 'waiting,health,session', 'waiting,session', 'waiting,health,lanes,session'], fallback: 'session,health,waiting' },
+  { key: 'dockSections', label: 'Blocks', group: 'panel', kind: 'pick', choices: ['session,health,waiting', 'session,waiting,health', 'health,waiting,session', 'waiting,health,session', 'waiting,session', 'waiting,health,lanes,session'], fallback: 'session,health,waiting', anyText: true },
   { key: 'reader', label: 'Document reader', group: 'work', kind: 'pick', choices: ['auto', 'typeset', 'text'], fallback: 'auto' },
   { key: 'readerShowFiles', label: 'Show files in it', group: 'work', kind: 'toggle', choices: ['on', 'off'], fallback: true },
   { key: 'renderDiagrams', label: 'Draw diagrams', group: 'work', kind: 'toggle', choices: ['on', 'off'], fallback: true },
@@ -38,4 +40,12 @@ export const fieldKey = (i: number) => FIELD_KEYS[i] ?? ''
 export const nextChoice = (field: Field, current: string) => {
   const at = field.choices.indexOf(current)
   return field.choices[(at + 1) % field.choices.length] ?? current
+}
+
+/** Gives the value of a field from a raw option: the option when its type and choice are valid, else the field's default. */
+export const valueOf = (field: Field, raw: unknown): Value => {
+  if (field.kind === 'toggle') return typeof raw === 'boolean' ? raw : field.fallback
+  if (field.kind === 'number') return typeof raw === 'number' ? raw : field.fallback
+  if (typeof raw !== 'string') return field.fallback
+  return field.anyText === true || field.choices.includes(raw) ? raw : field.fallback
 }
