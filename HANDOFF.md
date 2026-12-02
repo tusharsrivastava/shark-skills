@@ -15,12 +15,14 @@ Last edited: 2026-12-02 04:53 IST
 
 ## Queue
 
-1. **A red run in an unknown folder is not recorded** (`cd "$W" && node --test`): an older green stands after it. shark tells the LLM once; the record and the gate stay silent. Real use: 69 of 1,058 real runs (D-20261201-f6e4).
+None. The last known defect (a red run in an unknown folder) closed on 2026-12-02: the reader resolves a literal assignment, and any other unknown-folder red puts the record in doubt (D-20261201-f6e4, D-20261202-0ba2).
 
 ## Backlog
 
 1. **Ship status in the SESSION block** (D-20261201-4b30): `shipped <version>`, `shippable <next version>`, `do not ship` with the first reason, in place of the `next` row. The kit computes it from a closed table. First item after the 0.4.0 merge.
 2. **Long hostile text**: `! ! !` and `{ { {` still take quadratic time in the step reader.
+3. **Fuzz the step reader** (fast-check, test-only dev dependency): a property test on `stepsOf` in `skills/code-health/scripts/shell.mjs` with generated commands. Rules: it never throws, its time grows at most linearly with the length, and no step gets a folder other than the one bash gives (an unsure step stays unknown). It makes item 2 a failing test first.
+4. **Timed tests fail under load**: the two "100000 characters in under 1 s" tests in `skills/code-health/scripts/shell.test.mjs:294` take about 600 ms alone (60 % of the limit) and 2.6 to 2.9 s while other tests run; `mods/shark-overdrive/tests/grade-follow.test.tsx` hit its 5 s limit once under load. Test the time ratio between 10,000 and 100,000 characters in place of a fixed limit, and give the grade-follow test a mocked clock or more room.
 
 ## Left open on purpose
 
