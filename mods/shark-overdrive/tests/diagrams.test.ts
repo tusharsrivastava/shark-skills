@@ -14,6 +14,22 @@ describe('parseFlow', () => {
     '  classDef bad fill:#f00',
   ].join('\n')
 
+  test('a quoted label keeps brackets, braces and parentheses as text, in each shape (seen 2026-12-02)', async () => {
+    const f = parseFlow([
+      'flowchart TD',
+      '  A["splitEvenly(cents, parts)"] --> G{"share = {floor}?"}',
+      '  G -- "no" --> H["[333, 333, 333]<br/>sum 999"]',
+      '  H --> R("(round) text") --> X(("[x]"))',
+    ].join('\n'))
+    expect(f?.nodes.map(n => [n.id, n.shape, n.label])).toEqual([
+      ['A', 'box', 'splitEvenly(cents, parts)'],
+      ['G', 'diamond', 'share = {floor}?'],
+      ['H', 'box', '[333, 333, 333]<br/>sum 999'],
+      ['R', 'round', '(round) text'],
+      ['X', 'circle', '[x]'],
+    ])
+  })
+
   test('nodes with shapes and labels, edges with labels, the dotted edge back to the start', async () => {
     const f = parseFlow(chain)
     expect(f?.direction).toBe('TD')

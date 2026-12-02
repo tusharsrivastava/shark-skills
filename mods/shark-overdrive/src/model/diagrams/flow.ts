@@ -12,7 +12,7 @@ export type Flow = { direction: string; nodes: FlowNode[]; edges: FlowEdge[] }
 const HEADER = /^(flowchart|graph)\b\s*(TD|TB|BT|LR|RL)?/i
 const SKIP = /^(%%|classDef\b|class\b|style\b|linkStyle\b|subgraph\b|end\b|click\b|direction\b)/
 const OP = /\s*(?:-->|==>|-\.->|---)\s*/
-const NODE = /^([A-Za-z_][\w-]*)\s*(?:\[\[?([^\]]*?)\]?\]|\(\(([^)]*)\)\)|\(([^)]*)\)|\{([^}]*)\}|>([^\]]*)\])?\s*$/
+const NODE = /^([A-Za-z_][\w-]*)\s*(?:\[\[?("[^"]*"|[^\]]*?)\]?\]|\(\(("[^"]*"|[^)]*)\)\)|\(("[^"]*"|[^)]*)\)|\{("[^"]*"|[^}]*)\}|>("[^"]*"|[^\]]*)\])?\s*$/
 
 const unquote = (s: string) => s.trim().replace(/^"(.*)"$/, '$1')
 
