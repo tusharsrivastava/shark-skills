@@ -5,7 +5,7 @@
   </picture>
 </p>
 
-<p align="center"><b>Running Claude Code like an engineering team: one operator, parallel lanes, audited merges.</b></p>
+<p align="center"><b>Turn your Claude Code into a lean, mean coding machine.</b></p>
 
 <p align="center">
   <a href="https://github.com/tusharsrivastava/shark-skills/stargazers"><img alt="GitHub stars" src="https://img.shields.io/github/stars/tusharsrivastava/shark-skills?style=flat&color=0e7490"></a>
@@ -16,7 +16,7 @@
 
 <p align="center">
   <a href="#installation-2-minute-setup">Install</a> •
-  <a href="#see-it-in-action">Side pane</a> •
+  <a href="#see-it-in-action">Shark Overdrive</a> •
   <a href="#why-shark-exists">Why <b>shark</b></a> •
   <a href="#reference">Reference</a> •
   <a href="#contributing">Contributing</a>
@@ -24,26 +24,78 @@
 
 ---
 
-**My Claude Code setup for building real features with a team of agents.**
+**My Claude Code setup for building real features with a team of agents.** **shark** is what I ended up with after
+building a production system this way. Every rule in here exists because breaking it cost me hours. Steal them.
+Change them. Make them stricter for your project.
 
-Using a single Claude Code session for a small fix works fine. Using it for a real feature usually turns into a mess
-of conflicting edits, silently dropped rules during merges, half-baked bug patches, and a giant commit at the end.
+One Claude Code session is sufficient for a small fix. For a feature that changes many modules, more agents do
+not solve the problem. Parallel agents overwrite each other's files. An agent makes a failing test pass because it
+deletes the test. An agent reports a bug as fixed, but the bug is still there. Parallel agents with no shared plan
+just make code messier, faster.
 
-Throwing more agents at it doesn't fix that on its own. Parallel agents with no shared plan just make code messier, faster.
+Most agent kits control the agent with prompts. **shark** (18 skills, 8 agents, 6 hooks) adds scripts and hooks that
+check the result. A statement in the chat does not pass these checks. shark is also for the work after the
+first release: debugging, review and maintenance of production code. What shark adds:
 
-**shark** is what I ended up with after building a production system this way.
+- **Agentic debugging.** [`shark:code-debugger`](./agents/code-debugger.md) runs your program in a step-through
+  debugger (Python, JS/TS, Go, Rust, Java, .NET, C/C++) through the `mcp-debugger` MCP server. It sets breakpoints
+  and records the values at each breakpoint. For a bug with two or more symptoms, the operator starts one debugger
+  for each part of the code, in parallel. Each report gives the root cause, a failing regression test and a fix
+  spec. `rca-gate.mjs` refuses a report that has an open question.
+- **A history that `git bisect` can search.** [`/shark:commit-blocks`](./skills/commit-blocks/SKILL.md) splits the
+  working tree into conventional commits, with one reason for each commit. A refactor and a behaviour change never
+  share a commit. `verify-staged.mjs` runs the tests on each commit in a temporary worktree. `split-check.mjs` makes
+  sure that the split lost no line. When a defect gets to production, `git bisect` finds the commit that caused it.
+- **Review with proof.** [`/shark:review`](./skills/review/SKILL.md) starts a new `shark:reviewer` agent that did
+  not write the change. Each Blocker must have a proof, and a second reviewer tries to refute each Blocker.
+  `review-gate.mjs` refuses a verdict that the findings do not support. The reviewer approves a change only when it
+  makes the code health better. A calibration log records your decisions on past findings, and the next review
+  uses them.
+- **Senior roles.** [`shark:lead-engineer`](./agents/lead-engineer.md) merges the parallel branches. It checks each
+  branch against the round contract: a short plan, written before the work splits, that gives each shared name one
+  owner file. It corrects the errors of each branch and runs the fast gate (`gate:fast`) one time.
+  [`shark:architect`](./agents/architect.md) does a read-only review of a design and its math. It runs on Opus and
+  costs more, so the operator starts it only for a design question that blocks the work.
+- **Readable code.** [`shark:code-writer`](./agents/code-writer.md) follows the rules of
+  [`/shark:code-authoring`](./skills/code-authoring/SKILL.md). Names, small functions and types give the meaning of
+  the code, and explanation comments are not permitted. Each doc comment has one short format, with a usage example.
+  When the same logic fits in fewer lines, the writer uses fewer lines, if the complexity and the reading time do
+  not increase. The code-health review measures the cyclomatic complexity (CCN) of each new or changed function
+  with Lizard. A CCN above 10 gives a warning, and a CCN above 20 blocks the merge. Security analyzers (Opengrep,
+  gosec, bandit) and your architecture tool (dependency-cruiser, import-linter or depguard) run in the same review.
+- **A commit gate.** The `stale-checks` hook refuses the first `git commit` when a source file changed after
+  the last code-health review. It also refuses it when no test ran on this code. The refusal gives the command to run. The
+  `test-results` hook records each test run, so a statement such as "all tests pass" in the chat does not satisfy
+  the gate.
+- **A workspace for many repositories.** Run `/shark:init` in a folder that is not a git repository. It makes a
+  workspace with one `AGENTS.md` for the rules of all repositories. Each repository keeps its own `AGENTS.md` for its
+  commands, gates and secrets, and it also works when you open it alone.
+- **Tested skills.** 20 eval cases test the text of the skills and agents. CI runs `evals/attest.mjs verify`, and the
+  check fails when a skill, an agent or a hook changed after the last eval run.
 
-The main session becomes the **operator**. It does small, clear changes itself; for larger work it briefs the
-subagents, checks what they hand back, and talks to you. Lanes build in parallel against one shared contract. Every merge gets audited, and every bug
-gets a root cause before it gets a fix.
+**shark-overdrive** (Claude Code only) adds a side pane next to the chat. The pane shows the code-health grade, the
+last test run and the changed files. A failing test, a security error or a check that did not run caps the grade at
+C. The pane, the CLI and CI calculate the grade with the same script (`health.mjs grade`). The Project tab shows the
+open questions for the owner, the next tasks and the backlog. A Markdown reader draws your design documents in the
+terminal, with their diagrams, and you can comment on each section. [See it in action](#see-it-in-action).
 
-Every rule in here exists because breaking it cost me hours. Steal them. Change them. Make them stricter for your
-project.
+**Who it is for**
+
+| Reader | Problem | What shark does |
+| --- | --- | --- |
+| Engineer | Parallel agents overwrite each other's files, and the merge takes hours. | It writes a contract before the split. One lead engineer merges the branches and runs the gate one time. |
+| Tech lead or CTO | Pull requests of thousands of lines that nobody can review. | It makes small commits that each pass the tests, and a review with proof. It records each decision in `.shark/decisions.jsonl`. One `.claude/settings.json` enables shark for the whole team. |
+| Vibe coder | The fix for one bug causes two new bugs. | It writes a failing test before each fix. The commit gate refuses code that no test ran on. |
+
+**Limit.** shark does not improve a small fix. I measured an early version (0.2.0) on 22 bugs from open-source
+projects, with one run for each bug. The maintainers' regression tests graded each fix. shark fixed the same number
+of bugs as plain Claude Code (9 of 22) and cost 71 % more. My bench notes call it "plain Claude with extra steps".
+Because of this, the operator now does a small fix in the main session and starts agents only for larger work.
 
 What is new in 0.4.0, what changed and the known limits: see the
 [release notes](https://github.com/tusharsrivastava/shark-skills/releases/tag/v0.4.0).
 
-## See It in Action
+## See it in action
 
 <p align="center">
   <img alt="shark-overdrive: the side pane grades the code A+, a design document opens in the reader with its diagrams, two failing tests drop the grade to C, Claude fixes them and the grade goes back to A+, then a waiting decision goes to the prompt" src="assets/overdrive.gif" width="100%">
@@ -53,15 +105,15 @@ What is new in 0.4.0, what changed and the known limits: see the
 
 What happens in those 59 seconds:
 
-1. **`/shark-pane` docks the board.** **Code health** grades the project (quality, architecture, security, known
-   issues, tests). **Project** has three tabs: **Questions** lists the decisions that only you can make, **Todo**
-   the next tasks, **Backlog** the wishes. **Session** shows tool activity, the last gate and the changed files.
+1. **`/shark-pane` docks the board.** Code health grades the project (quality, architecture, security, known
+   issues, tests). Project has three tabs: Questions lists the decisions that only you can make, Todo
+   the next tasks, Backlog the wishes. Session shows tool activity, the last gate and the changed files.
 2. **"show me docs/design.md" opens the reader.** The flowchart, the tables, a rule board and a timeline are drawn
    in the terminal, and a band lets you comment section by section.
-3. **"run the tests": 2 of 6 fail.** shark records the run, and the grade drops to **C**. A
+3. **"run the tests": 2 of 6 fail.** shark records the run, and the grade drops to C. A
    security error, an architecture break, an over-complex function or a check that did not run caps the grade in the
    same way.
-4. **Claude fixes the bug and runs the tests again: 6 of 6.** The grade goes back to **A+**. The demo project has a
+4. **Claude fixes the bug and runs the tests again: 6 of 6.** The grade goes back to A+. The demo project has a
    row for each check (`analyze:full` and `arch:check`), so no check is missing.
 5. **Press `1` in Questions.** The prompt now asks Claude to explain that decision: the options, the trade-offs, and
    a recommendation. Press `a` instead to answer it.
@@ -195,7 +247,7 @@ When a skill says "run `gate:fast`", this is the line it runs.
 > [!TIP]
 > When shark leads, `/shark:init` puts `/shark:operator` in your project file as the session harness, with the line
 > `shark-operator-start: on`. The kit then loads it at the start of each session. You don't need to type it every
-> time, and your session becomes a full-fledged engineering team. Already use your own orchestration loop? Keep it
+> time: each session starts with the operator, which plans the work and briefs the agents. Already use your own orchestration loop? Keep it
 > in charge: `/shark:init` writes `shark-operator-start: off`, and **shark** stays on call.
 
 <details>
@@ -239,45 +291,47 @@ Merge the sections into it. Claude Code only reads `AGENTS.md` when there's no `
 
 </details>
 
-### 3. That's it. You're running a team now.
+### 3. Start a new session
 
-## Why **shark** Exists
+The operator loads by itself and takes your first request.
+
+## Why shark exists
 
 Before building **shark**, I built [baseline](https://github.com/friedbotstudio/baseline), but it became too bulky
-for newer and improved coding models. **shark** skills are lean, and they scale in parallel without impacting the
+for newer and improved coding models. **shark** skills are lean, and they scale in parallel without hurting the
 code quality I yearn for.
 
 **shark** turns your harness into a lean, mean coding machine.
 
-### #1: The Agents Stepped On Each Other
+### #1: The agents stepped on each other
 
 > "Adding manpower to a late software project makes it later."
 >
 > Fred Brooks, _The Mythical Man-Month_
 
-**The Problem**: You run three agents in parallel. It looks three times faster. Then you merge. Two agents changed
+You run three agents in parallel. It looks three times faster. Then you merge. Two agents changed
 the name of the same function. A third agent made its own version of an event. The merge takes a third of your
 afternoon.
 
-**The Fix**: Write a contract before you split the work. One agent writes the round contract in 5 to 10 minutes.
+Write a contract before you split the work. One agent writes the round contract in 5 to 10 minutes.
 The contract gives each shared name one owner file. It lists each writer and each reader of each event. It sets the
-boundaries of each lane. Each lane reads the contract first. When a lane finds a shared item, it stops and reports.
-It does not decide alone.
+boundaries of each lane (one agent's share of the work). Each lane reads the contract first. When a lane finds a
+shared item, it stops and reports. It does not decide alone.
 
 - [`/shark:operator`](./skills/operator/SKILL.md) does the contract step and writes the briefs.
 - [`shark:code-writer`](./agents/code-writer.md) builds one lane in its own worktree. It writes the test first.
 - [`shark:lead-engineer`](./agents/lead-engineer.md) merges the lanes. It checks each lane against the contract.
 
-### #2: A Refactor Missed Some Business Rules
+### #2: A refactor missed some business rules
 
 > "If you don't see the use of it, I certainly won't let you clear it away."
 >
 > G.K. Chesterton, _The Thing_
 
-**The Problem**: Rules hide in small places: a guard clause, a branch in a helper, a check from an old incident. A
+Rules hide in small places: a guard clause, a branch in a helper, a check from an old incident. A
 rewrite or a merge removes one of them. All the tests still pass. You find the problem in production.
 
-**The Fix**: Write your invariants one time. Then check each diff against them. Do not remove a rule until you know
+Write your invariants one time. Then check each diff against them. Do not remove a rule until you know
 why it is there.
 
 - [`shark:invariant-guard`](./agents/invariant-guard.md) compares a diff with your `## Invariants`. It reports each
@@ -297,58 +351,56 @@ why it is there.
 
 </details>
 
-### #3: Production Is On Fire And You're On The Call
+### #3: Production is on fire and you're on the call
 
 > "Quit thinking and look."
 >
 > David J. Agans, _Debugging: The 9 Indispensable Rules_
 
-**The Problem**: You ask an agent to fix a bug. The agent reads the code and makes a guess. It changes the code at
+You ask an agent to fix a bug. The agent reads the code and makes a guess. It changes the code at
 the symptom. Two days later, the bug occurs again with a new stack trace.
 
-**The Fix**: Find the cause first. Fix it second. Two different agents do these two tasks.
+Find the cause first. Fix it second. Two different agents do these two tasks.
 
 [`shark:code-debugger`](./agents/code-debugger.md) runs your program in a real step-through debugger (Python,
 JS/TS, Go, Rust, Java, .NET, C/C++). It records the real values. It gives you three items: the root cause, a
 failing regression test, and a fix spec. Then `shark:code-writer` changes the production code.
 
-A bug report with one symptom takes the direct path: a failing test first, then the fix. A report with two or more
-symptoms, or a defect in twin code paths, gets more. The operator writes the properties that the report breaks,
-plus four default properties (scope isolation, guard preservation, twin equivalence, input forms). It splits them
-into zones, and one `shark:code-debugger` investigates each zone in parallel, in its own copy of the repository. A
-merge debugger combines the zones and closes the spec with [`/shark:solution-spec`](./skills/solution-spec/SKILL.md):
-each behaviour decision is a row with a test. Then a Sonnet `shark:code-writer` builds it. Scripts check each step:
-`rca-gate.mjs` refuses an RCA with an open cell or an open spec.
+A bug report with one symptom takes the direct path: a failing test first, then the fix. A bug with several
+symptoms gets several debuggers, one for each part of the code, each in its own copy of the repository. One more
+debugger combines their findings into a spec with [`/shark:solution-spec`](./skills/solution-spec/SKILL.md): one
+test for each behaviour. Then a Sonnet `shark:code-writer` builds it. A script (`rca-gate.mjs`) refuses the report
+while a question is still open.
 
 [`/shark:debug-rca`](./skills/debug-rca/SKILL.md) contains the method. You can also use it yourself.
 
-### #4: One Giant Commit At The End
+### #4: One giant commit at the end
 
 > "Make the change easy (warning: this may be hard), then make the easy change."
 >
 > Kent Beck
 
-**The Problem**: An agent works for a long time. It changes the structure of the code and adds three behaviours.
+An agent works for a long time. It changes the structure of the code and adds three behaviours.
 All of it goes into one commit of 4,000 lines. Nobody can review it. You cannot revert one part of it. `git bisect`
 cannot find the bad change.
 
-**The Fix**: Change the structure first, in its own commit. Then change the behaviour, in a different commit.
+Change the structure first, in its own commit. Then change the behaviour, in a different commit.
 
 [`/shark:commit-blocks`](./skills/commit-blocks/SKILL.md) splits the working tree into conventional commits. Each
 commit has one reason. A refactor and a behaviour change never share a commit. A script checks that each commit
-passes the gate, that each `refactor:` commit keeps the tests, and that the split lost no line. Thus `git bisect`
+passes the gate, that each `refactor:` commit keeps the tests, and that the split lost no line. So `git bisect`
 works on your history. A commit that already holds many reasons can be split after the fact.
 
-### #5: Hours Spent Finding One Blocker At A Time
+### #5: Hours spent finding one blocker at a time
 
 > "How does a project get to be a year late? ... One day at a time."
 >
 > Fred Brooks, _The Mythical Man-Month_
 
-**The Problem**: The agent runs the slow end-to-end flow. It finds one failure and fixes it. Then it runs the flow
+The agent runs the slow end-to-end flow. It finds one failure and fixes it. Then it runs the flow
 again and finds the next failure. Each cycle takes 20 minutes. The estimate grows by hours, and nobody sees it.
 
-**The Fix**: Find all the known defects first, with one static scan. Then fix them in rounds.
+Find all the known defects first, with one static scan. Then fix them in rounds.
 
 - [`/shark:goal-loop`](./skills/goal-loop/SKILL.md) sorts the failing scenarios and writes the contract. It fixes
   them in lanes, merges one time, and runs the flow again.
@@ -361,12 +413,11 @@ again and finds the next failure. Each cycle takes 20 minutes. The estimate grow
 
 ### Summary
 
-AI made writing code cheap, but the engineering is still expensive. With **shark**, you can build production-grade
-systems with confidence: systems that are well written, well documented, and easy to debug when production is on
-fire. That's not vibe coding. That's real engineering. It is my decade of experience building and maintaining
-production-scale systems, distilled into this setup.
+AI made writing code cheap, but the engineering is still expensive. shark is for the expensive part: code that a
+human can read, and that is easy to debug when production is on fire. It is what a decade of building and
+maintaining production-scale systems taught me, in one setup.
 
-## What Guards Your Commits
+## What guards your commits
 
 These checks run when your project opted in to code-health: an `analyze:file` or `analyze:diff` row in `## Commands`
 (`/shark:init` adds it). The setting `hook.review: off` in `## Quality budgets` turns off the review notice and the
