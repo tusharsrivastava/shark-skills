@@ -57,7 +57,8 @@ export type RepoGrade = {
 }
 
 // The project file's facts, as `health.mjs project --json` gives them.
-export type ProjectInfo = { root: string; repositories: Repo[]; commands: Record<string, string[]> }
+// `gradeRepos` is the repositories to grade, as the kit decides them.
+export type ProjectInfo = { root: string; repositories: Repo[]; gradeRepos: Repo[]; commands: Record<string, string[]> }
 
 // The kit's absolute paths, as `health.mjs paths --json` gives them.
 export type KitPaths = { reviewHook: string; decisionsScript: string; testsFile: string; operatorDir: string }

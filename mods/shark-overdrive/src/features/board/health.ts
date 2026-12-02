@@ -4,7 +4,7 @@ import { EMPTY_HEALTH, REVIEW_TIMEOUT_MS, healthFrom, reviewArgv, switchedScope 
 import { readHealth, updateHealth, readGrades, updateGrades } from './state'
 import { askProject } from '../../kit/project'
 import { kitPaths } from '../../kit/paths'
-import { followsGrade, reposOf } from '../../model/grades'
+import { followsGrade, rootRepos } from '../../model/grades'
 import type { Repo, RepoGrade } from '../../../types'
 
 type Engine = EngineInterface
@@ -75,7 +75,7 @@ async function gradeOne($: Engine, script: string, repo: Repo, force: boolean) {
 export async function refreshGrades($: Engine, force: boolean, only?: string) {
   const script = await findHealthScript($)
   if (script === null) return
-  const repos = reposOf(await askProject($), await $.session.root())
+  const repos = (await askProject($))?.gradeRepos ?? rootRepos(await $.session.root())
   await updateGrades($, g => ({ ...g, repos, tab: g.tab === 'overview' || repos.some(r => r.path === g.tab) ? g.tab : 'overview' }))
   const targets = only === undefined ? repos : repos.filter(r => r.path === only)
   gradeQueue = gradeQueue.then(async () => {
