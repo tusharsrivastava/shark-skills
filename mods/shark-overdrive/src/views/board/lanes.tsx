@@ -3,10 +3,10 @@ import type { Icons } from '../../ui/icons'
 import { ACCENT, CORAL, STEEL, VIOLET } from '../../ui/palette'
 import type { El, PanelSpec } from '../../ui/panel'
 import type { RenderChildren } from 'claude-code'
+/** The LANES block of the board: one row for each agent lane. */
 import type { Lane } from '../../../types'
-// ---- Lanes -----------------------------------------------------------------
 
-export type LanesData = { lanes: Lane[]; now: number; width: number }
+type LanesData = { lanes: Lane[]; now: number; width: number }
 
 const LANE_LOOK = {
   running: { colour: ACCENT, icon: 'running' },
@@ -28,6 +28,7 @@ function laneRow(el: El, I: Icons, l: Lane, i: number, d: LanesData): RenderChil
   )
 }
 
+/** Makes the LANES block from the lanes and the time now. */
 export function lanesPanel(el: El, I: Icons, d: LanesData): PanelSpec {
   const { Box, Text } = el
   const rows = d.lanes.slice(-8)
