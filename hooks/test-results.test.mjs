@@ -113,6 +113,13 @@ test("a red run in an unknown folder keeps the record of the run in the known on
   assert.deepEqual([record(cwd).runs[Object.keys(record(cwd).runs)[0]].passed, doubts(cwd).length, Object.keys(record(cwd).runs).length], [1, 1, 2]);
 });
 
+test("a red run in a folder that a literal assignment of the same command gives is recorded there, with no doubt", () => {
+  const cwd = repo();
+  const r = hook(failure(`P=${cwd}; cd "$P" && node --test`, "Exit code 1\nℹ pass 4\nℹ fail 2\n", cwd));
+  assert.deepEqual([r.status, r.stdout, doubts(cwd).length], [0, "", 0]);
+  assert.deepEqual([record(cwd).command, record(cwd).passed, record(cwd).failed], ["node --test", 4, 2]);
+});
+
 test("a run in a known folder, or a green run, gives no context", () => {
   const cwd = repo();
   const plain = mkdtempSync(join(tmpdir(), "test-results-"));
