@@ -1,4 +1,4 @@
-import { DEFAULT_SECTIONS, type Layout } from '../../model/board'
+import { DEFAULT_SECTIONS, type Layout, type Section } from '../../model/board'
 import type { EngineInterface } from 'claude-code'
 
 type Engine = EngineInterface

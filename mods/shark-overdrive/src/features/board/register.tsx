@@ -5,7 +5,7 @@ import { countCall, refreshBoard, refreshIfTested, rescanHealth } from './refres
 import { facts, modeWord } from '../session-facts'
 import { liveAgents } from '../../kit/agents'
 import { gitFacts } from '../../kit/git'
-import { answerLine, appended, backlogOf, explainAllLine, explainLine, layoutOf, startLine, todoOf, touchesStore, type Layout } from '../../model/board'
+import { answerLine, appended, backlogOf, explainAllLine, explainLine, layoutOf, startLine, todoOf, touchesStore, type Layout, type Section } from '../../model/board'
 import { prettyModel } from '../../model/format'
 import { oldestRunning, sessionLook } from '../../model/session'
 import { iconSet, type Icons } from '../../ui/icons'
