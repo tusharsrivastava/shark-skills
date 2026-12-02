@@ -40,6 +40,9 @@ gets a root cause before it gets a fix.
 Every rule in here exists because breaking it cost me hours. Steal them. Change them. Make them stricter for your
 project.
 
+What is new in 0.4.0, what changed and the known limits: see the
+[release notes](https://github.com/tusharsrivastava/shark-skills/releases/tag/v0.4.0).
+
 ## See It in Action
 
 <p align="center">
