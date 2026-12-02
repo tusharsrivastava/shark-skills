@@ -17,6 +17,7 @@
  *   health.mjs tests dismiss <run> --reason <text> [--json]
  *   health.mjs handoff [--json]
  *   health.mjs project [--json]
+  health.mjs paths [--json]
  *
  * Commands come from the `## Commands` table of AGENTS.md (or CLAUDE.md; the rows of .shark/local/AGENTS.md win): `analyze:file`, `analyze:diff`,
  * `arch:check`, `analyze:full`. A cell can hold several commands (several code spans, or `&&`). Each command writes
@@ -974,6 +975,21 @@ const fingerprintOf = (blobs) => hash([...blobs].sort().join("\n"), 24);
 /** The fingerprint of the source code that the next commit will hold: sourceFingerprint of the index. */
 export const stagedFingerprint = (project) => (project.gitDir ? fingerprintOf(stagedBlobs(project)) : null);
 
+/**
+ * The absolute paths that a reader of the kit needs: the review hook and the decisions script of the kit, and the
+ * test record and the operator markers in the git folder of this work tree.
+ */
+export function cmdPaths(project) {
+  const kit = (...parts) => fileURLToPath(new URL(join("..", "..", "..", ...parts), import.meta.url));
+  const paths = {
+    reviewHook: kit("hooks", "health-review.mjs"),
+    decisionsScript: kit("skills", "handoff", "scripts", "decisions.mjs"),
+    testsFile: testRunFile(project),
+    operatorDir: join(cacheDir(project), "operator"),
+  };
+  return { code: EXIT.CLEAN, paths, text: Object.entries(paths).map(([k, v]) => `${k}: ${v}`).join("\n") };
+}
+
 const testRunFile = (project) => join(cacheDir(project), "tests.json");
 
 /**
@@ -1595,6 +1611,7 @@ const USAGE = `usage:
   health.mjs tests dismiss <run> --reason <text> [--json]
   health.mjs handoff [--json]
   health.mjs project [--json]
+  health.mjs paths [--json]
   health.mjs rules add`;
 
 /** `file <path>`: the path made relative to the project root. */
@@ -1622,6 +1639,7 @@ const COMMANDS = {
   grade: (p, opt) => cmdGrade(p, { force: opt.force === true, cachedOnly: opt.cached === true }),
   handoff: (p) => cmdHandoff(p),
   project: (p) => cmdProject(p),
+  paths: (p) => cmdPaths(p),
   hotspots: () => ({ code: EXIT.USAGE, text: "code-health: hotspots comes in a later release (milestone M4)." }),
 };
 
@@ -1644,8 +1662,8 @@ export function main(argv, cwd = process.cwd()) {
 if (isMain(import.meta.url)) {
   const argv = process.argv.slice(2);
   const r = main(argv);
-  const { code, notVerified = [], findings = [], text = "", files, review, grade: graded, handoff, info, dismissed, status } = r;
-  if (argv.includes("--json")) process.stdout.write(JSON.stringify({ code, notVerified, findings, text, files, review, grade: graded ?? undefined, handoff, info, dismissed, status }) + "\n");
+  const { code, notVerified = [], findings = [], text = "", files, review, grade: graded, handoff, info, dismissed, status, paths } = r;
+  if (argv.includes("--json")) process.stdout.write(JSON.stringify({ code, notVerified, findings, text, files, review, grade: graded ?? undefined, handoff, info, dismissed, status, paths }) + "\n");
   else if (r.text) (r.code === EXIT.USAGE ? process.stderr : process.stdout).write(r.text + "\n");
   else if (r.code === EXIT.ANALYZER || r.code === EXIT.MISSING) process.stderr.write(`code-health: not verified: ${(r.notVerified ?? []).join("; ")}\n`);
   process.exit(r.code);

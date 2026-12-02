@@ -2537,3 +2537,33 @@ describe("what a test run covers", () => {
     });
   });
 });
+
+describe("paths --json", () => {
+  const pathsOf = (cwd) => JSON.parse(spawnSync("node", [SCRIPT, "paths", "--json"], { cwd, encoding: "utf8" }).stdout);
+
+  test("the kit scripts exist and the state files are in the git folder", () => {
+    const dir = repo({ "src/q.py": SAFE });
+    const { code, paths } = pathsOf(dir);
+    const gitDir = git(dir, "rev-parse", "--absolute-git-dir");
+    assert.equal(code, 0);
+    assert.ok(existsSync(paths.reviewHook), paths.reviewHook);
+    assert.ok(existsSync(paths.decisionsScript), paths.decisionsScript);
+    assert.equal(paths.testsFile, join(gitDir, "shark-health", "tests.json"));
+    assert.equal(paths.operatorDir, join(gitDir, "shark-health", "operator"));
+  });
+
+  test("a subfolder of the work tree gives the same paths", () => {
+    const dir = repo({ "src/q.py": SAFE });
+    assert.deepEqual(pathsOf(join(dir, "src")), pathsOf(dir));
+  });
+
+  test("a linked work tree gives its own git folder", () => {
+    const dir = repo({ "src/q.py": SAFE });
+    const linked = join(mkdtempSync(join(tmpdir(), "health-linked-")), "wt");
+    dirs.push(dirname(linked));
+    git(dir, "worktree", "add", "-q", "-b", "side", linked);
+    const { paths } = pathsOf(linked);
+    assert.equal(paths.testsFile, join(git(linked, "rev-parse", "--absolute-git-dir"), "shark-health", "tests.json"));
+    assert.notEqual(paths.testsFile, pathsOf(dir).paths.testsFile);
+  });
+});
