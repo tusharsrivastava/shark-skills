@@ -1,4 +1,4 @@
-import type { Lane } from '../types'
+import type { Lane } from '../../types'
 
 // The rows of the agents, as plain lists. A row is named by its agent's id. Before the spawn answer it has a token, so
 // that the answer, or a refusal, finds its own row. A resumed agent goes on in its row with its first start

@@ -1,10 +1,10 @@
 import type { EngineInterface, PluginOptions, Register, ThemeSetArgs } from 'claude-code'
 
 import { makeColors } from './make-colors.js'
-import { ACCENT, AMBER, CORAL, MUTED, STEEL, TRACK } from './palette'
+import { ACCENT, AMBER, CORAL, MUTED, STEEL, TRACK } from '../src/ui/palette'
 import { facts, markerIsFor, markerName, prettyModel } from './facts'
 import { registerSettings, startSettings } from './settings-pane'
-import { registerDiagrams } from './diagrams/register'
+import { registerDiagrams } from '../src/features/diagrams/register'
 import { registerReader, startReader } from './reader/register'
 import { laneEnded, laneNamed, laneStarted, parseSections, refreshBoardIfOpen, registerBoard, startBoard } from './board-pane'
 

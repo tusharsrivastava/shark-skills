@@ -2,7 +2,7 @@ import type { On } from 'claude-code'
 import { describe, expect, mock, test } from 'claude-code/testing'
 import type { Engine } from 'claude-code/testing'
 
-import { endedLanes, namedLanes, startedLanes } from '../hooks/lanes'
+import { endedLanes, namedLanes, startedLanes } from '../src/model/lanes'
 import { oldestRunning, sessionLook } from '../hooks/session-state'
 import type { Lane } from '../types'
 

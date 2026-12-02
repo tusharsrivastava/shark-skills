@@ -1,5 +1,5 @@
 import type { Activity } from '../types'
-import { ACCENT, BASELINE, DEEP } from './palette'
+import { ACCENT, BASELINE, DEEP } from '../src/ui/palette'
 
 // Sonar: tool calls per 10-second bucket, drawn as a one-row braille chart
 // (a Raster in the terminal) or as block characters elsewhere. Pure functions.

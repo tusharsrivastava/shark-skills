@@ -1,9 +1,9 @@
 import type { RenderChildren } from 'claude-code'
 
-import type { Icons } from './icons'
-import { ACCENT, AMBER, CORAL, DEEP, GREEN, MUTED, STEEL, TRACK, VIOLET } from './palette'
-import type { El, PanelSpec } from './panel'
-import { panel, rowButton, rowHover, rule } from './panel'
+import type { Icons } from '../ui/icons'
+import { ACCENT, AMBER, CORAL, DEEP, GREEN, MUTED, STEEL, TRACK, VIOLET } from '../ui/palette'
+import type { El, PanelSpec } from '../ui/panel'
+import { panel, rowButton, rowHover, rule } from '../ui/panel'
 
 // The settings pane's look, in the side panel's pattern: a top header, then one
 // framed block for each group of settings, then the Save block. Each setting is

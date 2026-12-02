@@ -1,10 +1,10 @@
 import { describe, expect, test } from 'claude-code/testing'
 
 import type { Grades, Health, RepoGrade } from '../types'
-import { ACCENT, AMBER } from '../hooks/palette'
+import { ACCENT, AMBER } from '../src/ui/palette'
 import { EMPTY_HEALTH } from '../hooks/health'
-import { iconSet } from '../hooks/icons'
-import { barCellsFor, fixIssueLine, healthModel, healthPanel, issueRows, LABEL_W, notPerformedLine, spareRows, tabRow } from '../hooks/health-view'
+import { iconSet } from '../src/ui/icons'
+import { barCellsFor, fixIssueLine, healthModel, healthPanel, issueRows, LABEL_W, notPerformedLine, spareRows, tabRow } from '../src/views/board/health'
 
 const dim = (name: string, grade: string | null, score: number | null, missing = false) => ({ name, grade, score, reason: '', ...(missing ? { missing } : {}) })
 const graded = (overall: string | null, dims = [dim('quality', 'C', 75), dim('architecture', null, null, true), dim('security', 'C', 75), dim('known issues', 'A-', 90)]): RepoGrade => ({

@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'claude-code/testing'
 
-import { parseMarkdown } from '../hooks/reader/markdown'
-import { blockTypst, escapeTypst, hashOf, inlineTypst, toSegments } from '../hooks/reader/typeset'
+import { parseMarkdown } from '../src/model/markdown'
+import { blockTypst, escapeTypst, hashOf, inlineTypst, toSegments } from '../src/views/reader/typst'
 
 const one = (md: string) => {
   const b = parseMarkdown(md).blocks[0]

@@ -1,10 +1,10 @@
 import { describe, expect, test } from 'claude-code/testing'
 
 import { answerLine, appended, explainAllLine, explainLine, handoffOf, layoutOf, parseSections, storeQuestions, touchesStore } from '../hooks/board-pane'
-import { iconSet } from '../hooks/icons'
-import { hasRoomForFooter } from '../hooks/panel'
+import { iconSet } from '../src/ui/icons'
+import { hasRoomForFooter } from '../src/ui/panel'
 import { gateText, projectPanel, widgetLine } from '../hooks/panel-views'
-import { ACCENT, AMBER, CORAL } from '../hooks/palette'
+import { ACCENT, AMBER, CORAL } from '../src/ui/palette'
 import { base64, brailleCell, sparkText } from '../hooks/sonar'
 
 // The parts that broke while the panel was built: each case is a failure seen.

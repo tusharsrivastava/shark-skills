@@ -1,12 +1,12 @@
 import type { RenderChildren, RenderElement } from 'claude-code'
 
 import type { Activity, Board, Lane, Question, TestRun } from '../types'
-import { fit, laneName, minutes, seconds } from './format'
-import { isPartial } from './health-view'
-import type { Icons } from './icons'
-import { ACCENT, AMBER, CORAL, MUTED, STEEL, VIOLET } from './palette'
-import type { El, PanelSpec } from './panel'
-import { rowButton, rule, table, tabStrip } from './panel'
+import { fit, laneName, minutes, seconds } from '../src/model/format'
+import { isPartial } from '../src/views/board/health'
+import type { Icons } from '../src/ui/icons'
+import { ACCENT, AMBER, CORAL, MUTED, STEEL, VIOLET } from '../src/ui/palette'
+import type { El, PanelSpec } from '../src/ui/panel'
+import { rowButton, rule, table, tabStrip } from '../src/ui/panel'
 import type { SessionLook } from './session-state'
 import { BUCKET_MS, chartCells, samplesOf, sparkText } from './sonar'
 

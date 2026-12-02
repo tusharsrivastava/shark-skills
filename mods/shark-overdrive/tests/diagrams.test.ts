@@ -1,8 +1,8 @@
 import { describe, expect, test } from 'claude-code/testing'
 
-import { layersOf, parseFlow } from '../hooks/diagrams/flow'
-import { barOf, parseGantt } from '../hooks/diagrams/gantt'
-import { cellOf, parseZones } from '../hooks/diagrams/zones'
+import { layersOf, parseFlow } from '../src/model/diagrams/flow'
+import { barOf, parseGantt } from '../src/model/diagrams/gantt'
+import { cellOf, parseZones } from '../src/model/diagrams/zones'
 
 describe('parseFlow', () => {
   const chain = [

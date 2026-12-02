@@ -1,8 +1,8 @@
 import type { EngineInterface } from 'claude-code'
 import { expect, test } from 'claude-code/testing'
 
-import { typesetDoc } from '../hooks/reader/compile'
-import { parseMarkdown } from '../hooks/reader/markdown'
+import { typesetDoc } from '../src/features/reader/typeset-run'
+import { parseMarkdown } from '../src/model/markdown'
 
 // Decision fa90 (review round 1, lane 6 O1): the `.typ` copy of a document is removed after the compile, also when the compile fails.
 // A plain stand-in for the parts of the engine that the compile uses: the test engine runs hooks, it has no `$.fs` to call.

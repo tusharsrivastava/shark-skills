@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'claude-code/testing'
 
-import { parseMarkdown, spansOf } from '../hooks/reader/markdown'
+import { parseMarkdown, spansOf } from '../src/model/markdown'
 
 const SPEC = [
   '# Refund spec',

@@ -1,15 +1,15 @@
 import type { RenderChildren, RenderElement } from 'claude-code'
 
-import { fit } from '../format'
-import type { Icons } from '../icons'
-import { ACCENT, AMBER, CORAL, GREEN, MUTED, SEPARATOR, STEEL, VIOLET } from '../palette'
-import type { El } from '../panel'
-import { table } from '../panel'
-import type { Flow, FlowNode } from './flow'
-import { layersOf } from './flow'
-import type { Timeline } from './gantt'
-import { barOf } from './gantt'
-import type { ZoneCell, Zones } from './zones'
+import { fit } from '../model/format'
+import type { Icons } from '../ui/icons'
+import { ACCENT, AMBER, CORAL, GREEN, MUTED, SEPARATOR, STEEL, VIOLET } from '../ui/palette'
+import type { El } from '../ui/panel'
+import { table } from '../ui/panel'
+import type { Flow, FlowNode } from '../model/diagrams/flow'
+import { layersOf } from '../model/diagrams/flow'
+import type { Timeline } from '../model/diagrams/gantt'
+import { barOf } from '../model/diagrams/gantt'
+import type { ZoneCell, Zones } from '../model/diagrams/zones'
 
 // Our own drawings of diagram fences in replies (terminal): a flowchart as
 // layered boxes, a timeline as bars on one axis, the zone board as a table.

@@ -1,7 +1,7 @@
 import type { CommandRunInput, EngineInterface, Hook, On, PluginOptions } from 'claude-code'
 
-import { iconSet } from './icons'
-import { groupPanel, savePanel, settingsHeader, type GroupName, type SettingRow, type Source } from './settings-view'
+import { iconSet } from '../src/ui/icons'
+import { groupPanel, savePanel, settingsHeader, type GroupName, type SettingRow, type Source } from '../src/views/settings'
 
 // The settings pane: `/shark-overdrive:settings`. It shows each userConfig
 // field with its value now and where that value comes from, lets the user pick

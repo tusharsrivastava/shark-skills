@@ -1,14 +1,14 @@
 import type { RenderChildren } from 'claude-code'
 
-import type { GradeDimension, Grades, Health, RepoGrade, TestRun } from '../types'
-import { gradeTone, scoreBar } from './grades'
-import { reviewedScope, scopeLook, switchedScope } from './health'
+import type { GradeDimension, Grades, Health, RepoGrade, TestRun } from '../../../types'
+import { gradeTone, scoreBar } from '../../../hooks/grades'
+import { reviewedScope, scopeLook, switchedScope } from '../../../hooks/health'
 
 export { reviewedScope }
-import { ago, fit } from './format'
-import type { Icons } from './icons'
-import { ACCENT, AMBER, CORAL, GREEN, MUTED, SEPARATOR } from './palette'
-import { hasRoomForFooter, rowButton, rowHover, tabStrip, type El, type PanelSpec } from './panel'
+import { ago, fit } from '../../model/format'
+import type { Icons } from '../../ui/icons'
+import { ACCENT, AMBER, CORAL, GREEN, MUTED, SEPARATOR } from '../../ui/palette'
+import { hasRoomForFooter, rowButton, rowHover, tabStrip, type El, type PanelSpec } from '../../ui/panel'
 
 // The Health block's drawing, one small function per part. No `$` here: the
 // board passes the data and the callbacks (keys that send prompts, tabs).
