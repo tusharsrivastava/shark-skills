@@ -5,7 +5,7 @@
   </picture>
 </p>
 
-<p align="center"><b>Turn your Claude Code into a lean, mean coding machine.</b></p>
+<p align="center"><b>Running Claude Code like an engineering team: one operator, parallel lanes, audited merges.</b></p>
 
 <p align="center">
   <a href="https://github.com/tusharsrivastava/shark-skills/stargazers"><img alt="GitHub stars" src="https://img.shields.io/github/stars/tusharsrivastava/shark-skills?style=flat&color=0e7490"></a>
@@ -33,6 +33,8 @@ exists because breaking it cost me hours. Steal them. Change them. Make them str
   <img alt="Claude Code with shark: on the left, a flowchart drawn in the chat shows the life of one request (the operator picks the direct, orchestrated or debug path; agents write, debug and merge; invariant-guard and the reviewer check the diff; commit-blocks makes one commit for each reason; the commit gate checks that the code is tested and reviewed; the kit scripts write the repository state). On the right, the shark-overdrive side pane shows the session, a code-health grade of A+ and the project backlog" src="assets/architecture.png" width="100%">
 </p>
 
+<p align="center"><b>Turn your Claude Code into a lean, mean coding machine.</b></p>
+
 One Claude Code session is sufficient for a small fix. For a feature that changes many modules, more agents do
 not solve the problem. Parallel agents overwrite each other's files. An agent makes a failing test pass because it
 deletes the test. An agent reports a bug as fixed, but the bug is still there. Parallel agents with no shared plan
@@ -42,41 +44,16 @@ Most agent kits control the agent with prompts. **shark** (18 skills, 8 agents, 
 check the result. A statement in the chat does not pass these checks. shark is also for the work after the
 first release: debugging, review and maintenance of production code. What shark adds:
 
-- **Agentic debugging.** [`shark:code-debugger`](./agents/code-debugger.md) runs your program in a step-through
-  debugger (Python, JS/TS, Go, Rust, Java, .NET, C/C++) through the `mcp-debugger` MCP server. It sets breakpoints
-  and records the values at each breakpoint. For a bug with two or more symptoms, the operator starts one debugger
-  for each part of the code, in parallel. Each report gives the root cause, a failing regression test and a fix
-  spec. `rca-gate.mjs` refuses a report that has an open question.
-- **A history that `git bisect` can search.** [`/shark:commit-blocks`](./skills/commit-blocks/SKILL.md) splits the
-  working tree into conventional commits, with one reason for each commit. A refactor and a behaviour change never
-  share a commit. `verify-staged.mjs` runs the tests on each commit in a temporary worktree. `split-check.mjs` makes
-  sure that the split lost no line. When a defect gets to production, `git bisect` finds the commit that caused it.
-- **Review with proof.** [`/shark:review`](./skills/review/SKILL.md) starts a new `shark:reviewer` agent that did
-  not write the change. Each Blocker must have a proof, and a second reviewer tries to refute each Blocker.
-  `review-gate.mjs` refuses a verdict that the findings do not support. The reviewer approves a change only when it
-  makes the code health better. A calibration log records your decisions on past findings, and the next review
-  uses them.
-- **Senior roles.** [`shark:lead-engineer`](./agents/lead-engineer.md) merges the parallel branches. It checks each
-  branch against the round contract: a short plan, written before the work splits, that gives each shared name one
-  owner file. It corrects the errors of each branch and runs the fast gate (`gate:fast`) one time.
-  [`shark:architect`](./agents/architect.md) does a read-only review of a design and its math. It runs on Opus and
-  costs more, so the operator starts it only for a design question that blocks the work.
-- **Readable code.** [`shark:code-writer`](./agents/code-writer.md) follows the rules of
-  [`/shark:code-authoring`](./skills/code-authoring/SKILL.md). Names, small functions and types give the meaning of
-  the code, and explanation comments are not permitted. Each doc comment has one short format, with a usage example.
-  When the same logic fits in fewer lines, the writer uses fewer lines, if the complexity and the reading time do
-  not increase. The code-health review measures the cyclomatic complexity (CCN) of each new or changed function
-  with Lizard. A CCN above 10 gives a warning, and a CCN above 20 blocks the merge. Security analyzers (Opengrep,
-  gosec, bandit) and your architecture tool (dependency-cruiser, import-linter or depguard) run in the same review.
-- **A commit gate.** The `stale-checks` hook refuses the first `git commit` when a source file changed after
-  the last code-health review. It also refuses it when no test ran on this code. The refusal gives the command to run. The
-  `test-results` hook records each test run, so a statement such as "all tests pass" in the chat does not satisfy
-  the gate.
-- **A workspace for many repositories.** Run `/shark:init` in a folder that is not a git repository. It makes a
-  workspace with one `AGENTS.md` for the rules of all repositories. Each repository keeps its own `AGENTS.md` for its
-  commands, gates and secrets, and it also works when you open it alone.
-- **Tested skills.** 20 eval cases test the text of the skills and agents. CI runs `evals/attest.mjs verify`, and the
-  check fails when a skill, an agent or a hook changed after the last eval run.
+| Feature | What it does | Enforced by |
+| --- | --- | --- |
+| **Agentic debugging** | Runs your program in a step-through debugger (Python, JS/TS, Go, Rust, Java, .NET, C/C++) and records the values at each breakpoint. A bug with two or more symptoms gets one debugger for each part of the code, in parallel. Each report gives the root cause, a failing regression test and a fix spec. | [`shark:code-debugger`](./agents/code-debugger.md) with the `mcp-debugger` MCP server. `rca-gate.mjs` refuses a report that has an open question. |
+| **A history that `git bisect` can search** | Conventional commits, with one reason for each commit. A refactor and a behaviour change never share a commit. When a defect gets to production, `git bisect` finds the commit that caused it. | [`/shark:commit-blocks`](./skills/commit-blocks/SKILL.md). `verify-staged.mjs` runs the tests on each commit in a temporary worktree. `split-check.mjs` makes sure that the split lost no line. |
+| **Review with proof** | A new agent that did not write the change reviews it. Each Blocker must have a proof, and a second reviewer tries to refute each Blocker. The reviewer approves a change only when it makes the code health better. A calibration log records your decisions on past findings, and the next review uses them. | [`/shark:review`](./skills/review/SKILL.md). `review-gate.mjs` refuses a verdict that the findings do not support. |
+| **Senior roles** | The lead engineer merges the parallel branches. It checks each branch against the round contract: a short plan, written before the work splits, that gives each shared name one owner file. It corrects the errors of each branch and runs the fast gate (`gate:fast`) one time. The architect does a read-only review of a design and its math. It runs on Opus and costs more, so the operator starts it only for a design question that blocks the work. | [`shark:lead-engineer`](./agents/lead-engineer.md), [`shark:architect`](./agents/architect.md). |
+| **Readable code** | Names, small functions and types give the meaning of the code, and explanation comments are not permitted. Each doc comment has one short format, with a usage example. When the same logic fits in fewer lines, the writer uses fewer lines, if the complexity and the reading time do not increase. | [`/shark:code-authoring`](./skills/code-authoring/SKILL.md). The code-health review measures the cyclomatic complexity (CCN) of each new or changed function with Lizard: above 10 gives a warning, above 20 blocks the merge. Security analyzers (Opengrep, gosec, bandit) and your architecture tool (dependency-cruiser, import-linter or depguard) run in the same review. |
+| **A commit gate** | The first `git commit` is refused when a source file changed after the last code-health review, or when no test ran on this code. The refusal gives the command to run. A statement such as "all tests pass" in the chat does not satisfy the gate. | The `stale-checks` hook. The `test-results` hook records each test run. |
+| **A workspace for many repositories** | Run `/shark:init` in a folder that is not a git repository. It makes a workspace with one `AGENTS.md` for the rules of all repositories. Each repository keeps its own `AGENTS.md` for its commands, gates and secrets, and it also works when you open it alone. | [`/shark:init`](./skills/init/SKILL.md). The `deny-secrets` hook applies the secret list of the workspace and of each repository. |
+| **Tested skills** | 20 eval cases test the text of the skills and agents. | `evals/attest.mjs verify` in CI fails when a skill, an agent or a hook changed after the last eval run. |
 
 **shark-overdrive** (Claude Code only) adds a side pane next to the chat. The pane shows the code-health grade, the
 last test run and the changed files. A failing test, a security error or a check that did not run caps the grade at
@@ -86,11 +63,11 @@ terminal, with their diagrams, and you can comment on each section. [See it in a
 
 **Who it is for**
 
-| Reader | Problem | What shark does |
-| --- | --- | --- |
-| Engineer | Parallel agents overwrite each other's files, and the merge takes hours. | It writes a contract before the split. One lead engineer merges the branches and runs the gate one time. |
-| Tech lead or CTO | Pull requests of thousands of lines that nobody can review. | It makes small commits that each pass the tests, and a review with proof. It records each decision in `.shark/decisions.jsonl`. One `.claude/settings.json` enables shark for the whole team. |
-| Vibe coder | The fix for one bug causes two new bugs. | It writes a failing test before each fix. The commit gate refuses code that no test ran on. |
+| Reader           | Problem                                                                  | What shark does                                                                                                                                                                               |
+| ---------------- | ------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Engineer         | Parallel agents overwrite each other's files, and the merge takes hours. | It writes a contract before the split. One lead engineer merges the branches and runs the gate one time.                                                                                      |
+| Tech lead or CTO | Pull requests of thousands of lines that nobody can review.              | It makes small commits that each pass the tests, and a review with proof. It records each decision in `.shark/decisions.jsonl`. One `.claude/settings.json` enables shark for the whole team. |
+| Vibe coder       | The fix for one bug causes two new bugs.                                 | It writes a failing test before each fix. The commit gate refuses code that no test ran on.                                                                                                   |
 
 **Limit.** shark does not improve a small fix. I measured an early version (0.2.0) on 22 bugs from open-source
 projects, with one run for each bug. The maintainers' regression tests graded each fix. shark fixed the same number
@@ -153,11 +130,11 @@ It needs Claude Code 2.1.333 or later. On an older build, the install refuses it
 shark-overdrive puts the state of your session beside the chat, so you see it without asking
 ([see it in action](#see-it-in-action)):
 
-| Block           | What it shows                                                                                                                                                                                                                       | Keys                                                                         |
-| --------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
-| **Code health** | The grade (quality, architecture, security, known issues; any blocker, failing test or check that did not run caps it at C), the last test run, and the new issues in your changes since the session started (or only the uncommitted ones) | `d` details, `h` rescan, `v` session or live, `s` set up, `t` and `o` (several repositories) |
-| **Project**     | Three tabs. **Questions**: the open questions and "taken by default" choices in the decisions store (`.shark/decisions.jsonl`, written by `shark:handoff`). **Todo**: the Next list of `HANDOFF.md`. **Backlog**: its Backlog, which the grade never counts | `w` next tab, `1`-`9` explain a question or start an item, `e` explain all, `a` answer |
-| **Session**     | Tool activity, the last gate and its time, the changed files and the branch                                                                                                                                                         | `r` refresh                                                                  |
+| Block           | What it shows                                                                                                                                                                                                                                               | Keys                                                                                         |
+| --------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| **Code health** | The grade (quality, architecture, security, known issues; any blocker, failing test or check that did not run caps it at C), the last test run, and the new issues in your changes since the session started (or only the uncommitted ones)                 | `d` details, `h` rescan, `v` session or live, `s` set up, `t` and `o` (several repositories) |
+| **Project**     | Three tabs. **Questions**: the open questions and "taken by default" choices in the decisions store (`.shark/decisions.jsonl`, written by `shark:handoff`). **Todo**: the Next list of `HANDOFF.md`. **Backlog**: its Backlog, which the grade never counts | `w` next tab, `1`-`9` explain a question or start an item, `e` explain all, `a` answer       |
+| **Session**     | Tool activity, the last gate and its time, the changed files and the branch                                                                                                                                                                                 | `r` refresh                                                                                  |
 
 The keys work while the board has the focus (`ctrl+x tab`). When the kit is older than the mod, the header of the board
 says `unsupported kit version`, and so does the Code health block. Update the shark plugin to the same version.
@@ -454,14 +431,14 @@ commit gate. The setting `hook.grade: off` turns off the background grade.
   5 points of known issues (`grade.queued`). The **Backlog** holds wishes, and the grade never counts them. **Left
   open on purpose** holds accepted limits, each with the condition that opens it again. It is never scored.
 
-| Hook | Event | What it does |
-| --- | --- | --- |
-| [`deny-secrets`](./hooks/deny-secrets.mjs) | Before Read, Edit, MultiEdit, Write, NotebookEdit, Grep and Bash; before each `mcp-debugger` call and `show_document` | Refuses a call on a secret file of your `## Secrets` section. |
-| [`wide-commits`](./hooks/wide-commits.mjs) | Before Bash | Asks you before `gh pr create` when a commit changes 6 files or more. |
-| [`stale-checks`](./hooks/stale-checks.mjs) | Before Bash | The commit gate: `git commit`, `git push` and `gh pr create`. |
-| [`health-review`](./hooks/health-review.mjs) | Session start; end of a turn; end of `shark:code-writer` and `shark:lead-engineer` | Records the review base, tells what is not reviewed, starts the background grade. It never blocks. |
-| [`operator-start`](./hooks/operator-start.mjs) | Session start | Loads `/shark:operator` when the marker line says `on`. |
-| [`test-results`](./hooks/test-results.mjs) | After Bash, also when the command fails | Records the last test run. |
+| Hook                                           | Event                                                                                                                 | What it does                                                                                       |
+| ---------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| [`deny-secrets`](./hooks/deny-secrets.mjs)     | Before Read, Edit, MultiEdit, Write, NotebookEdit, Grep and Bash; before each `mcp-debugger` call and `show_document` | Refuses a call on a secret file of your `## Secrets` section.                                      |
+| [`wide-commits`](./hooks/wide-commits.mjs)     | Before Bash                                                                                                           | Asks you before `gh pr create` when a commit changes 6 files or more.                              |
+| [`stale-checks`](./hooks/stale-checks.mjs)     | Before Bash                                                                                                           | The commit gate: `git commit`, `git push` and `gh pr create`.                                      |
+| [`health-review`](./hooks/health-review.mjs)   | Session start; end of a turn; end of `shark:code-writer` and `shark:lead-engineer`                                    | Records the review base, tells what is not reviewed, starts the background grade. It never blocks. |
+| [`operator-start`](./hooks/operator-start.mjs) | Session start                                                                                                         | Loads `/shark:operator` when the marker line says `on`.                                            |
+| [`test-results`](./hooks/test-results.mjs)     | After Bash, also when the command fails                                                                               | Records the last test run.                                                                         |
 
 ## Reference
 
