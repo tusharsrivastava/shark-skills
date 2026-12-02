@@ -18,6 +18,10 @@ const SHARED = [
   "^skills/solution-spec/scripts/spec-check\\.mjs$",
   "^skills/commit-blocks/scripts/split-check\\.mjs$",
 ].join("|");
+const MOD = "mods/shark-overdrive/src";
+const FEATURE_REASON =
+  "A function that takes `$` cannot be passed in from the entry, because the engine follows `$` across files " +
+  "only into function declarations.";
 const TESTS = "(\\.test\\.mjs$|/testdata/|^evals/|/rules/cases/)";
 
 module.exports = {
@@ -63,6 +67,68 @@ module.exports = {
       severity: "error",
       from: { path: "^mods/([^/]+)/", pathNot: "/tests/" },
       to: { pathNot: "^mods/$1/|claude-code" },
+    },
+    {
+      name: "mod-entry-wires",
+      comment: "Only the entry and a feature import a feature.",
+      severity: "error",
+      from: { path: `^${MOD}/`, pathNot: `^${MOD}/(register\\.ts|features/)` },
+      to: { path: `^${MOD}/features/` },
+    },
+    {
+      name: "mod-features-apart",
+      comment: "A feature imports another feature only through session-facts (status and agents: see the next rules).",
+      severity: "error",
+      from: { path: `^${MOD}/features/([^/]+)/`, pathNot: `^${MOD}/features/(status|agents)/` },
+      to: { path: `^${MOD}/features/`, pathNot: `^${MOD}/features/($1/|session-facts\\.ts)` },
+    },
+    {
+      name: "mod-features-apart-status",
+      comment: `The status feature also imports board/open.ts, and nothing else of another feature. ${FEATURE_REASON}`,
+      severity: "error",
+      from: { path: `^${MOD}/features/status/` },
+      to: {
+        path: `^${MOD}/features/`,
+        pathNot: `^${MOD}/features/(status/|session-facts\\.ts$|board/open\\.ts$)`,
+      },
+    },
+    {
+      name: "mod-features-apart-agents",
+      comment: `The agents feature also imports board/lanes.ts, and nothing else of another feature. ${FEATURE_REASON}`,
+      severity: "error",
+      from: { path: `^${MOD}/features/agents/` },
+      to: {
+        path: `^${MOD}/features/`,
+        pathNot: `^${MOD}/features/(agents/|session-facts\\.ts$|board/lanes\\.ts$)`,
+      },
+    },
+    {
+      name: "mod-kit-no-draw",
+      comment: "A kit reader returns values; it does not draw.",
+      severity: "error",
+      from: { path: `^${MOD}/kit/` },
+      to: { path: `^${MOD}/(views|ui|features)/` },
+    },
+    {
+      name: "mod-views-no-engine",
+      comment: "A view draws typed data; it runs nothing.",
+      severity: "error",
+      from: { path: `^${MOD}/(views|ui)/` },
+      to: { path: `^${MOD}/(kit/|features/|register\\.ts)` },
+    },
+    {
+      name: "mod-ui-below-views",
+      comment: "A ui file is a base for the views: it never imports a view.",
+      severity: "error",
+      from: { path: `^${MOD}/ui/` },
+      to: { path: `^${MOD}/views/` },
+    },
+    {
+      name: "mod-model-pure",
+      comment: "Model files import only model files and the state types.",
+      severity: "error",
+      from: { path: `^${MOD}/model/` },
+      to: { pathNot: "^mods/shark-overdrive/(src/model/|types/)" },
     },
     {
       name: "no-circular",
