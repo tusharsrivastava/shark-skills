@@ -51,15 +51,17 @@ project.
 What happens in those 48 seconds:
 
 1. **`/shark-pane` docks the board.** **Code health** grades the project (quality, architecture, security, known
-   issues, tests). **Waiting** lists the decisions that only you can make. **Session** shows tool activity, the last
-   gate and the next task.
+   issues, tests). **Project** has three tabs: **Questions** lists the decisions that only you can make, **Todo**
+   the next tasks, **Backlog** the wishes. **Session** shows tool activity, the last gate and the changed files.
 2. **"show me docs/design.md" opens the reader.** The flowchart, the tables, a rule board and a timeline are drawn
    in the terminal, and a band lets you comment section by section.
 3. **"run the tests": 2 of 6 fail.** shark records the run, and the grade drops to **C**. A
-   security error, an architecture break or an over-complex function caps the grade in the same way.
-4. **Claude fixes the bug and runs the tests again: 6 of 6.** The grade goes back to **A+**.
-5. **Press `1` in Waiting.** The prompt now asks Claude to explain that decision: the options, the trade-offs, and a
-   recommendation. Press `a` instead to answer it.
+   security error, an architecture break, an over-complex function or a check that did not run caps the grade in the
+   same way.
+4. **Claude fixes the bug and runs the tests again: 6 of 6.** The grade goes back to **A+**. The demo project has a
+   row for each check (`analyze:full` and `arch:check`), so no check is missing.
+5. **Press `1` in Questions.** The prompt now asks Claude to explain that decision: the options, the trade-offs, and
+   a recommendation. Press `a` instead to answer it.
 
 The pane only shows what shark's own scripts produce: the grade, the last test run, and the decisions store in
 `.shark/decisions.jsonl`. So the pane, the command line and CI always agree.
@@ -89,11 +91,14 @@ You'll also need git, and Node.js with `npx`. The debugger MCP server runs throu
 shark-overdrive puts the state of your session beside the chat, so you see it without asking
 ([see it in action](#see-it-in-action)):
 
-| Block           | What it shows                                                                                                                                                                                                       | Keys                                         |
-| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------- |
-| **Code health** | The grade (quality, architecture, security, known issues; any blocker, failing test or check that did not run caps it at C), the last test run, and the new issues in your changes since the session started (or only the uncommitted ones) | `d` details, `h` rescan, `v` session or live |
-| **Waiting**     | The open questions and "taken by default" choices in the decisions store (`.shark/decisions.jsonl`, written by `shark:handoff`)                                                                                     | `1`-`9` explain, `a` answer                  |
-| **Session**     | Tool activity, the last gate and its time, the changed files and the branch                                                                                                                                         | `r` refresh                                  |
+| Block           | What it shows                                                                                                                                                                                                                       | Keys                                                                         |
+| --------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| **Code health** | The grade (quality, architecture, security, known issues; any blocker, failing test or check that did not run caps it at C), the last test run, and the new issues in your changes since the session started (or only the uncommitted ones) | `d` details, `h` rescan, `v` session or live, `s` set up, `t` and `o` (several repositories) |
+| **Project**     | Three tabs. **Questions**: the open questions and "taken by default" choices in the decisions store (`.shark/decisions.jsonl`, written by `shark:handoff`). **Todo**: the Next list of `HANDOFF.md`. **Backlog**: its Backlog, which the grade never counts | `w` next tab, `1`-`9` explain a question or start an item, `e` explain all, `a` answer |
+| **Session**     | Tool activity, the last gate and its time, the changed files and the branch                                                                                                                                                         | `r` refresh                                                                  |
+
+The keys work while the board has the focus (`ctrl+x tab`). When the kit is older than the mod, the header of the board
+says `unsupported kit version`, and so does the Code health block. Update the shark plugin to the same version.
 
 It also adds a reader for Markdown files, with diagrams drawn in the terminal and a band to comment section by section:
 ask _"show me docs/design.md"_, or run `/shark-read docs/design.md`. `/shark:init` offers the fullscreen TUI that the
@@ -125,6 +130,9 @@ Add this to `.claude/settings.json` in your repo. Everyone who opens the repo ge
   "outputStyle": "shark:asd-ste100"
 }
 ```
+
+To add the side pane for the team, add `"shark-overdrive@shark-skills": true` next to `shark@shark-skills` in
+`enabledPlugins`. Both plugins have one version, so update them together. The pane works only in Claude Code.
 
 To update, run `/plugin marketplace update shark-skills` and start a new session.
 
@@ -180,10 +188,10 @@ When a skill says "run `gate:fast`", this is the line it runs.
 </details>
 
 > [!TIP]
-> After `/shark:init`, your project file names `/shark:operator` as the session harness, and the kit loads it at the
-> start of each session. You
-> don't need to type it every time, and your session becomes a full-fledged engineering team. Already use your own
-> orchestration loop? Keep it in charge, and **shark** stays on call.
+> When shark leads, `/shark:init` puts `/shark:operator` in your project file as the session harness, with the line
+> `shark-operator-start: on`. The kit then loads it at the start of each session. You don't need to type it every
+> time, and your session becomes a full-fledged engineering team. Already use your own orchestration loop? Keep it
+> in charge: `/shark:init` writes `shark-operator-start: off`, and **shark** stays on call.
 
 <details>
 <summary>Several repositories? Set up a multi-repo workspace</summary>
@@ -307,13 +315,6 @@ merge debugger combines the zones and closes the spec with [`/shark:solution-spe
 each behaviour decision is a row with a test. Then a Sonnet `shark:code-writer` builds it. Scripts check each step:
 `rca-gate.mjs` refuses an RCA with an open cell or an open spec.
 
-A report with more than one symptom gets more. The operator writes the properties that the report breaks, and four
-default properties (scope isolation, guard preservation, twin equivalence, input forms). It splits them into zones,
-and one `shark:code-debugger` investigates each zone in parallel, in its own copy of the repository. A merge
-debugger combines the zones and closes the spec with [`/shark:solution-spec`](./skills/solution-spec/SKILL.md):
-each behaviour decision is a row with a test. Then a Sonnet `shark:code-writer` builds it. Scripts check each
-step: `rca-gate.mjs` refuses an RCA with an open cell or an open spec.
-
 [`/shark:debug-rca`](./skills/debug-rca/SKILL.md) contains the method. You can also use it yourself.
 
 ### #4: One Giant Commit At The End
@@ -360,6 +361,44 @@ systems with confidence: systems that are well written, well documented, and eas
 fire. That's not vibe coding. That's real engineering. It is my decade of experience building and maintaining
 production-scale systems, distilled into this setup.
 
+## What Guards Your Commits
+
+These checks run when your project opted in to code-health: an `analyze:file` or `analyze:diff` row in `## Commands`
+(`/shark:init` adds it). The setting `hook.review: off` in `## Quality budgets` turns off the review notice and the
+commit gate. The setting `hook.grade: off` turns off the background grade.
+
+- **The commit gate.** Before `git commit`, the hook `stale-checks` checks two facts. The source files of the commit
+  were reviewed since their last edit, and the tests ran on this code. If one is missing, it refuses the first try
+  and names the command to run. The same state again asks you, so a check that cannot run never locks a commit.
+  Failing tests and open findings ask you at once. A `git push` and a `gh pr create` ask you about files that are not
+  reviewed and about open findings.
+- **The test record.** The hook `test-results` records each test command in `.git/shark-health/tests.json`. The state
+  of the code is red, green or stale (the code changed after the run). A green run of only some tests is partial
+  (`◐ part` in the pane). It clears a red run only when it covers all the paths of that run.
+- **A red run with no test result.** A failed exit with no summary and no failure line (a wrong flag) stays red until
+  the whole gate passes. If it was no test failure, record why: `health.mjs tests dismiss <run> --reason <text>`. The
+  gate names the run. A run with a test result cannot be dismissed.
+  <!-- Q1: unknown-folder red run, text after the fix -->
+- **Test what you commit.** `verify-staged.mjs "<test command>"` of
+  [`/shark:commit-blocks`](./skills/commit-blocks/SKILL.md) runs the tests on `HEAD` plus the staged change, in a
+  temporary worktree. Your branch, your index and your working folder do not change. Run `git add` in its own
+  command, so that the gate sees what you commit.
+- **The background grade.** The main session ends its turn with no notice and no pending task. Then the hook
+  `health-review` starts `health.mjs grade` in the background if the last grade is stale. It costs no tokens, and the
+  turn does not wait. It never starts before the first grade of a repository.
+- **Known defects, wishes and limits.** In `HANDOFF.md`, each **Queue** line is a known defect, and it costs
+  5 points of known issues (`grade.queued`). The **Backlog** holds wishes, and the grade never counts them. **Left
+  open on purpose** holds accepted limits, each with the condition that opens it again. It is never scored.
+
+| Hook | Event | What it does |
+| --- | --- | --- |
+| [`deny-secrets`](./hooks/deny-secrets.mjs) | Before Read, Edit, MultiEdit, Write, NotebookEdit, Grep and Bash; before each `mcp-debugger` call and `show_document` | Refuses a call on a secret file of your `## Secrets` section. |
+| [`wide-commits`](./hooks/wide-commits.mjs) | Before Bash | Asks you before `gh pr create` when a commit changes 6 files or more. |
+| [`stale-checks`](./hooks/stale-checks.mjs) | Before Bash | The commit gate: `git commit`, `git push` and `gh pr create`. |
+| [`health-review`](./hooks/health-review.mjs) | Session start; end of a turn; end of `shark:code-writer` and `shark:lead-engineer` | Records the review base, tells what is not reviewed, starts the background grade. It never blocks. |
+| [`operator-start`](./hooks/operator-start.mjs) | Session start | Loads `/shark:operator` when the marker line says `on`. |
+| [`test-results`](./hooks/test-results.mjs) | After Bash, also when the command fails | Records the last test run. |
+
 ## Reference
 
 ### Session
@@ -373,7 +412,8 @@ production-scale systems, distilled into this setup.
   the code-health analyzers, rules and baseline. Installs the pinned fixes into one shark tool folder (the plugin data
   folder), never into your system Python or your project environment.
 - **[/shark:operator](./skills/operator/SKILL.md)**: Run the session. Sets the mode, writes the briefs, routes the
-  work to agents, and checks what comes back. Loads by itself after `/shark:init`.
+  work to agents, and checks what comes back. Loads by itself when your `## Session harness` has the line
+  `shark-operator-start: on`.
 - **[/shark:handoff](./skills/handoff/SKILL.md)**: Record and prune the handoff file, so the next session picks up
   where this one stopped.
 
@@ -396,12 +436,10 @@ production-scale systems, distilled into this setup.
   `lead-engineer`: regression safety with a test baseline, scope, test first, logging, comments.
 - **[/shark:solution-spec](./skills/solution-spec/SKILL.md)**: Close a spec before a Sonnet writer builds it: the
   guards on the path, a behaviour table with a test for each row, the decisions, an adversarial check.
-- **[/shark:code-authoring](./skills/code-authoring/SKILL.md)**: The writing rules of `code-writer` and
-  `lead-engineer`: regression safety with a test baseline, scope, test first, logging, comments.
-- **[/shark:solution-spec](./skills/solution-spec/SKILL.md)**: Close a spec before a Sonnet writer builds it: the
-  guards on the path, a behaviour table with a test for each row, the decisions, an adversarial check.
 - **[/shark:code-health](./skills/code-health/SKILL.md)**: A review of the new security, complexity and architecture
-  findings when the agent ends its work, from the analyzers that AGENTS.md names (Opengrep, Lizard, any SARIF tool), against a committed baseline.
+  findings, from the analyzers that AGENTS.md names (Opengrep, Lizard, any SARIF tool), against a committed baseline.
+  At the end of a turn, a notice says what is not reviewed. A commit of work that is not reviewed or not tested is
+  stopped (see [What guards your commits](#what-guards-your-commits)).
 
 **Agents**
 
@@ -458,14 +496,21 @@ production-scale systems, distilled into this setup.
 ### Also in the box
 
 - **[deny-secrets hook](./hooks/deny-secrets.mjs)**: Refuses Read, Edit, Write, Grep and Bash calls on the secret
-  files that your `## Secrets` section lists (`.env`, `*.pem` and similar by default). Example files
+  files that your `## Secrets` section lists. It also covers the calls of the debugger (`mcp-debugger`) and the reader
+  tool of shark-overdrive (`show_document`). The default list has `.env`, `*.pem` and similar files. Example files
   (`.env.example` and similar) always stay readable, so agents still learn the setting names. In a workspace, the
   list of the repository that holds a file applies too.
 - **[operator-start hook](./hooks/operator-start.mjs)**: At each session start (also after `/compact`), loads
-  `/shark:operator` when your `## Session harness` names it. The model does not need to do it.
+  `/shark:operator` when your `## Session harness` has the line `shark-operator-start: on`. The line `off` stops it.
+  With no line, only the kit's own sentence "Invoke `/shark:operator` first" starts it. The model does not need to
+  do it.
 - **[wide-commits hook](./hooks/wide-commits.mjs)**: Before `gh pr create`, asks you when a commit of the branch
   changes 6 or more files (lock files and pure renames do not count). Set `SHARK_WIDE_COMMIT_FILES` to change the
   limit, or to `0` to turn it off.
+- **[stale-checks hook](./hooks/stale-checks.mjs)**: The commit gate. See [What guards your commits](#what-guards-your-commits).
+- **[health-review hook](./hooks/health-review.mjs)**: At the end of a turn, tells the agent what code-health did not
+  review, and starts a grade in the background.
+- **[test-results hook](./hooks/test-results.mjs)**: Records the last test run, so a failing test caps the grade at C.
 - **[mcp-debugger](https://github.com/debugmcp/mcp-debugger)**: The MCP server behind `shark:code-debugger`. Real
   breakpoints, stepping and variable reads for Python, JS/TS, Go, Rust, Java, .NET and C/C++. It writes its log to
   `.claude/mcp-debugger.log`, so add that to your `.gitignore`.

@@ -2,9 +2,10 @@
 
 **Outcome:** the shark kit (`shark-skills`) holds what shark does, and it works in any agent. shark-overdrive is a
 Claude mods interface that runs the kit's scripts and draws what they give. The two places where the pane computed
-facts itself (test results, the handoff file) moved into the kit on 2026-11-29; see "Closed gaps".
+facts itself (test results, the handoff file) moved into the kit on 2026-11-29. In 0.4.0 the rest of the mod's logic
+moved there too; see "Closed gaps" and "The mod's layers".
 
-Labels: **observed** = read in the code on 2026-11-29; **inferred** = my reading of the design.
+Labels: **observed** = read in the code on 2026-12-02; **inferred** = my reading of the design.
 
 ## The layers
 
@@ -32,18 +33,52 @@ How to read it (observed):
 
 | Capability | Kit (shark-skills) | shark-overdrive | Pane-only logic? |
 | --- | --- | --- | --- |
-| Session harness | `skills/operator`, `## Session harness` rule, `hooks/operator-start.mjs` (SessionStart: loads the operator, writes `.git/shark-health/operator/<session>.json`) | Reads the marker; shows "operator on" or "operator off" | No: it enforces a kit rule |
-| Code-health grade | `health.mjs grade`, `grade.mjs` (blocker cap at C, also for a check that was not performed), `markers.mjs` (the known-issues scan) | `grades.ts` runs `grade --json`, `health-view.tsx` draws it | No |
-| Project file (sections, commands, repositories, secrets policy) | `project.mjs`: CLAUDE.md first, then AGENTS.md, section by section; `health.mjs project --json` | Asks `project --json` | No |
-| Session review | `health.mjs review` (runs and records it), `review --status` and `reviewed.mjs` (what is stale), `hooks/health-review.mjs` (the notice at a stop, `base`), `hooks/stale-checks.mjs` (before a commit, a push or a pull request) | `health.ts` runs `review --status`, and `review` on `h`; `v` switches session or live | No |
-| Questions and decisions | `decisions.mjs` and `.shark/decisions.jsonl` | Project block, Questions tab: `list --open --json`; `1-9` explains one, `e` explains all, `a` answers; `w` switches to Todo | No |
-| Tests row and test cap | `hooks/test-results.mjs` records each test run with the code it tested (`testState`: red, green, stale); `grade` caps at C on failing tests | Draws the grade's `tests` | No |
-| Next, Queue and Backlog | `skills/handoff` (format); `health.mjs handoff --json` | Runs `handoff --json`. Todo tab: Next, then Backlog; `1-9` adds a line, never sends. Code health block: the Queue as known defects | No |
+| Session harness | `skills/operator`, the marker line `shark-operator-start: on` in `## Session harness`, `hooks/operator-start.mjs` (SessionStart: loads the operator, writes `.git/shark-health/operator/<session>.json`), `health.mjs operator status` | Runs `operator status`; shows "operator on" or "operator off" | No: it enforces a kit rule |
+| Code-health grade | `health.mjs grade`, `grade.mjs` (blocker cap at C, also for a check that was not performed; the fields `limitedByNames` and `tests.verdict`), `markers.mjs` (the known-issues scan); the hook `health-review.mjs` starts a grade in the background at the end of a turn | `features/board/health.ts` runs `grade --json`; `views/board/health.tsx` draws it | No |
+| Project file (sections, commands, repositories, secrets policy) | `project.mjs`: CLAUDE.md first, then AGENTS.md, section by section; `health.mjs project --json` (with `gradeRepos`, the repositories to grade) | `kit/project.ts` asks `project --json` | No |
+| Session review | `health.mjs review` (runs and records it), `review --status` and `reviewed.mjs` (what is stale), `review --json` (one `status` word), `hooks/health-review.mjs` (the notice at a stop, `base`), `hooks/stale-checks.mjs` (the commit gate: before a commit, a push or a pull request) | `model/health.ts` builds the `review --json` command; `h` runs the review, `v` switches session or live | No |
+| Questions and decisions | `decisions.mjs` and `.shark/decisions.jsonl`; `decisions.mjs questions --json` | `kit/decisions.ts` runs `questions --json`. Project block, Questions tab: `1-9` explains one, `e` explains all, `a` answers; `w` steps through the tabs | No |
+| Tests row and test cap | `hooks/test-results.mjs` records each test run with the code it tested (`testState`: red, green, stale; partial for a green run of some tests; `tests dismiss` for a red run with no result); `grade` caps at C on failing tests; `tests.verdict` is the one verdict to show | Draws `tests.verdict` (`red`, `old`, `partial`, `green`) | No |
+| Next, Queue and Backlog | `skills/handoff` (format); `health.mjs handoff --json` | `kit/handoff.ts` runs `handoff --json`. Project block: the Todo tab shows Next, the Backlog tab shows Backlog; `1-9` adds a line, never sends. Code health block: the Queue as known defects | No |
+| Where the kit is | `health.mjs paths --json`: `reviewHook`, `decisionsScript`, `testsFile`, `operatorDir`; a kit without the command exits 2 | `kit/paths.ts` asks once for each session folder. On exit 2 the header and the Code health block say `unsupported kit version` | No |
+| Tips | `health.mjs tips --json` (8 rules, from `skills/operator/references/tips.json`) | `kit/tips.ts` shows one in turn | No |
 | Secrets guard, wide commits | `hooks/deny-secrets.mjs`, `hooks/wide-commits.mjs` | none | No |
 | Tool setup | `doctor.mjs`, `skills/init` (fullscreen offer included) | none | No |
-| Document reader | none | `hooks/reader/`, `show_document` tool, Typst, diagrams | UI only: drawing, no project facts |
+| Document reader | none | `src/features/reader/`, `src/views/reader/`, `show_document` tool, Typst, diagrams | UI only: drawing, no project facts |
 | Lanes, activity sonar | Agent briefs (`skills/operator`) | Agent and tool events, drawn live | UI only: telemetry |
-| Status line, spinner, tips, theme | none | `register.ts`, settings pane | UI only |
+| Status line, spinner, theme | none | `src/register.ts`, settings pane | UI only |
+
+## The mod's layers
+
+The code of shark-overdrive is in `mods/shark-overdrive/src/`, in six layers. `.dependency-cruiser.cjs` enforces them
+in `arch:check` (observed: the rules `mods-only-draw`, `mod-entry-wires`, `mod-features-apart`, `mod-kit-no-draw`,
+`mod-views-no-engine`, `mod-ui-below-views`, `mod-model-pure`).
+
+| Layer | Folder | What it holds | May import |
+| --- | --- | --- | --- |
+| Entry | `register.ts` | Wires the features at start | Features |
+| Features | `features/` (`board`, `reader`, `diagrams`, `settings`, `status`, `agents`) | Use the engine: hooks, commands, `$.process.run`, state | Kit, views, ui, model; another feature only through `session-facts.ts` |
+| Kit | `kit/` | Run a kit script and return typed values (`paths.ts`, `decisions.ts`, `handoff.ts`, `project.ts`, `tips.ts`) | Model |
+| Views | `views/` | Draw typed data. Run nothing | Ui, model |
+| Ui | `ui/` | Drawing parts: panel, palette, icons, colours | Model |
+| Model | `model/` | Pure functions and types: formats, lanes, diagram layout, settings | Model only |
+
+The kit owns the logic that the mod reads (decision D-20261202-b376: no fallback logic in the mod). Each fact below is
+one kit output, so the mod only runs the command and draws the answer.
+
+| Kit output | The mod reads |
+| --- | --- |
+| `health.mjs paths --json` | The review hook, the decisions script, the test record and the operator folder |
+| `health.mjs operator status --session <id> --json` | "operator on" or "operator off" |
+| `health.mjs tips --json` | The spinner tips |
+| `health.mjs review --json` | One `status` word for the Code health block |
+| `health.mjs grade --json` | `limitedByNames` (the limiting dimensions) and `tests.verdict` |
+| `health.mjs project --json` | `gradeRepos`, the repositories to grade |
+| `decisions.mjs questions --json` | The open questions of the Project block |
+
+A kit that does not know `paths` exits with code 2. The header of the board and the Code health block then show
+`unsupported kit version` (decisions D-20261202-b376 and D-20261202-5528). A kit that times out or fails on `paths` is
+"not verified", not an unsupported version (observed in `kit/paths.ts` and `features/board/health.ts`).
 
 ## Closed gaps
 
@@ -53,8 +88,9 @@ How to read it (observed):
    `.git/shark-health/tests.json`. `grade` adds it on each read, outside its cache, and caps at C while tests fail.
 2. **The operator start** (decision D-20261129-2fae). The pane asked the model to load the operator, and the model
    could skip it; a compaction removed the proof from the transcript. Now the kit hook `hooks/operator-start.mjs`
-   (SessionStart: startup, resume, clear and compact) loads the operator when the `## Session harness` names it, and
-   writes the marker. The pane reads the marker for the current session.
+   (SessionStart: startup, resume, clear and compact) loads the operator when the `## Session harness` has the line
+   `shark-operator-start: on` (decision D-20261201-6162), and writes the marker. With no marker line, only the kit's own
+   sentence "Invoke `/shark:operator` first" starts it. The pane asks `operator status` for the current session.
 3. **The handoff Next and Queue** (decision D-20261129-3d9b). The pane parsed `HANDOFF.md` with its own parser, next
    to the one in `health.mjs`. Now `health.mjs handoff --json` is the one reader, and the pane runs it.
 

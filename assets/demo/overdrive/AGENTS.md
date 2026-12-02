@@ -10,6 +10,7 @@ A small ledger library, used to record the shark-overdrive demo.
 | `test <paths>` | `node --test --test-reporter=tap <paths>` | |
 | `analyze:file` | `opengrep scan --quiet --disable-version-check -f .shark/rules --sarif-output={out} {file}` and `lizard --csv {file}` | |
 | `analyze:full` | `opengrep scan --quiet --disable-version-check -f .shark/rules --sarif-output={out} .` and `lizard --csv .` | |
+| `arch:check` | `node scripts/arch-check.js` | Code in `src/` never imports `test/` (SARIF on stdout). |
 
 ## Invariants
 
