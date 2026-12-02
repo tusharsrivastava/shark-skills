@@ -8,6 +8,8 @@ import { followsGrade, rootRepos } from '../../model/grades'
 import type { Repo, RepoGrade } from '../../../types'
 
 let running = false
+/** What the calls that came during a run ask for, merged into one follow-up run, or null. */
+let queued: { tree: string; run: boolean } | null = null
 
 /** The commit the stop review uses as its base in this session (recorded at its start), or null. */
 async function sessionBase($: Engine, reviewHook: string, root: string): Promise<string | null> {
@@ -23,11 +25,26 @@ export async function switchScope($: Engine, tree: string) {
   await runHealth($, tree, false)
 }
 
-/** Asks the kit for the code-health review of the working tree, or runs it when `run` is set. A call while one runs does nothing. */
+/** Asks the kit for the code-health review of the working tree, or runs it when `run` is set. A call while one runs waits: all such calls make one more run when the current run ends. */
 export async function runHealth($: Engine, tree: string, run: boolean) {
-  if (running) return
-  const last = await readHealth($)
+  if (running) {
+    queued = { tree, run: run || (queued?.run ?? false) }
+    return
+  }
   running = true
+  try {
+    await reviewOnce($, tree, run)
+  } finally {
+    running = false
+    const next = queued
+    queued = null
+    if (next !== null) await runHealth($, next.tree, next.run)
+  }
+}
+
+/** One review: reads the scope, asks the kit, and stores the answer. An error is stored as "not verified". */
+async function reviewOnce($: Engine, tree: string, run: boolean) {
+  const last = await readHealth($)
   try {
     const scriptPath = await findHealthScript($)
     if (scriptPath === null) {
@@ -47,8 +64,6 @@ export async function runHealth($: Engine, tree: string, run: boolean) {
     await updateHealth($, () => ({ ...healthFrom(ran.exitCode, ran.stdout, tree, Date.now()), scope, base }))
   } catch (error) {
     await updateHealth($, prev => ({ ...EMPTY_HEALTH, status: 'not-verified' as const, notVerified: [String(error)], at: Date.now(), tree, scope: prev.scope }))
-  } finally {
-    running = false
   }
 }
 
