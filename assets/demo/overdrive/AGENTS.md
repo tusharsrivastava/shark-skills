@@ -28,3 +28,9 @@ A small ledger library, used to record the shark-overdrive demo.
 | --- | --- |
 | Specification | `docs/design.md` |
 | Handoff file (state between sessions) | `HANDOFF.md` |
+
+## Session harness
+
+shark-operator-start: on
+
+Invoke `/shark:operator` first, before the first answer.
