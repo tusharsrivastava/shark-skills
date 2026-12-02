@@ -11,7 +11,8 @@
 //                                                               a decision taken without an open question
 //   decisions.mjs withdraw <id> --reason <text>                 a question that no longer matters
 //   decisions.mjs list [--open] [--json]                        the decisions, oldest first; --open: waiting only
-//   decisions.mjs render                                        Markdown for people: open questions, decisions
+//   decisions.mjs questions --json                              the open entries as [{ id, text, isDefault, recommend? }]
+//   decisions.mjs render                                     Markdown for people: open questions, decisions
 //
 // A newer decision supersedes an older one with --supersedes; the older one is never edited or deleted, and the
 // fold shows the link both ways (AGENTS.md, Working rules 6). Two branches that both append merge cleanly: the first
@@ -179,10 +180,24 @@ const COMMANDS = {
     const shown = opt.open ? decisions.filter((d) => OPEN.has(d.status)) : decisions;
     return opt.json ? JSON.stringify(shown) : shown.map(listed).join("\n");
   },
+  questions(root, pos, opt) {
+    if (opt.json !== true) throw new UsageError("questions needs --json");
+    return JSON.stringify(questionsOf(readStore(root).decisions));
+  },
   render(root) {
     return renderMarkdown(readStore(root).decisions);
   },
 };
+
+/** The format of an id that `ask` and `decide` make: `D-<date>-<4 hex>`. */
+const STORE_ID = /^D-\d{8}-[0-9a-f]{4}$/;
+
+/** The open entries as `{ id, text, isDefault, recommend? }`, oldest first. An id of another format is no question. */
+export function questionsOf(decisions) {
+  return decisions
+    .filter((d) => OPEN.has(d.status) && STORE_ID.test(d.id) && typeof d.question === "string")
+    .map((d) => ({ id: d.id, text: d.question, isDefault: d.status === "default", ...(d.recommend ? { recommend: d.recommend } : {}) }));
+}
 
 /** One decision for `list`: its line, then one line for each later event that the first one overruled. */
 function listed(d) {
@@ -233,7 +248,7 @@ function parseArgs(argv) {
 export function main(argv, cwd = process.cwd()) {
   const [command, ...rest] = argv;
   const fn = COMMANDS[command];
-  if (fn === undefined) throw new UsageError(`usage: decisions.mjs ask|answer|decide|withdraw|list|render (see the header of ${import.meta.url})`);
+  if (fn === undefined) throw new UsageError(`usage: decisions.mjs ask|answer|decide|withdraw|list|questions|render (see the header of ${import.meta.url})`);
   const { pos, opt } = parseArgs(rest);
   return fn(rootOf(cwd), pos, opt);
 }
