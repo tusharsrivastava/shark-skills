@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { DEFAULT_GRADE_BUDGETS, grade, gradeOf, withTests, scoreArchitecture, scoreKnownIssues, scoreOverall, scoreQuality, scoreSecurity } from "./grade.mjs";
+import { DEFAULT_GRADE_BUDGETS, grade, gradeOf, limitNames, withLimitNames, withTests, scoreArchitecture, scoreKnownIssues, scoreOverall, scoreQuality, scoreSecurity } from "./grade.mjs";
 
 const budgets = { "ccn.warn": 10, "ccn.block": 20, "nloc.warn": 60, "params.warn": 5, ...DEFAULT_GRADE_BUDGETS };
 const fn = (ccn, nloc = 10, params = 1) => ({ ccn, nloc, params });
@@ -59,6 +59,24 @@ test("overall: the mean, at most one band above the worst dimension", () => {
   // Dimensions without data do not count.
   assert.deepEqual(scoreOverall([{ score: 100, grade: "A+" }, { score: null, grade: null }]), { score: 100, grade: "A+" });
   assert.equal(scoreOverall([{ score: null }]), null);
+});
+
+test("limitNames: the dimension names of limitedBy; a text that no dimension matches stays as it is", () => {
+  const dimensions = [{ name: "architecture", grade: "C-" }, { name: "known issues", grade: "C-" }];
+  assert.deepEqual(limitNames({ limitedBy: ["architecture C-", "known issues C-"] }, dimensions), ["architecture", "known issues"]);
+  assert.deepEqual(limitNames({ limitedBy: ["old name D"] }, dimensions), ["old name D"]);
+  assert.deepEqual(limitNames({ limitedBy: undefined }, dimensions), []);
+  assert.deepEqual(limitNames(null, dimensions), []);
+});
+
+test("withLimitNames: overall.limitedByNames beside limitedBy; no field when nothing limits the grade", () => {
+  const high = ["quality", "architecture", "security"].map((name) => ({ name, score: 100, grade: "A+" }));
+  const dimensions = [...high, { name: "known issues", score: 75, grade: "C" }];
+  const limited = withLimitNames({ overall: scoreOverall(dimensions), dimensions });
+  assert.deepEqual([limited.overall.limitedBy, limited.overall.limitedByNames], [["known issues C"], ["known issues"]]);
+  const free = { overall: { score: 95, grade: "A" }, dimensions: high };
+  assert.deepEqual(withLimitNames(free), free);
+  assert.deepEqual(withLimitNames({ overall: null, dimensions: [] }), { overall: null, dimensions: [] });
 });
 
 // Owner request 2026-11-30: the pane showed C with three dimensions at 100 and no reason.

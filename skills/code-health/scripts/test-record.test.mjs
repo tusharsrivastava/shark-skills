@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, describe, test } from "node:test";
 import { loadProject, recordStagedRun, recordTestRun, stagedFingerprint } from "./health.mjs";
-import { fold, foldAll, isDismissable, isRed, stateOf } from "./test-record.mjs";
+import { fold, foldAll, isDismissable, isRed, stateOf, verdictOf } from "./test-record.mjs";
 
 const dirs = [];
 after(() => dirs.forEach((d) => rmSync(d, { recursive: true, force: true })));
@@ -227,6 +227,22 @@ const RECORDS = {
     runsOf: (text) => Object.values(JSON.parse(text))[0].runs,
   },
 };
+
+describe("the verdict of the shown test run", () => {
+  const rows = [
+    ["a failed count is red", { failed: 1 }, "green", "whole", "red"],
+    ["a failing run is red", { failing: true }, "green", "whole", "red"],
+    ["a stale state is old", { failed: 0 }, "stale", null, "old"],
+    ["a cut run with a failed exit is old", { cut: true, exit: "failed" }, "green", "whole", "old"],
+    ["a green run of some tests is partial", { failed: 0 }, "green", "partial", "partial"],
+    ["a green run of the whole is green", { failed: 0 }, "green", "whole", "green"],
+    ["a cut run with an ok exit is not old", { cut: true, exit: "ok" }, "green", "whole", "green"],
+    ["red wins over old", { failed: 2 }, "stale", null, "red"],
+    ["old wins over partial", { failed: 0 }, "stale", "partial", "old"],
+    ["a run with no state and no counts is green", {}, undefined, undefined, "green"],
+  ];
+  for (const [name, run, state, coverage, verdict] of rows) test(name, () => assert.equal(verdictOf(run, state, coverage), verdict));
+});
 
 describe("R0 the record of each kind runs the same fold", () => {
   for (const [name, { file, record, runsOf }] of Object.entries(RECORDS)) {

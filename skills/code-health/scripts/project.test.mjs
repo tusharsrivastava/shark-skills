@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { after, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { handoffFacts, loadProject, main } from "./health.mjs";
@@ -107,8 +107,15 @@ describe("every reader of a project with both files agrees", () => {
     assert.deepEqual(main(["project"], dir).info, {
       root: dir,
       repositories: [{ name: "api", path: join(dir, "api") }],
+      gradeRepos: [{ name: "api", path: join(dir, "api") }],
       commands: { "analyze:file": ["claude-tool {file}"] },
     });
+  });
+
+  test("project: gradeRepos is the project folder itself when the file lists no repositories", () => {
+    const dir = project({ "AGENTS.md": "## Commands\n\n| Key | Command | Note |\n| --- | --- | --- |\n| `analyze:file` | `x {file}` | |\n" });
+    const info = main(["project"], dir).info;
+    assert.deepEqual([info.repositories, info.gradeRepos], [[], [{ name: basename(dir), path: dir }]]);
   });
 
   test("no other file chooses between CLAUDE.md and AGENTS.md", () => {

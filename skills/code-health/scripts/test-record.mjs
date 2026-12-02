@@ -85,7 +85,26 @@ export function foldAll(runs, list) {
   );
 }
 
-const coverageOf = (runs) => (runs.some((run) => run.scope === "whole") ? "whole" : "partial");
+/**
+ * Gives the one verdict of the shown test run, for the pane and the gate marks.
+ *
+ * @param run - The shown run, with `failed`, `failing`, `cut` and `exit`.
+ * @param state - The test state of the code: "red", "green" or "stale".
+ * @param coverage - The coverage of a green state: "whole" or "partial".
+ * @returns "red" on a failure, else "old" when the run is stale or cut without an ok exit, else "partial", else "green".
+ *
+ * @example
+ * ```js
+ * verdictOf({ failed: 0 }, "green", "partial"); // "partial"
+ * ```
+ */
+export function verdictOf(run, state, coverage) {
+  if ((run.failed ?? 0) > 0 || run.failing === true) return "red";
+  if (state === "stale" || (run.cut === true && run.exit !== "ok")) return "old";
+  return state === "green" && coverage === "partial" ? "partial" : "green";
+}
+
+const coverageOf =(runs) => (runs.some((run) => run.scope === "whole") ? "whole" : "partial");
 
 /** The runs of a `gate:*` row when the project has one, else all; never a part that is no test. */
 const ofGate = (runs, gateKeys) => runs.filter((run) => !isRowPart(run) && (!gateKeys.length || gateKeys.includes(run.name)));

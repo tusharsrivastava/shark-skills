@@ -649,6 +649,21 @@ describe("handoff", () => {
     assert.deepEqual([withIt.facts.queue, withIt.facts.queued], [without.facts.queue, without.facts.queued]);
     assert.deepEqual([withIt.grade, withIt.issues], [without.grade, without.issues]);
   });
+
+  test("overall.limitedByNames names the limiting dimensions, also in a cached grade and the last grade", () => {
+    const dir = repo({ "a.py": SAFE, ".gitignore": "HANDOFF.md\n", ...ARCH_OK });
+    write(dir, { "HANDOFF.md": `# H\n\n## Queue\n\n${"- a defect\n".repeat(6)}` });
+    const fresh = main(["grade", "--force"], dir).grade;
+    assert.deepEqual([fresh.overall.limitedBy, fresh.overall.limitedByNames], [["known issues C-"], ["known issues"]]);
+    const cached = main(["grade"], dir).grade;
+    assert.deepEqual([cached.cached, cached.overall.limitedByNames], [true, ["known issues"]]);
+    assert.deepEqual(main(["grade", "--cached"], dir).grade.overall.limitedByNames, ["known issues"]);
+  });
+
+  test("a grade without a limit has no limitedByNames", () => {
+    const dir = repo({ "a.py": SAFE, ...ARCH_OK });
+    assert.equal("limitedByNames" in main(["grade", "--force"], dir).grade.overall, false);
+  });
 });
 
 // Seen 2026-11-29: the pane showed A+ while a new uncommitted function had ccn 53; `grade --force` gave C. The cache
@@ -2249,7 +2264,13 @@ describe("what a test run covers", () => {
     };
     test("G1a: the grade says that a green run is partial", () => {
       const { grade, run } = graded("pytest -k one");
-      assert.deepEqual(grade.tests, { ...run, state: "green", coverage: "partial" });
+      assert.deepEqual(grade.tests, { ...run, state: "green", coverage: "partial", verdict: "partial" });
+    });
+    test("G1d: the grade gives the verdict of the shown run: green, red", () => {
+      assert.equal(graded("pytest").grade.tests.verdict, "green");
+      const dir = repo({ "a.py": SAFE, ...ARCH_OK });
+      recordTestRun(dir, "pytest", "==== 2 failed, 8 passed in 1.0s ====");
+      assert.equal(main(["grade", "--force"], dir).grade.tests.verdict, "red");
     });
     test("G1b: the grade text names a partial run", () => {
       const { text, cached, grade } = graded("pytest -k one");
