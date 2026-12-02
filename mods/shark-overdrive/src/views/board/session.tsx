@@ -76,7 +76,7 @@ function gateLine(el: El, I: Icons, d: SessionData): RenderChildren {
 
 function changedLine(el: El, I: Icons, b: Board): RenderChildren {
   const { Text } = el
-  const text = b.changed === null ? 'no git' : b.changed === 0 ? 'none' : `${b.changed} ${b.changed === 1 ? 'file' : 'files'}`
+  const text = b.changed === null ? 'no git' : b.changed === 0 ? '-' : `${b.changed} ${b.changed === 1 ? 'file' : 'files'}`
   return (
     <Text key="changed" wrap="truncate-end">
       <Text dimColor>{`${I.changed} changed  `}</Text>
