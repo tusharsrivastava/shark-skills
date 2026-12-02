@@ -1,13 +1,14 @@
 import type { EngineInterface as Engine } from 'claude-code'
 import { findHealthScript } from '../../kit/locate'
-import { EMPTY_HEALTH, REVIEW_TIMEOUT_MS, healthFrom, reviewArgv, switchedScope } from '../../model/health'
+import { EMPTY_HEALTH, REVIEW_TIMEOUT_MS, STUCK_MARGIN_MS, healthFrom, reviewArgv, switchedScope } from '../../model/health'
 import { readHealth, updateHealth, readGrades, updateGrades } from './state'
 import { askProject } from '../../kit/project'
 import { kitPaths } from '../../kit/paths'
 import { followsGrade, rootRepos } from '../../model/grades'
 import type { Repo, RepoGrade } from '../../../types'
 
-let running = false
+/** The review that runs now, or null. A review that ends compares itself with it by identity, so a review that was given up cannot clear a newer one. */
+let running: { since: number } | null = null
 /** What the calls that came during a run ask for, merged into one follow-up run, or null. */
 let queued: { tree: string; run: boolean } | null = null
 
@@ -25,21 +26,33 @@ export async function switchScope($: Engine, tree: string) {
   await runHealth($, tree, false)
 }
 
-/** Asks the kit for the code-health review of the working tree, or runs it when `run` is set. A call while one runs waits: all such calls make one more run when the current run ends. */
+/** Asks the kit for the code-health review of the working tree, or runs it when `run` is set. A call while one runs waits: all such calls make one more run when the current run ends. A run older than the review timeout plus a margin no longer blocks. */
 export async function runHealth($: Engine, tree: string, run: boolean) {
-  if (running) {
+  const now = await $.clock.now()
+  if (running !== null && now - running.since <= REVIEW_TIMEOUT_MS + STUCK_MARGIN_MS) {
     queued = { tree, run: run || (queued?.run ?? false) }
     return
   }
-  running = true
+  if (running !== null) $.ui.log(`shark-overdrive: a review began ${now - running.since} ms ago and never ended; a new one starts`, { to: 'debug' })
+  const mine = { since: now }
+  running = mine
+  const before = takeQueued()
   try {
-    await reviewOnce($, tree, run)
+    await reviewOnce($, tree, run || (before?.run ?? false))
   } finally {
-    running = false
-    const next = queued
-    queued = null
-    if (next !== null) await runHealth($, next.tree, next.run)
+    if (running === mine) {
+      running = null
+      const next = takeQueued()
+      if (next !== null) await runHealth($, next.tree, next.run)
+    }
   }
+}
+
+/** Gives the merged waiting call, if any, and clears it. */
+function takeQueued() {
+  const next = queued
+  queued = null
+  return next
 }
 
 /** One review: reads the scope, asks the kit, and stores the answer. An error is stored as "not verified". */

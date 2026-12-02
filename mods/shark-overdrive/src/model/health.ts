@@ -11,6 +11,9 @@ export const isKitUnsupported = (h: Health) => h.status === 'unsupported-kit'
 
 export const REVIEW_TIMEOUT_MS = 300_000
 
+/** The time after the review timeout from which a review that has not ended no longer blocks a new one. */
+export const STUCK_MARGIN_MS = 30_000
+
 /** The range of the review: `session` covers all changes since the session started, `live` only the uncommitted ones. */
 export type Scope = 'session' | 'live'
 export const nextScope = (s: Scope): Scope => (s === 'session' ? 'live' : 'session')

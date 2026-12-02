@@ -1,5 +1,6 @@
 import type { On } from 'claude-code'
 import { describe, expect, mock, test } from 'claude-code/testing'
+import { REVIEW_TIMEOUT_MS, STUCK_MARGIN_MS } from '../src/model/health'
 
 // Seen 2026-12-02: a refresh that came during a running review was dropped, and the CODE HEALTH block kept the old answer.
 const STALE = { shape: 'health-1', value: { status: 'stale', findings: [], notVerified: [], files: 1, stale: 1, at: 1, tree: 'old', scope: 'session', base: 'abc1234' } }
@@ -15,6 +16,7 @@ const PANE = {
 const session = (on: On) => {
   const state: Record<string, unknown> = { health: STALE }
   const reviews: string[] = []
+  const logs: string[] = []
   let release = () => {}
   const gate = new Promise<void>(resolve => { release = resolve })
   on('state.get', (_, e) => ({ value: { value: state[e.key], version: 1 } }) as never)
@@ -27,7 +29,7 @@ const session = (on: On) => {
   on('session.id', () => ({ value: 's1' }))
   on('session.model', () => ({ value: 'claude-opus-5-5' }))
   on('ui.panes', () => ({ value: [{ id: 'shark-board', title: 'shark', isShown: true, isFocused: false, isPlaced: true }] }) as never)
-  on('ui.log', () => ({ value: undefined }))
+  on('ui.log', (_, e) => { logs.push(`${e.to}: ${e.text}`); return { value: undefined } })
   on('turn.complete', () => ({ text: '' }))
   on('process.run', (_, e) => {
     const line = e.argv.join(' ')
@@ -43,7 +45,7 @@ const session = (on: On) => {
     if (line.startsWith('git branch')) return out('next\n')
     return out('{}')
   })
-  return { state, reviews, release: () => release() }
+  return { state, reviews, logs, release: () => release() }
 }
 
 const settle = async (clock: { advance: (ms: number) => Promise<unknown> }) => {
@@ -84,5 +86,26 @@ describe('a review asked for while one runs', () => {
     expect(reviews[0]).toContain('--status')
     expect(reviews[1]).not.toContain('--status')
     expect((state.health as { value: { status: string } }).value.status).toBe('clean')
+  })
+})
+
+describe('a review whose process never ends', () => {
+  test('blocks a new run only until the review timeout plus the margin has passed, then logs one debug line', async ($, on) => {
+    const clock = mock.clock(on)
+    const { reviews, logs } = session(on) // the first review is never released
+    await $.turn.complete(turn('t1'))
+    await settle(clock)
+    expect(reviews.length).toBe(1)
+    await clock.advance(REVIEW_TIMEOUT_MS + STUCK_MARGIN_MS - 1_000)
+    await $.turn.complete(turn('t2'))
+    await settle(clock)
+    expect(reviews.length).toBe(1)
+    expect(logs.filter(l => l.includes('never ended'))).toEqual([])
+    await clock.advance(2_000)
+    await $.turn.complete(turn('t3'))
+    await settle(clock)
+    expect(reviews.length).toBe(2)
+    expect(logs.filter(l => l.includes('never ended')).length).toBe(1)
+    expect(logs.find(l => l.includes('never ended'))).toMatch(/^debug: shark-overdrive: /)
   })
 })
