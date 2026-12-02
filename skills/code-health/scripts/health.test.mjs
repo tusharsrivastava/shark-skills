@@ -2581,6 +2581,31 @@ describe("operator status --json", () => {
   });
 });
 
+describe("tips --json", () => {
+  const TIPS = [
+    "shark: never git stash. A stash in a shared tree takes the work of another agent.",
+    "shark: never --no-verify. The hooks are the gate.",
+    "shark: one reason for each commit. A refactor never shares a commit with a behaviour change.",
+    "shark: run the scoped gate for each change; the full gate one time, last.",
+    "shark: a known defect gets a failing regression test first, then the fix.",
+    "shark: measure a baseline before you add complexity.",
+    "shark: a report names the gate that ran and each file not committed.",
+    "shark: ask the design question before the build, with one recommendation.",
+  ];
+
+  test("the 8 tips, byte for byte and in order", () => {
+    const dir = repo({ "src/q.py": SAFE });
+    const out = JSON.parse(spawnSync("node", [SCRIPT, "tips", "--json"], { cwd: dir, encoding: "utf8" }).stdout);
+    assert.deepEqual([out.code, out.tips], [0, TIPS]);
+  });
+
+  test("it works outside a git repository", () => {
+    const dir = mkdtempSync(join(tmpdir(), "health-nogit-"));
+    dirs.push(dir);
+    assert.equal(JSON.parse(spawnSync("node", [SCRIPT, "tips", "--json"], { cwd: dir, encoding: "utf8" }).stdout).tips.length, 8);
+  });
+});
+
 describe("paths --json", () => {
   const pathsOf = (cwd) => JSON.parse(spawnSync("node", [SCRIPT, "paths", "--json"], { cwd, encoding: "utf8" }).stdout);
 
