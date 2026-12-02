@@ -64,7 +64,8 @@ describe('handoffOf', () => {
 
 // The kit decides the gate's status (its test record in the grade); the pane only draws it.
 describe('gateText', () => {
-  const run = (state: 'green' | 'red' | 'stale') => ({ command: 'gate:fast', passed: 1, failed: 0, at: 1, ms: 2500, state })
+  const VERDICT = { green: 'green', red: 'red', stale: 'old' } as const
+  const run = (state: 'green' | 'red' | 'stale') => ({ command: 'gate:fast', passed: 1, failed: 0, at: 1, ms: 2500, state, verdict: VERDICT[state] })
   const icons = { ok: 'ok', warn: '!', error: 'x' }
 
   test('the kit state gives the mark and the colour; stale is never green', async () => {
@@ -76,7 +77,7 @@ describe('gateText', () => {
 
   // D-20261201-dfbb; the look is the owner's answer of 2026-12-01 to D3.1.
   test('M1: a partial green gate is amber with a half mark and the word', async () => {
-    const partial = { ...run('green'), coverage: 'partial' as const, command: 'pytest tests/test_a.py' }
+    const partial = { ...run('green'), coverage: 'partial' as const, verdict: 'partial' as const, command: 'pytest tests/test_a.py' }
     expect(gateText(partial, { ...icons, half: '◐' })).toEqual({ text: '◐ pytest tests/test_a.py  3 s · part', colour: AMBER })
     expect(gateText({ ...partial, ms: undefined }, { ...icons, half: '◐' })).toEqual({ text: '◐ pytest tests/test_a.py · part', colour: AMBER })
     expect(gateText(partial, icons)).toEqual({ text: 'pytest tests/test_a.py  3 s · part', colour: AMBER })
@@ -86,10 +87,10 @@ describe('gateText', () => {
     expect(gateText(run('green'), { ...icons, half: '◐' })).toEqual({ text: 'ok gate:fast  3 s', colour: ACCENT })
   })
   test('M3: only a green gate can be partial', async () => {
-    for (const state of ['red', 'stale'] as const) expect(gateText({ ...run(state), coverage: 'partial' }, icons)).toEqual(gateText(run(state), icons))
+    for (const state of ['red', 'stale'] as const) expect(gateText({ ...run(state), coverage: 'partial' as const }, icons)).toEqual(gateText(run(state), icons))
   })
   test('the desktop widget shows the half mark of a partial gate', async () => {
-    const text = (coverage?: 'whole' | 'partial') => JSON.stringify(widgetLine({ Text: 'Text' } as never, iconSet('plain'), 0, 0, { ...run('green'), coverage }))
+    const text = (coverage?: 'whole' | 'partial') => JSON.stringify(widgetLine({ Text: 'Text' } as never, iconSet('plain'), 0, 0, { ...run('green'), coverage, verdict: coverage === 'partial' ? 'partial' as const : 'green' as const }))
     expect([text('partial').includes('gate ◐'), text('whole').includes('gate ✓'), text().includes('gate ✓')]).toEqual([true, true, true])
   })
 })

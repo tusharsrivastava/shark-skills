@@ -19,7 +19,8 @@ export type Board = {
 // The last test run that the kit recorded (hooks/test-results.mjs), as `health.mjs grade` gives it.
 // passed and failed are null when the summary was cut (`cut`); `failing` says a failure marker was still there.
 // `coverage` is there only for the state green, and not from an older kit (D-20261201-dfbb).
-export type TestRun = { command: string; passed: number | null; failed: number | null; at: number; ms?: number; cut?: boolean; failing?: boolean; exit?: 'ok' | 'failed'; state?: 'green' | 'red' | 'stale' | 'none'; coverage?: 'whole' | 'partial' }
+// `verdict` is the kit's one reading of the run (`red` over `old` over `partial`), none from an older kit.
+export type TestRun = { command: string; passed: number | null; failed: number | null; at: number; ms?: number; cut?: boolean; failing?: boolean; exit?: 'ok' | 'failed'; state?: 'green' | 'red' | 'stale' | 'none'; coverage?: 'whole' | 'partial'; verdict?: 'red' | 'old' | 'partial' | 'green' }
 
 // Tool calls per 10-second bucket: bucket number (epoch ms / 10 000) -> count.
 export type Activity = Record<string, number>

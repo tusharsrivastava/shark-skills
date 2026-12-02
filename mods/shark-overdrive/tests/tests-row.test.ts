@@ -47,25 +47,25 @@ describe('the tests row of a cut run (D-20261129-29e5)', () => {
 describe('the tests row and the state of the code', () => {
   const run = { command: 'node --test', passed: 4, failed: 0, at: 1 }
   test('a run of older code is amber, never green (the kit state)', async () => {
-    expect(testsColour({ ...run, state: 'green' })).toBe(GREEN)
-    expect(testsColour({ ...run, state: 'stale' })).toBe(AMBER)
-    expect(testsColour({ ...run, failed: 1, state: 'red' })).toBe(CORAL)
+    expect(testsColour({ ...run, state: 'green', verdict: 'green' })).toBe(GREEN)
+    expect(testsColour({ ...run, state: 'stale', verdict: 'old' })).toBe(AMBER)
+    expect(testsColour({ ...run, failed: 1, state: 'red', verdict: 'red' })).toBe(CORAL)
     expect(testsColour(null)).toBe(MUTED)
   })
 
   // D-20261201-dfbb; the look is the owner's answer of 2026-12-01 to D3.1.
   const texts = (t: TestRun | null) => [...JSON.stringify(testsRow({ Text: 'Text' } as never, iconSet('plain'), t, 8)).matchAll(/"children":\["([^"]*)"\]/g)].map(x => x[1])
   test('M4: the tests row of a partial green run has a half mark and the word', async () => {
-    expect(texts({ ...run, state: 'green', coverage: 'partial' }).slice(-2)).toEqual([' 100%', '  ◐ part'])
-    expect(texts({ ...run, state: 'green', coverage: 'whole' })).toEqual(texts({ ...run, state: 'green' }))
-    expect(texts({ ...run, state: 'green' }).at(-1)).toBe('  ✓')
-    for (const t of [{ ...run, state: 'stale' as const }, { ...run, failed: 1, state: 'red' as const }]) expect(texts({ ...t, coverage: 'partial' })).toEqual(texts(t))
+    expect(texts({ ...run, state: 'green', coverage: 'partial', verdict: 'partial' }).slice(-2)).toEqual([' 100%', '  ◐ part'])
+    expect(texts({ ...run, state: 'green', coverage: 'whole', verdict: 'green' })).toEqual(texts({ ...run, state: 'green', verdict: 'green' }))
+    expect(texts({ ...run, state: 'green', verdict: 'green' }).at(-1)).toBe('  ✓')
+    for (const t of [{ ...run, state: 'stale' as const, verdict: 'old' as const }, { ...run, failed: 1, state: 'red' as const, verdict: 'red' as const }]) expect(texts({ ...t, coverage: 'partial' })).toEqual(texts(t))
   })
   // Seen 2026-12-01: the row was wider than the panel, so the word was cut to `◐…`.
   test('M4: each mark fits the width of the row', async () => {
     for (const width of [46, 60, 96])
       for (const icons of ['plain', 'nerd'] as const)
-        for (const t of [{ ...run, state: 'green' as const, coverage: 'partial' as const }, { ...run, state: 'green' as const }, { ...run, state: 'stale' as const }, null]) {
+        for (const t of [{ ...run, state: 'green' as const, coverage: 'partial' as const, verdict: 'partial' as const }, { ...run, state: 'green' as const, verdict: 'green' as const }, { ...run, state: 'stale' as const, verdict: 'old' as const }, null]) {
           const row = [...JSON.stringify(testsRow({ Text: 'Text' } as never, iconSet(icons), t, barCellsFor(width))).matchAll(/"children":\["([^"]*)"\]/g)].map(x => x[1]).join('')
           expect([width, icons, [...row].length <= width]).toEqual([width, icons, true])
         }
@@ -87,13 +87,13 @@ describe('the tests row and the state of the code', () => {
     }
     for (const width of [46, 60])
       for (const coverage of ['partial', 'whole'] as const) {
-        const columns = percentColumns({ ...run, state: 'green', coverage }, width)
+        const columns = percentColumns({ ...run, state: 'green', coverage, verdict: coverage === 'partial' ? 'partial' : 'green' }, width)
         expect([width, coverage, new Set(columns).size, columns.length]).toEqual([width, coverage, 1, 5])
       }
   })
   test('M5: a partial run is amber only when the state is green', async () => {
     const colour = (t: TestRun) => testsColour({ ...t, coverage: 'partial' })
-    expect([colour({ ...run, state: 'green' }), colour({ ...run, state: 'stale' }), colour({ ...run, failed: 1, state: 'red' })]).toEqual([AMBER, AMBER, CORAL])
-    expect(testsColour({ ...run, state: 'green', coverage: 'whole' })).toBe(GREEN)
+    expect([colour({ ...run, state: 'green', verdict: 'partial' }), colour({ ...run, state: 'stale', verdict: 'old' }), colour({ ...run, failed: 1, state: 'red', verdict: 'red' })]).toEqual([AMBER, AMBER, CORAL])
+    expect(testsColour({ ...run, state: 'green', coverage: 'whole', verdict: 'green' })).toBe(GREEN)
   })
 })

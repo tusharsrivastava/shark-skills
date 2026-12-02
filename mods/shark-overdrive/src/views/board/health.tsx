@@ -7,7 +7,6 @@ import { ACCENT, AMBER, CORAL, GREEN, MUTED, SEPARATOR } from '../../ui/palette'
 import { hasRoomForFooter, rowButton, rowHover, tabStrip, type El, type PanelSpec } from '../../ui/panel'
 import { gradeTone, scoreBar } from '../../model/grades'
 import { reviewedScope, scopeLook, switchedScope } from '../../model/health'
-import { isOldRun, isPartial, isRedRun } from '../../model/test-run'
 
 type Finding = Health['findings'][number]
 
@@ -106,13 +105,13 @@ function dimensionRow(el: El, I: Icons, d: GradeDimension, i: number, barCells: 
 }
 
 /** Gives the colour of the tests row: red on a failure, amber for a stale or partial run. */
-export const testsColour = (t: TestRun | null) => (t === null ? MUTED : isRedRun(t) ? CORAL : isOldRun(t) || isPartial(t) ? AMBER : GREEN)
+export const testsColour = (t: TestRun | null) => (t === null ? MUTED : t.verdict === 'red' ? CORAL : t.verdict === 'old' || t.verdict === 'partial' ? AMBER : GREEN)
 
 function testsMark(t: TestRun | null, I: Icons): string {
   if (t === null) return '—'
-  if (isRedRun(t)) return I.error
-  if (isOldRun(t)) return I.warn
-  return isPartial(t) ? `${I.half} part` : I.ok
+  if (t.verdict === 'red') return I.error
+  if (t.verdict === 'old') return I.warn
+  return t.verdict === 'partial' ? `${I.half} part` : I.ok
 }
 
 const markExtra = (t: TestRun | null, I: Icons) => Math.max(0, testsMark(t, I).length - MARK_W)
