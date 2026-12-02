@@ -246,6 +246,61 @@ describe("the commit gate", () => {
     });
   });
 
+  // Q1b (D-20261201-f6e4): a red run in an unknown folder puts the record of this repository in doubt.
+  describe("a doubt: a red run in a folder that shark does not know", () => {
+    const UNKNOWN = 'cd "$W" && pytest';
+    const doubtful = (dir) => (recordTestRun(dir, UNKNOWN, "==== 1 failed, 2 passed in 0.1s ====", { exit: "failed" }), dir);
+    const dismissDoubt = (dir, reason) => health(["tests", "dismiss", /tests dismiss ([0-9a-f]{12}) /.exec(reason)[1], "--reason", "ran in another repository"], dir).code;
+
+    test("the gate refuses with the fact and the doubt, then asks, and a dismissal ends it", async () => {
+      const dir = doubtful(tested(reviewed(work())));
+      const first = await commit(dir);
+      assert.equal(first.decision, "deny");
+      assert.match(first.reason, /`pytest` failed in a folder that shark does not know, after the last green run here\. Run the tests here again, or, if that run was not in this repository: cd "[^"]+" && node "[^"]+health\.mjs" tests dismiss [0-9a-f]{12} --reason "/);
+      assert.equal((await commit(dir)).decision, "ask", "the same state again: the user decides");
+      assert.equal(dismissDoubt(dir, first.reason), 0);
+      assert.equal(await commit(dir), null);
+    });
+
+    test("a whole-suite run in this repository ends it, green or red", async () => {
+      const dir = doubtful(tested(reviewed(work())));
+      assert.equal((await commit(dir)).decision, "deny");
+      tested(dir);
+      assert.equal(await commit(dir), null);
+      doubtful(dir);
+      assert.equal((await commit(dir)).decision, "ask");
+      recordTestRun(dir, "pytest", "==== 1 failed, 2 passed in 0.1s ====");
+      const r = await commit(dir);
+      assert.match(r.reason, /tests fail on this code: `pytest`/);
+      assert.doesNotMatch(r.reason, /does not know/);
+    });
+
+    test("a run of a part of the suite leaves it", async () => {
+      const dir = doubtful(tested(reviewed(work())));
+      recordTestRun(dir, "pytest tests/one.py", "==== 1 passed in 0.1s ====");
+      assert.match((await commit(dir)).reason, /failed in a folder that shark does not know/);
+    });
+
+    test("a repository with no record gets a doubt too, and an edit ends it", async () => {
+      const dir = doubtful(reviewed(work()));
+      assert.match((await commit(dir)).reason, /failed in a folder that shark does not know/);
+      write(dir, { "src/q.py": SAFE + "# newer\n" });
+      git(dir, "add", "-A");
+      assert.doesNotMatch((await commit(dir)).reason, /does not know/);
+    });
+
+    test("a red run in a known folder is unchanged: no doubt text", async () => {
+      const dir = tested(reviewed(work()), "==== 1 failed, 2 passed in 0.1s ====");
+      assert.doesNotMatch((await commit(dir)).reason, /does not know/);
+    });
+
+    test("a push is not refused for a doubt", async () => {
+      const dir = doubtful(tested(reviewed(work())));
+      const r = await decide(call(dir, "git push"));
+      assert.doesNotMatch(r?.reason ?? "", /does not know/);
+    });
+  });
+
   describe("T15: the reason of a run of 0 tests (D-20261201-7580)", () => {
     const row = (command) => `${AGENTS}| \`gate:fast\` | \`${command}\` | |\n`;
     const zero = (dir, command = "node --test") => (recordTestRun(dir, command, "ℹ pass 0\nℹ fail 0\n", { exit: "ok" }), dir);

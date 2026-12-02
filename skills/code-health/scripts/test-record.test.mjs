@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, describe, test } from "node:test";
 import { loadProject, recordStagedRun, recordTestRun, stagedFingerprint } from "./health.mjs";
-import { fold, foldAll, isDismissable, isRed, stateOf, verdictOf } from "./test-record.mjs";
+import { fold, foldAll, isDismissable, isDoubt, isRed, stateOf, verdictOf } from "./test-record.mjs";
 
 const dirs = [];
 after(() => dirs.forEach((d) => rmSync(d, { recursive: true, force: true })));
@@ -152,6 +152,31 @@ describe("R0 fold table: every old entry, relation and new run, through fold", (
     for (const other of [{ dir: "/sub" }, { name: "h" }, { base: "t2" }])
       for (const red of [CLASS_FIELDS.red, CLASS_FIELDS.redExit])
         assert.deepEqual(fold(new Map([["K", { ...RUN, ...red, key: "K" }]]), { ...RUN, ...other, key: "W" }).cleared, [], JSON.stringify(other));
+  });
+});
+
+describe("a doubt: a red run in a folder that shark does not know", () => {
+  const doubt = { ...RUN, key: "doubt|pytest", dir: null, doubt: true, ...CLASS_FIELDS.redExit };
+  const runs = () => new Map([["doubt|pytest", doubt]]);
+  test("a doubt is a red run that can be dismissed", () => {
+    assert.deepEqual([isRed(doubt), isDismissable(doubt), isDoubt(doubt)], [true, true, true]);
+    assert.equal(isDoubt({ ...doubt, doubt: undefined }), false);
+  });
+  test("a counted run of the whole suite ends it, green or red", () => {
+    for (const fields of [CLASS_FIELDS.green, CLASS_FIELDS.red, CLASS_FIELDS.redExit]) {
+      const next = fold(runs(), { ...RUN, key: "W", scope: "whole", ...fields });
+      assert.deepEqual([next.cleared, next.runs.has("doubt|pytest")], [["doubt|pytest"], false], JSON.stringify(fields));
+    }
+  });
+  test("a part of the suite, a run of no test and a run that says nothing leave it", () => {
+    for (const fields of [{ scope: "part" }, { scope: "unknown" }, { scope: "whole", ...CLASS_FIELDS.none }, { scope: "whole", ...CLASS_FIELDS.cut }, { scope: "whole", idle: true }]) {
+      const next = fold(runs(), { ...RUN, key: "W", ...fields });
+      assert.equal(next.runs.has("doubt|pytest"), true, JSON.stringify(fields));
+    }
+  });
+  test("a run in the record of an old kit has no doubt", () => {
+    assert.equal(stateOf([{ ...RUN, key: "k" }], ["g"]).state, "green");
+    assert.equal(isDoubt({ ...RUN, ...CLASS_FIELDS.redExit }), false);
   });
 });
 

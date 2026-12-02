@@ -6,7 +6,8 @@
  *
  * It only observes: it never blocks a call, and exits 0 on every error. The record is in the git folder
  * (`.git/shark-health/tests.json`), so the work tree does not change. A red run in a folder that the command does not
- * give is not recorded; the hook tells the model (D-20261201-d64b), and prints nothing else.
+ * give is not recorded in a repository of its own. It puts a doubt in the record of the hook's repository, and the
+ * hook tells the model (D-20261201-d64b); it prints nothing else.
  */
 import { fileURLToPath } from "node:url";
 import { isMain } from "../skills/code-health/scripts/main.mjs";
@@ -55,7 +56,7 @@ function main() {
   process.stdin.on("end", async () => {
     try {
       const input = JSON.parse(raw);
-      await handle(input);
+      await handle(input).catch(() => null); // a record that cannot be written does not hide the context
       const context = await contextOf(input);
       if (context) process.stdout.write(JSON.stringify(context));
     } catch {

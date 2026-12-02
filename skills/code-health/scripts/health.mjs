@@ -46,7 +46,7 @@ import { scanMarkers } from "./markers.mjs";
 import { cells, findRoot, projectFile, projectText, readCommands, repositories, sectionOf, unquote } from "./project.mjs";
 import { readReviewed, recordReviewed, reviewState, signatures } from "./reviewed.mjs";
 import { isOnlyStep, readTestSteps, rowsOf } from "./test-runs.mjs";
-import { foldAll, isCounted, isDismissable, isDismissed, isRed, isTestRun, stateOf, verdictOf } from "./test-record.mjs";
+import { foldAll, isCounted, isDismissable, isDismissed, isDoubt, isRed, isTestRun, stateOf, verdictOf } from "./test-record.mjs";
 // Other skills reach languages.mjs through this shared file (.dependency-cruiser.cjs, SHARED): doctor uses them.
 export { readCommands, repositories } from "./project.mjs";
 export { coveredLanguages, isSource, LANGS, mainLanguages, SECURITY_TOOLS, securityProgram, STARTER_RULES } from "./languages.mjs";
@@ -1138,11 +1138,11 @@ const DISMISS_READERS = {
 const recordedRuns = (project, record) =>
   DISMISS_READERS[record](project).map(([key, run]) => ({ id: hash(key, 12), command: commandOfKey(key), dir: run.dir, record, key, run }));
 
-/** The red runs of a record, each with its command, and whether it has no test result, so that it can be dismissed. */
+/** The red runs of a record, each with its command, whether it has no test result (so that it can be dismissed) and whether it is a doubt. */
 export const redRuns = (project, record) =>
   recordedRuns(project, record)
     .filter(({ run }) => isRed(run))
-    .map(({ id, command, run }) => ({ id, command, canDismiss: isDismissable(run) }));
+    .map(({ id, command, run }) => ({ id, command, canDismiss: isDismissable(run), doubt: isDoubt(run) }));
 
 /** The dismissed runs of the code as it is now and of the staged part: { id, command, reason, at } each. */
 export const dismissedRuns = (project) =>
@@ -1151,8 +1151,8 @@ export const dismissedRuns = (project) =>
     .filter(({ run }) => isDismissed(run))
     .map(({ id, command, run }) => ({ id, command, reason: run.dismissed.reason, at: run.dismissed.at }));
 
-/** The command that dismisses a run of a project. */
-export const dismissCommand = (project, id) => `cd "${project.root}" && node "${fileURLToPath(import.meta.url)}" tests dismiss ${id} --reason "<why it is no test failure>"`;
+/** The command that dismisses a run of a project; `why` is the placeholder of the reason. */
+export const dismissCommand = (project, id, why = "why it is no test failure") => `cd "${project.root}" && node "${fileURLToPath(import.meta.url)}" tests dismiss ${id} --reason "<${why}>"`;
 
 function saveDismissal(runs, key, dismissed) {
   const next = new Map(Object.entries(runs));
@@ -1184,8 +1184,8 @@ function dismissUsage(id, reason) {
 }
 
 /**
- * Marks one red run that has no test result as no test failure, with a reason. It ends at the next source edit, or when
- * the same step runs again. Exit 1 for a run with a test result, 3 for a run that is not on the code as it is now.
+ * Marks one red run that has no test result (or a doubt) as no test failure, with a reason. It ends at the next source
+ * edit, or when the same step runs again. Exit 1 for a run with a test result, 3 for a run that is not on the code as it is now.
  */
 export function cmdTestsDismiss(project, id, options = {}) {
   const reason = (options.reason ?? "").trim();
@@ -1240,20 +1240,40 @@ export function recordTestRun(cwd, command, output, { exit = null, ms } = {}) {
     const record = recordRuns(project, read(project).filter((run) => run.root === root), isOnlyStep(command) ? ms : undefined);
     if (project === here) mine = record;
   }
+  recordDoubts(here, unknownRedRuns(here, cwd, command, output, exit));
   return mine;
+}
+
+/** The red runs of a command whose folder is not known: they count in no repository. A project outside git has none. */
+const unknownRedRuns = (project, cwd, command, output, exit) =>
+  project.gitDir ? readTestSteps(command, output, testRows(project), cwd, exit).filter((run) => run.dir === null && isRed(run)) : [];
+
+const doubtKey = (command) => `doubt|${command}`;
+
+/** The doubt that a red run in an unknown folder puts in the record of the repository: what ran, with no folder and no test result. */
+const doubtOf = (run) => {
+  const command = commandOfKey(run.key);
+  return { key: doubtKey(command), command, dir: null, passed: null, failed: 0, exit: "failed", failing: true, exitOnly: true, doubt: true };
+};
+
+/** Writes a doubt into the record of a repository for each red run in an unknown folder. */
+function recordDoubts(project, red) {
+  if (red.length) recordRuns(project, red.map(doubtOf));
 }
 
 /**
  * What to tell the model about the red runs of a command that recordTestRun records in no repository, because the
- * command does not give their folder (D-20261201-d64b); null when there is none, or outside a git repository.
+ * command does not give their folder (D-20261201-d64b), and about the doubt that they put in the record of this
+ * repository; null when there is none, or outside a git repository.
  */
 export function unrecordedRedText(cwd, command, output, exit) {
   const project = loadProject(cwd);
-  if (!project.gitDir) return null;
-  const red = readTestSteps(command, output, testRows(project), cwd, exit).filter((run) => run.dir === null && isRed(run));
+  const red = unknownRedRuns(project, cwd, command, output, exit);
   if (!red.length) return null;
-  const list = red.map((run) => `\`${commandOfKey(run.key)}\``).join(", ");
-  return `shark: ${list} failed, and shark did not record it: its folder is not known. If it is this repository (${project.root}), run it again with a literal path.`;
+  const doubts = red.map((run) => ({ command: commandOfKey(run.key), id: hash(doubtKey(commandOfKey(run.key)), 12) }));
+  const list = doubts.map(({ command: text }) => `\`${text}\``).join(", ");
+  const dismiss = doubts.map(({ id }) => `\`${dismissCommand(project, id, "why")}\``).join(" or ");
+  return `shark: ${list} failed in a folder that shark does not know. The test record of this repository (${project.root}) is in doubt: the commit gate refuses a commit until you run the whole suite here again, or ${dismiss} if it ran in another repository. A source edit also ends the doubt.`;
 }
 
 const testRows = (project) =>

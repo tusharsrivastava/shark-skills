@@ -46,10 +46,21 @@ export function covers(wide, small) {
   return (small.exitOnly && wide.scope === "whole") || (!small.unknown && coversPaths(wide.args, small.args));
 }
 
-/** The keys of the red runs that a green run clears: the ones it covers, whatever the text of their command was. */
+/**
+ * Whether a run is a doubt: a red run in a folder that shark does not know, which puts the record of the repository
+ * in doubt. It has no test result and can be dismissed.
+ */
+export const isDoubt = (run) => run.doubt === true;
+
+/** Whether a run is a counted run of the whole suite that ran a test, green or red; it ends each doubt of its record. */
+const endsDoubts = (run) => isTestRun(run) && run.scope === "whole" && !isDoubt(run) && (isRed(run) || hasRun(run));
+
+/** The keys of the red runs that a run clears: the ones that a green run covers, whatever the text of their command was, and each doubt that a run of the whole suite ends. */
 function clearedBy(run, runs) {
-  if (!hasRun(run) || isRed(run)) return [];
-  return [...runs].filter(([, old]) => isRed(old) && covers(run, old)).map(([key]) => key);
+  const doubts = endsDoubts(run) ? [...runs].filter(([, old]) => isDoubt(old)).map(([key]) => key) : [];
+  if (!hasRun(run) || isRed(run)) return doubts;
+  const covered = [...runs].filter(([, old]) => isRed(old) && covers(run, old)).map(([key]) => key);
+  return [...new Set([...doubts, ...covered])];
 }
 
 /** The run after an older run of its step: a failure with no test result does not hide that a test failed in the older one. */

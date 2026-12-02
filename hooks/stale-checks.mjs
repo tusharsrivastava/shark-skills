@@ -9,6 +9,8 @@
  *   same state again asks the user, so a check that cannot run never locks a commit. A push or a pull request asks.
  * - Only red runs with no test result, at a commit: refused in the same way, with the command that dismisses each with a
  *   reason (D-20261201-5f8a). An answer with another reason names the dismissed runs.
+ *   A red run in a folder that shark does not know puts the record in doubt (a red run of this kind): refused in the same
+ *   way, with the doubt in the text. A run of the whole suite here, a dismissal or a source edit ends it.
  * - A commit of a part: the tests must have passed on the staged source itself (skills/commit-blocks verify-staged.mjs),
  *   not only on the working folder, which still holds the rest.
  * - A folder that the command does not give (`cd "$WT"`): each repository that the command can mean is checked, and the
@@ -112,11 +114,16 @@ function testParts(h, project, staging) {
 const noResultText = (h, project, { id, command }) =>
   `\`${command}\` failed with no test result (run ${id}). Run it again, or if it was no test failure: ${h.dismissCommand(project, id)}`;
 
+const doubtText = (h, project, { id, command }) =>
+  `\`${command}\` failed in a folder that shark does not know, after the last green run here. Run the tests here again, or, if that run was not in this repository: ${h.dismissCommand(project, id, "why")}`;
+
+const textOfRed = (h, project, run) => (run.doubt ? doubtText(h, project, run) : noResultText(h, project, run));
+
 /** What the red runs say: a run with a test result is open, and a run with none can be dismissed. */
 function redParts(h, project, isPart) {
   const red = h.redRuns(project, isPart ? "staged" : "working");
   const noResult = red.filter((run) => run.canDismiss);
-  const todo = noResult.map((run) => noResultText(h, project, run));
+  const todo = noResult.map((run) => textOfRed(h, project, run));
   if (red.length && noResult.length === red.length) return { todo, open: [] };
   const counted = red.find((run) => !run.canDismiss);
   const where = isPart ? "the staged part" : "this code";

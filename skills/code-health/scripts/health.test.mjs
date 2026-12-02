@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { cmdGrade, DEFAULT_BUDGETS, delta, digest, functionKeys, generatedPaths, handoffFacts, lastTestRun, loadProject, main, projectOptedIn, readBudgets, readCommands, recordOperatorStart, recordStagedRun, recordTestRun, runRow, stagedFingerprint, stagedTestState, startGrade, testCoverage, testState } from "./health.mjs";
+import { cmdGrade, DEFAULT_BUDGETS, delta, digest, dismissedRuns, functionKeys, generatedPaths, handoffFacts, lastTestRun, loadProject, main, projectOptedIn, readBudgets, readCommands, recordOperatorStart, recordStagedRun, recordTestRun, redRuns, runRow, stagedFingerprint, stagedTestState, startGrade, testCoverage, testState } from "./health.mjs";
 
 const SCRIPT = fileURLToPath(new URL("./health.mjs", import.meta.url));
 const SAST = fileURLToPath(new URL("./testdata/fake-sast.mjs", import.meta.url));
@@ -2374,6 +2374,26 @@ describe("what a test run covers", () => {
       assert.equal(dismiss(dir, typo(dir)).code, 0);
       assert.deepEqual(both(dir), ["stale", null]);
       assert.equal(lastTestRun(loadProject(dir)).failing, false);
+    });
+
+    // Q1b (D-20261201-f6e4): a red run in an unknown folder is a doubt, shown as a red run with no test result.
+    test("a doubt is red with its command, the grade shows it, and a dismissal ends it with its reason", () => {
+      const dir = gate("go test ./...");
+      ok(dir, "go test ./...", GO);
+      fail(dir, 'cd "$W" && go test ./...', "FAIL\tx\t0.1s\n");
+      assert.deepEqual(redRuns(loadProject(dir), "working").map(({ command, canDismiss, doubt }) => [command, canDismiss, doubt]), [["go test ./...", true, true]]);
+      assert.deepEqual([both(dir), lastTestRun(loadProject(dir)).failing], [["red", null], true]);
+      const id = keyId("doubt|go test ./...");
+      assert.equal(dismiss(dir, id, "ran in the other repository").code, 0);
+      assert.deepEqual(dismissedRuns(loadProject(dir)).map(({ command, reason }) => [command, reason]), [["go test ./...", "ran in the other repository"]]);
+      assert.equal(state(dir), "green");
+    });
+
+    test("a doubt is not written for a failure in a known folder, and a whole run in the known folder ends it", () => {
+      const dir = gate("go test ./...");
+      fail(dir, 'cd "$W" && go test ./...', "FAIL\tx\t0.1s\n");
+      ok(dir, "go test ./...", GO);
+      assert.deepEqual([Object.values(workingRuns(dir)).some((run) => run.doubt), state(dir)], [false, "green"]);
     });
 
     // Review of 4cc9ad9, F1: the summary of another runner in the output hid the failure mark.

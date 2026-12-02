@@ -59,16 +59,58 @@ test("a red run in an unknown folder is told at once and not recorded", () => {
     assert.equal(r.status, 0);
     const { hookSpecificOutput, ...rest } = JSON.parse(r.stdout);
     assert.deepEqual([Object.keys(hookSpecificOutput), hookSpecificOutput.hookEventName, rest], [["hookEventName", "additionalContext"], input.hook_event_name, {}]);
-    assert.match(hookSpecificOutput.additionalContext, /`node --test` failed, and shark did not record it: its folder is not known\. If it is this repository \([^)]+\), run it again with a literal path\./);
-    assert.equal(existsSync(join(cwd, ".git/shark-health/tests.json")), false);
+    assert.match(hookSpecificOutput.additionalContext, /`node --test` failed in a folder that shark does not know\./);
+    assert.match(hookSpecificOutput.additionalContext, /The test record of this repository \([^)]+\) is in doubt/);
+    assert.match(hookSpecificOutput.additionalContext, /run the whole suite here again, or `[^`]*tests dismiss [0-9a-f]{12} --reason "<why>"` if it ran in another repository/);
   }
+});
+
+// Q1b (D-20261201-f6e4): the red run in an unknown folder puts the record of the hook's own repository in doubt.
+const doubts = (dir) => Object.values(record(dir).runs).filter((run) => run.doubt);
+
+test("a red run in an unknown folder writes one doubt: its command, its time and no folder", () => {
+  for (const input of [failure(UNKNOWN, "Exit code 1\nℹ pass 4\nℹ fail 2\n"), failure(UNKNOWN, "Exit code 2\nusage\n")]) {
+    const cwd = repo();
+    const before = Date.now();
+    hook({ ...input, cwd });
+    const [doubt, ...more] = doubts(cwd);
+    assert.deepEqual([more.length, doubt.command, doubt.dir, doubt.failing, doubt.exitOnly, doubt.at >= before], [0, "node --test", null, true, true, true]);
+    assert.equal(Object.keys(record(cwd).runs).length, 1);
+  }
+});
+
+test("the same failure twice keeps one doubt", () => {
+  const cwd = repo();
+  for (let i = 0; i < 2; i++) hook(failure(UNKNOWN, "Exit code 2\nusage\n", cwd));
+  assert.equal(doubts(cwd).length, 1);
+});
+
+test("a run that did not finish, a green run and a run outside a git repository write no doubt", () => {
+  const cwd = repo();
+  const plain = mkdtempSync(join(tmpdir(), "test-results-"));
+  dirs.push(plain);
+  for (const input of [
+    { ...failure(UNKNOWN, "Exit code 2\nusage\n", cwd), is_interrupt: true },
+    { ...success(UNKNOWN, "ℹ pass 4\nℹ fail 0\n", cwd), tool_input: { command: UNKNOWN, run_in_background: true } },
+    success(UNKNOWN, "ℹ pass 4\nℹ fail 0\n", cwd),
+    failure(UNKNOWN, "Exit code 2\nusage\n", plain),
+  ])
+    hook(input);
+  assert.equal(existsSync(join(cwd, ".git/shark-health/tests.json")), false);
+  assert.equal(existsSync(join(plain, ".git/shark-health/tests.json")), false);
+});
+
+test("a bad input writes nothing", () => {
+  const cwd = repo();
+  spawnSync("node", [HOOK], { input: "{", encoding: "utf8", cwd });
+  assert.equal(existsSync(join(cwd, ".git/shark-health/tests.json")), false);
 });
 
 test("a red run in an unknown folder keeps the record of the run in the known one", () => {
   const cwd = repo();
   const r = hook(failure(`node --test a.test.mjs; ${UNKNOWN}`, "Exit code 1\nℹ pass 1\nℹ fail 0\nℹ pass 4\nℹ fail 2\n", cwd));
   assert.match(JSON.parse(r.stdout).hookSpecificOutput.additionalContext, /^shark: `node --test` failed/);
-  assert.deepEqual([record(cwd).passed, record(cwd).failed, Object.keys(record(cwd).runs).length], [1, 0, 1]);
+  assert.deepEqual([record(cwd).runs[Object.keys(record(cwd).runs)[0]].passed, doubts(cwd).length, Object.keys(record(cwd).runs).length], [1, 1, 2]);
 });
 
 test("a run in a known folder, or a green run, gives no context", () => {
