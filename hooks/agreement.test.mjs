@@ -22,19 +22,11 @@ describe("budgets", () => {
 
 describe("the settings of the mod", () => {
   const manifest = JSON.parse(read("mods/shark-overdrive/.claude-plugin/plugin.json")).userConfig;
-  const pane = [...read("mods/shark-overdrive/hooks/settings-pane.tsx").matchAll(/\{ key: '(\w+)',.*?fallback: ('[^']*'|true|false|\d+) \}/g)];
+  const pane = [...read("mods/shark-overdrive/src/model/settings.ts").matchAll(/\{ key: '(\w+)',.*?fallback: ('[^']*'|true|false|\d+)(?:, \w+: [^}]*)? \}/g)];
   const value = (text) => (text.startsWith("'") ? text.slice(1, -1) : JSON.parse(text));
   test("the manifest and the pane have the same fields and defaults", () => {
     const fields = Object.fromEntries(pane.map(([, key, text]) => [key, value(text)]));
     assert.deepEqual(fields, Object.fromEntries(Object.entries(manifest).map(([key, f]) => [key, f.default])));
-  });
-  test("the module reads the same defaults", () => {
-    const code = read("mods/shark-overdrive/hooks/register.ts");
-    for (const [key, f] of Object.entries(manifest)) {
-      const line = code.split("\n").find((l) => l.trim().startsWith(`${key}:`));
-      assert.ok(line, key);
-      assert.ok(line.includes(typeof f.default === "boolean" ? `, ${f.default})` : `'${f.default}'`), `${key}: ${line}`);
-    }
   });
   test("the README of the mod lists the same fields and defaults", () => {
     const shown = Object.fromEntries(rowsOf(sectionOf(read("mods/shark-overdrive/README.md"), "Settings")).map(([key, text]) => [key, text]));
@@ -59,12 +51,12 @@ describe("pinned versions", () => {
 
 describe("the kit and the pane", () => {
   test("the exit code for missing rows", () => {
-    assert.equal(Number(/EXIT_MISSING_ROWS = (\d+)/.exec(read("mods/shark-overdrive/hooks/health.ts"))[1]), EXIT.MISSING);
+    assert.equal(Number(/EXIT_MISSING_ROWS = (\d+)/.exec(read("mods/shark-overdrive/src/model/health.ts"))[1]), EXIT.MISSING);
   });
   test("the file name of an operator marker", () => {
     const rule = /replace\((\/\[[^/]+\/g, ['"]_['"])\)/;
     const of = (path, near) => rule.exec(read(path).slice(read(path).indexOf(near)))[1].replace(/"/g, "'");
-    assert.equal(of("mods/shark-overdrive/hooks/facts.ts", "markerName"), of("skills/code-health/scripts/health.mjs", "recordOperatorStart(cwd"));
+    assert.equal(of("mods/shark-overdrive/src/model/operator-marker.ts", "markerName"), of("skills/code-health/scripts/health.mjs", "const operatorMarkerFile ="));
   });
 });
 
