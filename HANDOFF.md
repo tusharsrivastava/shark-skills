@@ -22,6 +22,7 @@ None. Two defects closed on 2026-12-02: a red run in an unknown folder (D-202612
 2. **Long hostile text**: `! ! !` and `{ { {` still take quadratic time in the step reader.
 3. **Fuzz the step reader** (fast-check, test-only dev dependency): a property test on `stepsOf` in `skills/code-health/scripts/shell.mjs` with generated commands. Rules: it never throws, its time grows at most linearly with the length, and no step gets a folder other than the one bash gives (an unsure step stays unknown). It makes item 2 a failing test first.
 4. **Timed tests fail under load**: the two "100000 characters in under 1 s" tests in `skills/code-health/scripts/shell.test.mjs:294` take about 600 ms alone (60 % of the limit) and 2.6 to 2.9 s while other tests run; `mods/shark-overdrive/tests/grade-follow.test.tsx` hit its 5 s limit once under load. Test the time ratio between 10,000 and 100,000 characters in place of a fixed limit, and give the grade-follow test a mocked clock or more room.
+5. **Coverage % in the code-health rows** (owner, 2026-12-02): an optional `test:coverage` row whose command writes LCOV, Cobertura XML or a Go cover profile; the kit reads the line % from the file, never from text. The tests row shows the whole % and the diff coverage (changed lines that a test runs). Shown, not scored at first (a score invites tests that cover lines and check nothing; test bite measures that better). Open: whether `claude plugin test` can give a coverage report for the mod.
 
 ## Left open on purpose
 
