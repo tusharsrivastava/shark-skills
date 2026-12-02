@@ -1,4 +1,4 @@
-// Short text helpers of the side panel.
+/** Short text helpers of the side panel. */
 
 /** Cuts `s` to `width` columns with an ellipsis. */
 export const fit = (s: string, width: number) => (s.length > width ? `${s.slice(0, Math.max(1, width - 1))}…` : s)
@@ -18,7 +18,7 @@ export const ago = (at: number) => {
 /** "shark:code-writer" -> "code-writer". */
 export const laneName = (type: string) => type.replace(/^shark:/, '')
 
-// "claude-opus-5-5" -> "Opus 5.5"; any other name stays as it is.
+/** Gives the short name of a model id: "claude-opus-5-5" gives "Opus 5.5". Any other name stays as it is. */
 export const prettyModel = (id: string) => {
   const m = /^claude-([a-z]+)-(\d+)-(\d+)/.exec(id)
   if (m === null) return id

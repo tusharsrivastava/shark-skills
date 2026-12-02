@@ -1,6 +1,5 @@
+/** What the session does now: the main turn, agents in the background, a prompt that waits for the person, or nothing. */
 import type { Lane } from '../../types'
-// What the session does now (D-20261201-f25b): the main turn, agents in the background, a prompt that waits for the
-// person, or nothing. Facts come from the engine: its `session.state` event and its list of agents.
 
 export type SessionLook = { kind: 'working' | 'background' | 'needs' | 'idle'; text: string; word: 'WORKS' | 'BACKGROUND' | 'NEEDS YOU' | 'READY' }
 export type SessionNow = { working: boolean; needsYou: string | null; agents: number; oldest: number | null; now: number }
@@ -21,6 +20,7 @@ function ageText(ms: number): string {
   return min < 60 ? `${min} min` : `${Math.floor(min / 60)} h ${min % 60} min`
 }
 
+/** Gives the look of the session. The facts come from the `session.state` event and the list of agents of the engine (D-20261201-f25b). */
 export function sessionLook(d: SessionNow): SessionLook {
   if (d.needsYou !== null) return { kind: 'needs', text: `needs you: ${d.needsYou}`, word: 'NEEDS YOU' }
   if (d.working) return { kind: 'working', text: 'working', word: 'WORKS' }
