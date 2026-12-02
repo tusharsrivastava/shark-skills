@@ -4,6 +4,7 @@ import type { EngineInterface } from 'claude-code'
 
 type Engine = EngineInterface
 
+/** Reads the handoff file facts through the kit, or null without the kit. */
 export async function handoffFacts($: Engine) {
   try {
     const kit = await sharkDataDir($)
@@ -11,6 +12,6 @@ export async function handoffFacts($: Engine) {
     const ran = await $.process.run(['node', `${kit.root}/${HEALTH_SCRIPT}`, 'handoff', '--json'], { cwd: await $.session.root(), timeoutMs: 10_000 })
     return ran.exitCode === 0 ? handoffOf(ran.stdout) : null
   } catch {
-    return null // No kit, or it failed: the handoff shows as none.
+    return null
   }
 }

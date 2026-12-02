@@ -6,13 +6,7 @@ import { askProject } from '../../kit/project'
 import { followsGrade, reposOf } from '../../model/grades'
 import type { Repo, RepoGrade } from '../../../types'
 
-
-// The Health block's data: shark:code-health's own review (`health.mjs diff
-// --json`), run against the working tree. One rule, one place: the mod never
-// runs an analyzer itself; it asks the kit's script and draws the answer.
-
 type Engine = EngineInterface
-
 
 let running = false
 
@@ -25,16 +19,13 @@ async function sessionBase($: Engine, script: string, root: string): Promise<str
   return ran.exitCode === 0 && /^[0-9a-f]{7,64}$/.test(sha) ? sha : null
 }
 
-
 /** Switches the block between `session` and `live`, then asks again. */
 export async function switchScope($: Engine, tree: string) {
   await updateHealth($, prev => ({ ...prev, scope: switchedScope(prev) }))
   await runHealth($, tree, false)
 }
 
-
-// Asks the kit what is stale, or with `run` (the rescan key) runs the review; a second call while one runs does
-// nothing. `tree` is the porcelain text at the call.
+/** Asks the kit for the code-health review of the working tree, or runs it when `run` is set. A call while one runs does nothing. */
 export async function runHealth($: Engine, tree: string, run: boolean) {
   if (running) return
   const last = await readHealth($)
@@ -49,8 +40,6 @@ export async function runHealth($: Engine, tree: string, run: boolean) {
     const root = await $.session.root()
     const scope = last.scope ?? 'session'
     const base = scope === 'session' ? await sessionBase($, scriptPath, root) : null
-    // The first review of a session analyzes every changed file (minutes on a long session); the kit caches each
-    // file's result by content, so later reviews take seconds. Not awaited by the panel.
     const ran = await $.process.run(reviewArgv(scriptPath, scope, base, run), { cwd: root, timeoutMs: REVIEW_TIMEOUT_MS })
     await updateHealth($, () => ({ ...healthFrom(ran.exitCode, ran.stdout, tree, Date.now()), scope, base }))
   } catch (error) {
@@ -60,11 +49,7 @@ export async function runHealth($: Engine, tree: string, run: boolean) {
   }
 }
 
-// The Health dashboard's data: the kit's grade (`health.mjs grade --json`) for
-// each repository. The rule lives in the kit (grade.mjs); the mod only asks and
-// draws. A workspace grades every repository of its `## Repositories` table.
-
-let queue: Promise<void> = Promise.resolve() // one grade run at a time
+let gradeQueue: Promise<void> = Promise.resolve()
 
 async function gradeOne($: Engine, script: string, repo: Repo, force: boolean) {
   await updateGrades($, g => ({ ...g, running: repo.path }))
@@ -84,33 +69,30 @@ async function gradeOne($: Engine, script: string, repo: Repo, force: boolean) {
   }
 }
 
-// Grades every repository, one after another, in the background. Without
-// `force` the kit gives its last grade, marked stale when something changed
-// (no scan), and scans only a repository that has no grade. `only` limits it to one path.
+/** Asks the kit for the grade of each repository, one after another. Without `force` the kit scans only a repository that has no grade. `only` limits it to one path. */
 export async function refreshGrades($: Engine, force: boolean, only?: string) {
   const script = await findHealthScript($)
   if (script === null) return
   const repos = reposOf(await askProject($), await $.session.root())
   await updateGrades($, g => ({ ...g, repos, tab: g.tab === 'overview' || repos.some(r => r.path === g.tab) ? g.tab : 'overview' }))
   const targets = only === undefined ? repos : repos.filter(r => r.path === only)
-  queue = queue.then(async () => {
+  gradeQueue = gradeQueue.then(async () => {
     for (const repo of targets) await gradeOne($, script, repo, force)
   })
-  await queue
+  await gradeQueue
 }
 
 const FOLLOW_MS = 5000
 let follow: { cancel(): void } | undefined
 
-
-// After a turn the kit's Stop hook can grade in the background (D-20261130-ec07): read the last grade until it is new.
+/** Reads the grade again until it is new, because the kit's Stop hook grades in the background (D-20261130-ec07). */
 export async function refreshAndFollow($: Engine, reads = 0) {
   follow?.cancel()
   await refreshGrades($, false)
   if (followsGrade(await readGrades($), reads)) follow = $.clock.after(FOLLOW_MS, () => void refreshAndFollow($, reads + 1))
 }
 
-// The `t` key: the next tab (overview, then each repository); `o`: overview.
+/** Selects the next tab: the overview, then each repository. */
 export async function nextTab($: Engine) {
   await updateGrades($, g => {
     const tabs = ['overview', ...g.repos.map(r => r.path)]
@@ -118,6 +100,7 @@ export async function nextTab($: Engine) {
   })
 }
 
+/** Selects the overview tab. */
 export async function overviewTab($: Engine) {
   await updateGrades($, g => ({ ...g, tab: 'overview' }))
 }

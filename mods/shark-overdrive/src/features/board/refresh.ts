@@ -9,10 +9,8 @@ import type { EngineInterface } from 'claude-code'
 import { readGrades, updateActivity, updateBoard } from './state'
 
 type Engine = EngineInterface
-// ---- Sonar: tool calls per 10 s, drawn as a braille chart --------------------
 
-
-// Counts one tool call in its 10 s bucket and drops buckets older than an hour.
+/** Counts one tool call in its 10 s bucket and drops the buckets older than an hour. */
 export async function countCall($: Engine) {
   const now = bucketOf(Date.now())
   await updateActivity($, prev => {
@@ -23,11 +21,9 @@ export async function countCall($: Engine) {
   })
 }
 
-// Reads every source again. Called when the pane opens, after each main turn,
-// and on the `r` key. The pane draws from the state this writes.
+/** Reads the questions, the handoff file and git again, and writes them to the board state. */
 export async function refreshBoard($: Engine) {
   const [questions, handoff, git] = await Promise.all([questionsFromStore($), handoffFacts($), gitFacts($)])
-  // What code-health did not review: the kit computes it (no analyzer runs); not awaited, so the panel does not wait.
   if (git !== null && sectionsNow().includes('health')) void runHealth($, git.tree, false)
   await updateBoard($, prev => ({
     questions,
@@ -41,7 +37,7 @@ export async function refreshBoard($: Engine) {
   }))
 }
 
-// The `h` key: run the review and the grade now.
+/** Runs the code-health review and the grade now. */
 export async function rescanHealth($: Engine) {
   const git = await gitFacts($)
   void runHealth($, git?.tree ?? '', true)
@@ -49,12 +45,9 @@ export async function rescanHealth($: Engine) {
   await refreshGrades($, true, grades.tab === 'overview' ? undefined : grades.tab)
 }
 
-// ---- Gate ------------------------------------------------------------------------
-
-// The kit records each test run (hooks/test-results.mjs) and the grade carries its state; the pane only draws it.
-// After a Bash call it looks if the record changed, so a gate run shows at once.
 let testsFile: string | null | undefined
 let testsSeen = ''
+/** Reads the grades again when the kit's test record changed. */
 export async function refreshIfTested($: Engine) {
   try {
     if (!(await boardIsOpen($))) return
@@ -70,6 +63,6 @@ export async function refreshIfTested($: Engine) {
     testsSeen = text
     await refreshGrades($, false)
   } catch {
-    // The next turn end refreshes it.
+    return
   }
 }

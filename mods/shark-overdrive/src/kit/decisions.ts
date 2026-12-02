@@ -4,11 +4,9 @@ import type { Question } from '../../types'
 import type { EngineInterface } from 'claude-code'
 
 type Engine = EngineInterface
-// The open entries of `.shark/decisions.jsonl`, read with the kit's own script, so the kit stays the one source
-// (owner decision 2026-11-29). The pane read questions from the replies before: it showed answered questions and
-// missed questions written in another style.
 const DECISIONS = 'skills/handoff/scripts/decisions.mjs'
 
+/** Reads the open entries of `.shark/decisions.jsonl` with the kit's script (owner decision 2026-11-29). */
 export async function questionsFromStore($: Engine): Promise<Question[]> {
   try {
     const kit = await sharkDataDir($)

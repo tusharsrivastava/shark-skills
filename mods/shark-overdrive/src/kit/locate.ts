@@ -4,13 +4,9 @@ type Engine = EngineInterface
 
 export const SCRIPT = 'skills/code-health/scripts/health.mjs'
 
-let scriptPath: string | null | undefined // undefined: not looked for yet
+let scriptPath: string | null | undefined
 
-// shark's SessionStart hook writes its plugin root into its data folder
-// (`<config>/plugins/data/<shark…>/plugin-root`, the last root, and one file
-// for each root in `plugin-roots/`). The first root that still holds the
-// code-health script is the one, so a kit copy that is gone does not hide it.
-// Also used by grades.ts: one lookup per module load.
+/** The path of the code-health script of the kit, or null. The lookup runs once for each module load. */
 export async function findHealthScript($: Engine): Promise<string | null> {
   if (scriptPath === undefined) scriptPath = await findScript($)
   return scriptPath
@@ -46,7 +42,7 @@ export async function sharkDataDir($: Engine): Promise<{ data: string; root: str
   return null
 }
 
-export async function findScript($: Engine): Promise<string | null> {
+async function findScript($: Engine): Promise<string | null> {
   const found = await sharkDataDir($)
   return found === null ? null : `${found.root}/${SCRIPT}`
 }
