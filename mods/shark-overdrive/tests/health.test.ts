@@ -8,13 +8,14 @@ import { reviewedScope } from '../src/model/health'
 
 describe('healthFrom', () => {
   test('exit 3: the analyze rows are missing, so the block says not set up', async () => {
-    const h = healthFrom(3, '{"code":3,"notVerified":["analyze:file and analyze:diff rows missing"],"findings":[],"text":""}', 'M a.ts', 1)
+    const h = healthFrom(3, '{"code":3,"notVerified":["analyze:file and analyze:diff rows missing"],"findings":[],"text":"","status":"not-set-up"}', 'M a.ts', 1)
     expect(h.status).toBe('not-set-up')
     expect(h.tree).toBe('M a.ts')
   })
 
   test('new findings keep rule, level, file, line and message', async () => {
     const out = JSON.stringify({
+      status: 'findings',
       code: 1,
       findings: [{ tool: 'lizard', ruleId: 'cx-ccn', level: 'error', file: 'src/a.ts', line: 12, message: '`f` ccn 23 (budget 10).', fp: 'x' }],
       notVerified: [],
@@ -27,8 +28,8 @@ describe('healthFrom', () => {
   })
 
   test('no findings and nothing unverified is clean; unverified items are not clean', async () => {
-    expect(healthFrom(0, '{"code":0,"findings":[],"notVerified":[],"files":["a.ts","b.ts"]}', '', 3).status).toBe('clean')
-    expect(healthFrom(0, '{"code":0,"findings":[],"notVerified":["opengrep timed out"]}', '', 3).status).toBe('not-verified')
+    expect(healthFrom(0, '{"code":0,"status":"clean","findings":[],"notVerified":[],"files":["a.ts","b.ts"]}', '', 3).status).toBe('clean')
+    expect(healthFrom(0, '{"code":0,"status":"not-verified","findings":[],"notVerified":["opengrep timed out"]}', '', 3).status).toBe('not-verified')
   })
 
   test('output that is not JSON is not verified, with the exit code', async () => {
@@ -99,7 +100,7 @@ describe('a clean tree after the scope change', () => {
 
 // The stop and the pane do not run the review by themselves (owner, 2026-11-30): they say what is stale.
 describe('stale reviews', () => {
-  const out = (stale: string[], findings: unknown[] = []) => JSON.stringify({ code: findings.length > 0 ? 1 : 0, findings, notVerified: [], files: ['a.ts', 'b.ts'], review: { base: 'x', stale } })
+  const out = (stale: string[], findings: unknown[] = []) => JSON.stringify({ code: findings.length > 0 ? 1 : 0, status: findings.length > 0 ? 'findings' : stale.length > 0 ? 'stale' : 'clean', findings, notVerified: [], files: ['a.ts', 'b.ts'], review: { base: 'x', stale } })
   const icons = { ok: 'ok', warn: '!', error: 'x' }
   const finding = { ruleId: 'cx-ccn', level: 'warning', file: 'a.ts', line: 1, message: 'm' }
 
