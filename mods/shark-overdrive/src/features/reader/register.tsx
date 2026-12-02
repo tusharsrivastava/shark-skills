@@ -48,7 +48,6 @@ export async function startReader($: Engine, showFiles: boolean) {
   }
 }
 
-
 const openDoc = async ($: Engine, e: CommandRunInput) => {
   const arg = e.args.trim()
   if (arg === '') return { text: `Usage: /${READ_COMMAND} <file.md>. Example: /${READ_COMMAND} docs/spec.md` }

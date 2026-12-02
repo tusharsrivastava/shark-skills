@@ -10,7 +10,6 @@ type Engine = EngineInterface
 
 let running = false
 
-
 /** The commit the stop review uses as its base in this session (recorded at its start), or null. */
 async function sessionBase($: Engine, script: string, root: string): Promise<string | null> {
   const input = JSON.stringify({ session_id: await $.session.id(), cwd: root })
