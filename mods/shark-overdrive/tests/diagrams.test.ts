@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'claude-code/testing'
 
 import { layersOf, parseFlow } from '../src/model/diagrams/flow'
+import { lookOf } from '../src/views/diagrams'
 import { barOf, parseGantt } from '../src/model/diagrams/gantt'
 import { cellOf, parseZones } from '../src/model/diagrams/zones'
 
@@ -62,6 +63,65 @@ describe('parseFlow', () => {
   test('not a flowchart, or a line it cannot read: null, so the source shows', async () => {
     expect(parseFlow('sequenceDiagram\nA->>B: hi')).toBe(null)
     expect(parseFlow('flowchart TD\nA --> B\nthis is not mermaid ((')).toBe(null)
+  })
+
+  test('classDef, class, style and A:::name give each node its fill, stroke and text colour', async () => {
+    const f = parseFlow([
+      'flowchart TD',
+      '  A[Kit] --> B[Repo]:::state',
+      '  B --> C[Pane]',
+      '  classDef logic fill:#CCFBF1,stroke:#0d9488,stroke-width:2px,color:#042f2e',
+      '  classDef state,store fill:#fef3c7,stroke:#d97706',
+      '  class A logic',
+      '  style C fill:#f00,color:#fff',
+    ].join('\n'))
+    expect(f?.nodes.map(n => n.id)).toEqual(['A', 'B', 'C'])
+    expect(f?.styles).toEqual({
+      A: { fill: '#ccfbf1', stroke: '#0d9488', color: '#042f2e' },
+      B: { fill: '#fef3c7', stroke: '#d97706' },
+      C: { fill: '#ff0000', color: '#ffffff' },
+    })
+  })
+
+  test('order: classDef default, then each class in order, then style; a name or value that is not a hex colour is ignored', async () => {
+    const f = parseFlow([
+      'flowchart TD',
+      '  A --> B',
+      '  classDef default stroke:#111111',
+      '  classDef one fill:#222222,stroke:red',
+      '  classDef two fill:#333333',
+      '  class A,B one',
+      '  class A two',
+      '  class B missing',
+      '  style A stroke:#444444,fill:url(x)',
+    ].join('\n'))
+    expect(f?.styles).toEqual({
+      A: { stroke: '#444444', fill: '#333333' },
+      B: { stroke: '#111111', fill: '#222222' },
+    })
+  })
+
+  test('a flowchart with no style lines has no styles', async () => {
+    expect(parseFlow('flowchart TD\nA --> B')?.styles).toEqual({})
+  })
+})
+
+describe('lookOf', () => {
+  test('no style: the border and the text take the layer colour, with no background', async () => {
+    expect(lookOf({}, '#00aaff')).toEqual({ border: '#00aaff', text: '#00aaff' })
+  })
+
+  test('stroke colours the border; fill colours the background; color colours the text', async () => {
+    expect(lookOf({ fill: '#fef3c7', stroke: '#d97706', color: '#451a03' }, '#00aaff')).toEqual({ border: '#d97706', background: '#fef3c7', text: '#451a03' })
+  })
+
+  test('a fill without a text colour gets black or white text, whichever reads better on it', async () => {
+    expect(lookOf({ fill: '#fef3c7' }, '#00aaff')).toEqual({ border: '#fef3c7', background: '#fef3c7', text: '#000000' })
+    expect(lookOf({ fill: '#1e3a8a' }, '#00aaff')).toEqual({ border: '#1e3a8a', background: '#1e3a8a', text: '#ffffff' })
+  })
+
+  test('stroke alone colours the border and the text', async () => {
+    expect(lookOf({ stroke: '#dc2626' }, '#00aaff')).toEqual({ border: '#dc2626', text: '#dc2626' })
   })
 })
 

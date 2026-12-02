@@ -13,7 +13,11 @@ so a reply never shows a wrong picture.
 | ` ```mermaid ` `gantt` | Timelines, races, the order of steps | `section <name>`; tasks `name : [crit\|done\|active,] [id,] start\|after id, end\|duration`. Use `dateFormat X` (a number axis) for milliseconds or steps. Calendar dates are not read. |
 | ` ```shark-zones ` | Property × axis status (debugger board) | A Markdown table. The first row names the axes. Cells: `holds`, `broken C1`, `running`, `human` or `?`, `-`. |
 
-These are skipped, not drawn: `subgraph`/`end`, `classDef`, `class`, `style`, `linkStyle`, `click`, `direction`, and
+Node colours are drawn: `classDef name fill:#…,stroke:#…,color:#…`, `class A,B name`, `style A …` and `A:::name`.
+`stroke` colours the border, `fill` the box, `color` the label (with no `color`, the label is black or white, for
+contrast). Only hex values (`#rgb`, `#rrggbb`) are read. A node with no style takes the colour of its layer.
+
+These are skipped, not drawn: `subgraph`/`end`, `linkStyle`, `click`, `direction`, and
 `%%` comments. Sequence, class, state and ER diagrams are not drawn: use a flowchart or a table.
 
 ## How the flowchart is laid out

@@ -3,8 +3,9 @@ import type { RenderChildren, RenderElement } from 'claude-code'
 import { fit } from '../model/format'
 import type { Icons } from '../ui/icons'
 import { ACCENT, AMBER, CORAL, GREEN, MUTED, SEPARATOR, STEEL, VIOLET } from '../ui/palette'
+import { readableOn } from '../ui/colour'
 import { type El, table } from '../ui/panel'
-import { type Flow, type FlowNode, layersOf } from '../model/diagrams/flow'
+import { type Flow, type FlowNode, type FlowStyle, layersOf } from '../model/diagrams/flow'
 import { type Timeline, barOf } from '../model/diagrams/gantt'
 import type { Diagram } from '../model/diagrams'
 import type { ZoneCell, Zones } from '../model/diagrams/zones'
@@ -13,11 +14,21 @@ import type { ZoneCell, Zones } from '../model/diagrams/zones'
 const HUES = [ACCENT, VIOLET, GREEN, AMBER, STEEL]
 const BORDER: Record<FlowNode['shape'], string> = { box: 'single', round: 'round', circle: 'round', diamond: 'double', flag: 'single' }
 
-function nodeBox(el: El, n: FlowNode, colour: string, maxLabel: number): RenderChildren {
+export type NodeLook = { border: string; background?: string; text: string }
+
+/** The colours of one node: its Mermaid style, or the colour of its layer when it has none. */
+export function lookOf(style: FlowStyle, hue: string): NodeLook {
+  const border = style.stroke ?? style.fill ?? hue
+  if (style.fill === undefined) return { border, text: style.color ?? border }
+  return { border, background: style.fill, text: style.color ?? readableOn(style.fill) }
+}
+
+function nodeBox(el: El, n: FlowNode, look: NodeLook, maxLabel: number): RenderChildren {
   const { Box, Text } = el
+  const fill = look.background === undefined ? {} : { backgroundColor: look.background }
   return (
-    <Box key={`n-${n.id}`} borderStyle={BORDER[n.shape]} borderColor={colour} paddingX={1} flexShrink={0}>
-      <Text color={colour} wrap="truncate-end">{fit(n.label, maxLabel)}</Text>
+    <Box key={`n-${n.id}`} borderStyle={BORDER[n.shape]} borderColor={look.border} paddingX={1} flexShrink={0} {...fill}>
+      <Text color={look.text} {...fill} wrap="truncate-end">{fit(n.label, maxLabel)}</Text>
     </Box>
   )
 }
@@ -61,7 +72,7 @@ function drawFlow(el: El, I: Icons, flow: Flow, width: number): RenderElement {
     const colour = HUES[i % HUES.length] ?? ACCENT
     rows.push(
       <Box key={`l-${i}`} flexDirection="row" justifyContent="center" gap={2}>
-        {layer.map(n => nodeBox(el, n, colour, maxLabel))}
+        {layer.map(n => nodeBox(el, n, lookOf(flow.styles[n.id] ?? {}, colour), maxLabel))}
       </Box>,
     )
   })
