@@ -109,7 +109,7 @@ async function addLine($: Engine, line: string) {
   try {
     box = (await $.prompt.read()).text
   } catch {
-    // Unknown box: append as is.
+    box = ''
   }
   await $.prompt.fill({ text: appended(box, line), mode: 'append' })
 }
@@ -236,7 +236,7 @@ export const registerBoard = (on: On, chosen: Layout, openAtStart: boolean, orde
     try {
       await countCall($)
     } catch {
-      // A count lost; the call runs.
+      return next(e)
     }
     return next(e)
   }).catch(($, e, next) => next(e))
