@@ -14,7 +14,8 @@ const SKIP = /^(%%|classDef\b|class\b|style\b|linkStyle\b|subgraph\b|end\b|click
 const OP = /\s*(?:-->|==>|-\.->|---)\s*/
 const NODE = /^([A-Za-z_][\w-]*)\s*(?:\[\[?("[^"]*"|[^\]]*?)\]?\]|\(\(("[^"]*"|[^)]*)\)\)|\(("[^"]*"|[^)]*)\)|\{("[^"]*"|[^}]*)\}|>("[^"]*"|[^\]]*)\])?\s*$/
 
-const unquote = (s: string) => s.trim().replace(/^"(.*)"$/, '$1')
+/** The label text: quotes off, and each `<br/>` line break a space, because a node draws on one line. */
+const unquote = (s: string) => s.trim().replace(/^"(.*)"$/, '$1').replace(/\s*<br\s*\/?>\s*/gi, ' ')
 
 function shapeOf(m: RegExpExecArray): FlowNode['shape'] {
   if (m[3] !== undefined) return 'circle'

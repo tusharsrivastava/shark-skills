@@ -24,10 +24,16 @@ describe('parseFlow', () => {
     expect(f?.nodes.map(n => [n.id, n.shape, n.label])).toEqual([
       ['A', 'box', 'splitEvenly(cents, parts)'],
       ['G', 'diamond', 'share = {floor}?'],
-      ['H', 'box', '[333, 333, 333]<br/>sum 999'],
+      ['H', 'box', '[333, 333, 333] sum 999'],
       ['R', 'round', '(round) text'],
       ['X', 'circle', '[x]'],
     ])
+  })
+
+  test('a <br/> line break in a node or edge label becomes a space (seen in take 4, 2026-12-02)', async () => {
+    const f = parseFlow('flowchart TD\n  A["cents % parts,<br/>is dropped"] -->|"one<br>two"| B[x<BR />y]')
+    expect(f?.nodes.map(n => n.label)).toEqual(['cents % parts, is dropped', 'x y'])
+    expect(f?.edges.map(e => e.label)).toEqual(['one two'])
   })
 
   test('nodes with shapes and labels, edges with labels, the dotted edge back to the start', async () => {
