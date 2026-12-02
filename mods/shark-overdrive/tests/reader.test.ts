@@ -3,7 +3,7 @@ import { describe, expect, test } from 'claude-code/testing'
 import { tokens } from '../src/model/highlight'
 import { parseMarkdown } from '../src/model/markdown'
 import { docPath, isMarkdown } from '../src/model/path'
-import { fromBase64, pngSize } from '../hooks/reader/png'
+import { fromBase64, pngSize } from '../src/model/png'
 
 const kinds = (line: string, lang: string) => tokens(line, lang).map(t => `${t.kind}:${t.text}`)
 

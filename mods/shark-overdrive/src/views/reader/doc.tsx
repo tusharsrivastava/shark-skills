@@ -10,9 +10,8 @@ import type { El } from '../../ui/panel'
 import { rule, table } from '../../ui/panel'
 import type { Block, Section, Span } from '../../model/markdown'
 import { spansOf } from '../../model/markdown'
-import type { TypesetPart } from '../../features/reader/typeset-run'
-import { rowsFor, type PngInfo } from '../../../hooks/reader/png'
 import { langOf, tokens, type Token } from '../../model/highlight'
+import { rowsFor, type PngInfo, type TypesetPart } from '../../model/png'
 
 // Draws a parsed Markdown document as one transcript row: a header (path,
 // title, size), the sections at a glance, then each block. Pure: no `$`.

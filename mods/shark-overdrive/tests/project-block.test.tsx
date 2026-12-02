@@ -3,7 +3,8 @@ import { describe, expect, test, type Mounted } from 'claude-code/testing'
 
 import { iconSet } from '../src/ui/icons'
 import { BASELINE, BRIGHT, HOVER } from '../src/ui/palette'
-import { projectPanel } from '../hooks/panel-views'
+import { projectPanel } from '../src/views/board/project'
+import { fit } from '../src/model/format'
 
 // Owner request 2026-12-01: the PROJECT block has three tabs: Questions, Todo (the handoff Next) and Backlog (D-20261201-d74f).
 const QUESTION = { id: 'D-20261201-aaaa', text: 'Cap the grade?', isDefault: false }

@@ -1,9 +1,10 @@
 import type { EngineInterface } from 'claude-code'
 
-import { sharkDataDir } from '../../../hooks/health'
 import type { Block } from '../../model/markdown'
-import { pngInfo, type PngInfo } from '../../../hooks/reader/png'
+import { pngInfo } from '../../../hooks/reader/png'
 import { hashOf, toSegments } from '../../views/reader/typst'
+import { sharkDataDir } from '../../kit/locate'
+import type { PngInfo, TypesetPart } from '../../model/png'
 
 // The typeset reader's compile: each Typst part of a document becomes a PNG in
 // the shark tool folder's `reader-cache/`, named by the hash of its source, so a
@@ -12,7 +13,6 @@ import { hashOf, toSegments } from '../../views/reader/typst'
 
 type Engine = EngineInterface
 
-export type TypesetPart = ({ kind: 'image' } & NonNullable<PngInfo>) | { kind: 'block'; block: Block }
 
 const PT_PER_COLUMN = 6.6 // 11 pt text in a terminal cell about 0.6 em wide
 let typst: { bin: string; cache: string } | null | undefined // undefined: not looked for yet

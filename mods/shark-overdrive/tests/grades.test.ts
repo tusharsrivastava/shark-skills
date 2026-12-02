@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'claude-code/testing'
 
-import { followsGrade, gradeTone, reposOf, scoreBar } from '../hooks/grades'
+import { followsGrade, gradeTone, reposOf, scoreBar } from '../src/model/grades'
 
 // The kit reads the project file (D-20261130-05b1); the pane only takes its answer.
 describe('reposOf', () => {

@@ -1,7 +1,8 @@
 import type { CommandRunInput, EngineInterface, Hook, On, PluginOptions } from 'claude-code'
 
 import { iconSet } from '../src/ui/icons'
-import { groupPanel, savePanel, settingsHeader, type GroupName, type SettingRow, type Source } from '../src/views/settings'
+import { groupPanel, savePanel, settingsHeader, type SettingRow, type Source } from '../src/views/settings'
+import { FIELDS, asChoice, fieldKey, fromChoice, nextChoice, type Field, type GroupName, type Value } from '../src/model/settings'
 
 // The settings pane: `/shark-overdrive:settings`. It shows each userConfig
 // field with its value now and where that value comes from, lets the user pick
@@ -11,40 +12,13 @@ import { groupPanel, savePanel, settingsHeader, type GroupName, type SettingRow,
 // A save changes the plugin's options, and the engine reloads the mod with them.
 
 type Engine = EngineInterface
-type Value = string | boolean | number
 
-type Field = {
-  key: string
-  label: string
-  group: GroupName
-  kind: 'pick' | 'toggle' | 'number'
-  choices: readonly string[]
-  fallback: Value
-}
-
-// In the order the pane shows them: by group, each group's keys in a run.
-export const FIELDS: readonly Field[] = [
-  { key: 'statusLine', label: 'Status line', group: 'look', kind: 'pick', choices: ['shark', 'shark+command', 'command'], fallback: 'shark' },
-  { key: 'spinnerVerbs', label: 'Spinner words', group: 'look', kind: 'toggle', choices: ['on', 'off'], fallback: true },
-  { key: 'tips', label: 'Shark tips', group: 'look', kind: 'toggle', choices: ['on', 'off'], fallback: true },
-  { key: 'theme', label: 'Desktop theme', group: 'look', kind: 'pick', choices: ['deep-water', 'off'], fallback: 'deep-water' },
-  { key: 'icons', label: 'Icons', group: 'look', kind: 'pick', choices: ['nerd', 'plain'], fallback: 'nerd' },
-  { key: 'panesOnStartup', label: 'Open at start', group: 'panel', kind: 'toggle', choices: ['on', 'off'], fallback: false },
-  { key: 'layout', label: 'Layout', group: 'panel', kind: 'pick', choices: ['auto', 'compact', 'wide', 'mini'], fallback: 'auto' },
-  { key: 'dockSections', label: 'Blocks', group: 'panel', kind: 'pick', choices: ['session,health,waiting', 'session,waiting,health', 'health,waiting,session', 'waiting,health,session', 'waiting,session', 'waiting,health,lanes,session'], fallback: 'session,health,waiting' },
-  { key: 'reader', label: 'Document reader', group: 'work', kind: 'pick', choices: ['auto', 'typeset', 'text'], fallback: 'auto' },
-  { key: 'readerShowFiles', label: 'Show files in it', group: 'work', kind: 'toggle', choices: ['on', 'off'], fallback: true },
-  { key: 'renderDiagrams', label: 'Draw diagrams', group: 'work', kind: 'toggle', choices: ['on', 'off'], fallback: true },
-]
 
 const PANE = 'shark-overdrive-settings'
 const COMMAND = 'shark-overdrive:settings'
 const SHORT_COMMAND = 'shark-settings'
 const PLUGIN = 'shark-overdrive'
 
-const asChoice = (field: Field, value: Value) => (field.kind === 'toggle' ? (value ? 'on' : 'off') : String(value))
-const fromChoice = (field: Field, choice: string): Value =>
-  field.kind === 'toggle' ? choice === 'on' : field.kind === 'number' ? Number(choice) : choice
 
 // Pane state. Module state is enough: a save reloads the mod, and the pane then
 // shows the saved values again.
@@ -181,14 +155,6 @@ const closeOnTyping: Hook<'prompt.edit'> = async ($, e, next) => {
   return next(e)
 }
 
-// One key per field: 1-9, then letters (l p u s are left out; s saves).
-const FIELD_KEYS = '123456789abcdefghijkmnoqrtvwyz'
-export const fieldKey = (i: number) => FIELD_KEYS[i] ?? ''
-
-const nextChoice = (field: Field, current: string) => {
-  const at = field.choices.indexOf(current)
-  return field.choices[(at + 1) % field.choices.length] ?? current
-}
 
 export const registerSettings = (on: On, options: PluginOptions) => {
   // Two names open the pane:

@@ -17,3 +17,11 @@ export const ago = (at: number) => {
 
 /** "shark:code-writer" -> "code-writer". */
 export const laneName = (type: string) => type.replace(/^shark:/, '')
+
+// "claude-opus-5-5" -> "Opus 5.5"; any other name stays as it is.
+export const prettyModel = (id: string) => {
+  const m = /^claude-([a-z]+)-(\d+)-(\d+)/.exec(id)
+  if (m === null) return id
+  const family = m[1] ?? ''
+  return `${family.charAt(0).toUpperCase()}${family.slice(1)} ${m[2]}.${m[3]}`
+}

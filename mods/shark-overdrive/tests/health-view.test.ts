@@ -2,9 +2,11 @@ import { describe, expect, test } from 'claude-code/testing'
 
 import type { Grades, Health, RepoGrade } from '../types'
 import { ACCENT, AMBER } from '../src/ui/palette'
-import { EMPTY_HEALTH } from '../hooks/health'
 import { iconSet } from '../src/ui/icons'
 import { barCellsFor, fixIssueLine, healthModel, healthPanel, issueRows, LABEL_W, notPerformedLine, spareRows, tabRow } from '../src/views/board/health'
+import { EMPTY_HEALTH } from '../src/model/health'
+import { fit } from '../src/model/format'
+import { panel, rule } from '../src/ui/panel'
 
 const dim = (name: string, grade: string | null, score: number | null, missing = false) => ({ name, grade, score, reason: '', ...(missing ? { missing } : {}) })
 const graded = (overall: string | null, dims = [dim('quality', 'C', 75), dim('architecture', null, null, true), dim('security', 'C', 75), dim('known issues', 'A-', 90)]): RepoGrade => ({

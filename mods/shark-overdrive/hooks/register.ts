@@ -1,12 +1,18 @@
 import type { EngineInterface, PluginOptions, Register, ThemeSetArgs } from 'claude-code'
 
-import { makeColors } from './make-colors.js'
 import { ACCENT, AMBER, CORAL, MUTED, STEEL, TRACK } from '../src/ui/palette'
-import { facts, markerIsFor, markerName, prettyModel } from './facts'
+import { facts } from './facts'
 import { registerSettings, startSettings } from './settings-pane'
 import { registerDiagrams } from '../src/features/diagrams/register'
 import { registerReader, startReader } from './reader/register'
-import { laneEnded, laneNamed, laneStarted, parseSections, refreshBoardIfOpen, registerBoard, startBoard } from './board-pane'
+import { laneEnded, laneNamed, laneStarted, refreshBoardIfOpen, registerBoard, startBoard } from './board-pane'
+import { makeColors } from './make-colors.js'
+import { markerIsFor, markerName } from '../src/model/operator-marker'
+import { prettyModel } from '../src/model/format'
+import { parseSections } from '../src/model/board'
+import { TIPS, pastFor, verbFor } from '../src/model/words'
+import { RESET, sgr } from '../src/ui/ansi'
+import { rule } from '../src/ui/panel'
 
 // shark-overdrive: the Claude Code layer over the portable shark kit.
 // This module: the desktop theme, the status line (mode, context, model, cost),
@@ -46,10 +52,6 @@ const { theme, problems } = makeColors({
 
 const LOOK: ThemeSetArgs = { colors: theme }
 
-// Terminal colour by SGR truecolour; StatusLine text may hold SGR styles.
-const sgr = (hex: string) =>
-  `\x1b[38;2;${parseInt(hex.slice(1, 3), 16)};${parseInt(hex.slice(3, 5), 16)};${parseInt(hex.slice(5, 7), 16)}m`
-const RESET = '\x1b[0m'
 
 // Session facts the status line shows. Module state: a reload starts it again,
 // and the next turn refills it.
@@ -127,29 +129,7 @@ const watchMarker = ($: Engine, step = 0) => {
   }))
 }
 
-// Spinner verbs. One verb per engine word, so a turn keeps one verb.
-const VERBS = ['Circling', 'Tracking', 'Cruising', 'Diving', 'Sounding', 'Surfacing', 'Schooling', 'Sweeping']
-// The line that closes a turn ("Baked for 3s") takes the past tense.
-const PAST = ['Circled', 'Tracked', 'Cruised', 'Dove', 'Sounded', 'Surfaced', 'Schooled', 'Swept']
-const hashOf = (word: string) => {
-  let hash = 0
-  for (const ch of word) hash = (hash * 31 + ch.charCodeAt(0)) >>> 0
-  return hash
-}
-const verbFor = (word: string) => VERBS[(hashOf(word) + verbStep) % VERBS.length] ?? word
-const pastFor = (word: string) => PAST[hashOf(word) % PAST.length] ?? word
 
-// Tips: the shark working rules, one line each.
-const TIPS = [
-  'shark: never git stash. A stash in a shared tree takes the work of another agent.',
-  'shark: never --no-verify. The hooks are the gate.',
-  'shark: one reason for each commit. A refactor never shares a commit with a behaviour change.',
-  'shark: run the scoped gate for each change; the full gate one time, last.',
-  'shark: a known defect gets a failing regression test first, then the fix.',
-  'shark: measure a baseline before you add complexity.',
-  'shark: a report names the gate that ran and each file not committed.',
-  'shark: ask the design question before the build, with one recommendation.',
-]
 let tipIndex = 0
 let spawns = 0 // makes the token of each spawn its own
 
@@ -320,7 +300,7 @@ export const register: Register = (on, options) => {
   }).catch(($, e, next) => next(e)) // an observer: a failure here never loses the report
 
   if (cfg.spinnerVerbs) on('ui.render', { component: 'Spinner' }, ($, e, next) =>
-    next({ ...e, props: { ...e.props, word: verbFor(e.props.word) } }),
+    next({ ...e, props: { ...e.props, word: verbFor(e.props.word, verbStep) } }),
   )
 
   if (cfg.spinnerVerbs) on('ui.render', { component: 'TurnDuration' }, ($, e, next) =>

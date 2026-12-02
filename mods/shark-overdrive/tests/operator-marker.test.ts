@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'claude-code/testing'
 
-import { markerIsFor } from '../hooks/facts'
+import { markerIsFor } from '../src/model/operator-marker'
 
 // Owner decision D-20261129-2fae: the kit's SessionStart hook writes the marker; the pane shows "operator on"
 // only when the marker names this session.

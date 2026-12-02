@@ -4,6 +4,7 @@ import type { Icons } from '../ui/icons'
 import { ACCENT, AMBER, CORAL, DEEP, GREEN, MUTED, STEEL, TRACK, VIOLET } from '../ui/palette'
 import type { El, PanelSpec } from '../ui/panel'
 import { panel, rowButton, rowHover, rule } from '../ui/panel'
+import type { GroupName } from '../model/settings'
 
 // The settings pane's look, in the side panel's pattern: a top header, then one
 // framed block for each group of settings, then the Save block. Each setting is
@@ -11,7 +12,6 @@ import { panel, rowButton, rowHover, rule } from '../ui/panel'
 // badge that says where its value comes from. Pure: no `$`.
 
 export type Source = 'user' | 'default'
-export type GroupName = 'look' | 'panel' | 'work'
 
 export type SettingRow = {
   key: string

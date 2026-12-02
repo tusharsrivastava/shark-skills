@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'claude-code/testing'
 
-import { FIELDS, fieldKey } from '../hooks/settings-pane'
+import { FIELDS, fieldKey } from '../src/model/settings'
 
 const PANE = {
   plugin: 'shark-overdrive',

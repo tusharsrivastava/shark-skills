@@ -1,14 +1,14 @@
 import type { RenderChildren } from 'claude-code'
 
 import type { GradeDimension, Grades, Health, RepoGrade, TestRun } from '../../../types'
-import { gradeTone, scoreBar } from '../../../hooks/grades'
-import { reviewedScope, scopeLook, switchedScope } from '../../../hooks/health'
 
-export { reviewedScope }
 import { ago, fit } from '../../model/format'
 import type { Icons } from '../../ui/icons'
 import { ACCENT, AMBER, CORAL, GREEN, MUTED, SEPARATOR } from '../../ui/palette'
 import { hasRoomForFooter, rowButton, rowHover, tabStrip, type El, type PanelSpec } from '../../ui/panel'
+import { gradeTone, scoreBar } from '../../model/grades'
+import { reviewedScope, scopeLook, switchedScope } from '../../model/health'
+import { isOldRun, isPartial, isRedRun } from '../../model/test-run'
 
 // The Health block's drawing, one small function per part. No `$` here: the
 // board passes the data and the callbacks (keys that send prompts, tabs).
@@ -113,12 +113,6 @@ export function dimensionRow(el: El, I: Icons, d: GradeDimension, i: number, bar
   )
 }
 
-
-const isRedRun = (t: TestRun | null) => t !== null && ((t.failed ?? 0) > 0 || t.failing === true)
-const isOldRun = (t: TestRun) => t.state === 'stale' || (t.cut === true && t.exit !== 'ok')
-
-/** Whether the code is green from runs of some tests only (D-20261201-dfbb). */
-export const isPartial = (t: TestRun) => t.state === 'green' && t.coverage === 'partial'
 
 /** The colour of the tests row: red on a failure, amber when the run does not stand for the whole of the code as it is now. */
 export const testsColour = (t: TestRun | null) => (t === null ? MUTED : isRedRun(t) ? CORAL : isOldRun(t) || isPartial(t) ? AMBER : GREEN)

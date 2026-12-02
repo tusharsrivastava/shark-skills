@@ -1,7 +1,8 @@
 import { describe, expect, test } from 'claude-code/testing'
 
-import { healthFrom, reviewArgv, nextScope, reviewHookOf, scopeLook, switchedScope } from '../hooks/health'
-import { liveText, reviewedScope } from '../src/views/board/health'
+import { liveText } from '../src/views/board/health'
+import { healthFrom, nextScope, reviewArgv, reviewHookOf, reviewedScope, scopeLook, switchedScope } from '../src/model/health'
+import { rule } from '../src/ui/panel'
 
 // What the Health block makes of each answer of `health.mjs diff --json`.
 

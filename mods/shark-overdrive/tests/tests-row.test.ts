@@ -4,7 +4,8 @@ import type { Grades, RepoGrade, TestRun } from '../types'
 import { barCellsFor, healthModel, repoBody, testsColour, testsRow } from '../src/views/board/health'
 import { iconSet } from '../src/ui/icons'
 import { AMBER, CORAL, GREEN, MUTED } from '../src/ui/palette'
-import { REVIEW_TIMEOUT_MS } from '../hooks/health'
+import { REVIEW_TIMEOUT_MS } from '../src/model/health'
+import { rule } from '../src/ui/panel'
 
 // The Code health block shows the kit grade as it is (owner decision 2026-11-29): the kit records the test runs
 // (hooks/test-results.mjs) and caps the grade itself; the pane draws the tests row from the grade's `tests`.
