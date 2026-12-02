@@ -247,6 +247,8 @@ describe("questions --json", () => {
   });
 
   test("without --json the command is refused", () => {
-    assert.equal(run(repo(), "questions").status, 2);
+    const ran = run(repo(), "questions");
+    assert.equal(ran.status, 2);
+    assert.match(ran.stdout + ran.stderr, /questions needs --json/);
   });
 });

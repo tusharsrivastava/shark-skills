@@ -2577,7 +2577,9 @@ describe("operator status --json", () => {
 
   test("a missing --session is a usage error", () => {
     const dir = repo({ "src/q.py": SAFE });
-    assert.equal(spawnSync("node", [SCRIPT, "operator", "status"], { cwd: dir }).status, 2);
+    const ran = spawnSync("node", [SCRIPT, "operator", "status"], { cwd: dir, encoding: "utf8" });
+    assert.equal(ran.status, 2);
+    assert.match(ran.stdout + ran.stderr, /operator status needs --session/);
   });
 });
 
@@ -2622,7 +2624,9 @@ describe("paths --json", () => {
 
   test("a subfolder of the work tree gives the same paths", () => {
     const dir = repo({ "src/q.py": SAFE });
-    assert.deepEqual(pathsOf(join(dir, "src")), pathsOf(dir));
+    const top = pathsOf(dir);
+    assert.equal(typeof top.paths?.testsFile, "string");
+    assert.deepEqual(pathsOf(join(dir, "src")), top);
   });
 
   test("a linked work tree gives its own git folder", () => {
