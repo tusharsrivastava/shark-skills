@@ -42,6 +42,10 @@ let startupTries = STARTUP_TRIES
 let I: Icons = iconSet('nerd')
 let idleRedraw: { cancel: () => void } | undefined
 
+/**
+ * Opens the board at the start of a session. The caller runs it after the first drawing, because the engine refuses
+ * a state write during a drawing. The caller runs it only in the fullscreen layout, where the pane is a sidebar.
+ */
 async function openAtStartup($: Engine) {
   try {
     await openBoard($)

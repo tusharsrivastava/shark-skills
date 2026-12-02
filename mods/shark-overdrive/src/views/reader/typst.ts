@@ -12,9 +12,11 @@ import { type Block, type ListItem, spansOf } from '../../model/markdown'
 
 type Segment = { kind: 'typst'; source: string } | { kind: 'block'; block: Block }
 
+/** The page background: a card that reads well on dark and on light terminals. */
 const PAGE_BG = '#0b1c22'
 const TEXT = '#dce5e1'
 
+/** The page height for each unit of width. It keeps a tall picture from failing to draw in some terminals, notably iTerm2. */
 const PAGE_HEIGHT_PER_WIDTH = 0.62
 
 const preamble = (widthPt: number) =>

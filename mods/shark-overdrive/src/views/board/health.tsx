@@ -123,6 +123,7 @@ const markExtra = (t: TestRun | null, I: Icons) => Math.max(0, testsMark(t, I).l
 /**
  * Draws the tests row: the pass share and the mark of the last test run, and `--` before any run.
  * A run with a cut summary shows `?`, red when a failure was still visible (D-20261129-29e5).
+ * The row shows only the mark and no count, because a count next to the error icon read as "10".
  */
 export function testsRow(el: El, I: Icons, t: TestRun | null, barCells: number): RenderChildren {
   const { Text } = el
