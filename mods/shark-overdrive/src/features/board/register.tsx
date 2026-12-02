@@ -16,27 +16,31 @@ import { lanesPanel } from '../../views/board/lanes'
 import { projectPanel, type ProjectTab } from '../../views/board/project'
 import { sessionPanel, sonarRow } from '../../views/board/session'
 import { topHeader, widgetLine } from '../../views/board/top'
-import type { CommandRunInput, EngineInterface, On } from 'claude-code'
+import type { CommandRunInput, EngineInterface, On, RenderInput } from 'claude-code'
 import type { Question } from '../../../types'
 import { readActivity, readBoard, readGrades, readHealth, readLanes } from './state'
-// The side panel (`/shark-pane`): stacked blocks, like split panes in an IDE.
-// Waiting for you (questions of the latest reply and the handoff file), Lanes
-// (optional: the agents that run), and the Session footer (sonar chart of tool
-// calls, last gate, changed files). A view only: every row comes from the
-// transcript, the handoff file, agent and tool events, or git.
+
+/**
+ * The side panel (`/shark-pane`): stacked blocks for the project, the lanes, the code health and the session.
+ * The pane only shows what the transcript, the handoff file, the agent and tool events, and git give.
+ */
 
 type Engine = EngineInterface
+type PaneInput = RenderInput<'Pane'>
+type PaneState = Awaited<ReturnType<typeof readPaneState>>
+type PaneData = PaneState & { look: ReturnType<typeof sessionLook>; model: string }
 
+const PANE = 'shark-board'
+const PANE_COMMAND = 'shark-pane'
+const IDLE_REDRAW_MS = 30_000
+const STARTUP_TRIES = 3
 
-// ---- Open and the command -----------------------------------------------------
-
-let selectedQuestion = 0 // the Questions row that `a` answers: the last one clicked
-let projectTab: ProjectTab = 'questions' // the open tab of the PROJECT block; not stored, a reload opens Questions
-
+let selectedQuestion = 0
+let projectTab: ProjectTab = 'questions'
 let startupPending = false
-let startupTries = 3 // a failed open is tried again at a later drawing
+let startupTries = STARTUP_TRIES
 let I: Icons = iconSet('nerd')
-
+let idleRedraw: { cancel: () => void } | undefined
 
 async function openAtStartup($: Engine) {
   try {
@@ -47,10 +51,7 @@ async function openAtStartup($: Engine) {
   }
 }
 
-
-const PANE = 'shark-board'
-const PANE_COMMAND = 'shark-pane'
-
+/** Registers the `/shark-pane` command. */
 export async function startBoard($: Engine) {
   try {
     await $.command.register({
@@ -76,37 +77,152 @@ const answerPane = async ($: Engine, e: CommandRunInput) => {
   return { text: 'shark-overdrive: board open. ctrl+x tab gives it the keys: 1-9 explain a question, e explain all, a answer one, r refresh.' }
 }
 
-// ---- Lanes ----------------------------------------------------------------------
-
-
-// ---- Drawing --------------------------------------------------------------------
-
-const IDLE_REDRAW_MS = 30_000
-let idleRedraw: { cancel: () => void } | undefined
-
-// Each drawing asks for one more, so the ages and the tools chart also move in an idle session. A closed pane does not
-// draw, so the chain ends by itself.
 const redrawLater = ($: Engine) => {
   idleRedraw?.cancel()
   idleRedraw = $.clock.after(IDLE_REDRAW_MS, () => $.ui.invalidate('ui.render'))
 }
 
-
 const modeColour = () => (!facts.operatorOn ? MUTED : facts.sharkAgents > 0 ? AMBER : STEEL)
 
+async function readPaneState($: Engine, e: PaneInput) {
+  const board = await readBoard($)
+  const activity = await readActivity($)
+  const health = await readHealth($)
+  const grades = await readGrades($)
+  const root = grades.repos[0]?.path ?? ''
+  const rootGrade = grades.byPath[root]
+  const lastGate = rootGrade !== undefined && 'tests' in rootGrade ? (rootGrade.tests ?? null) : null
+  const lanes = await readLanes($)
+  const width = Math.max(20, e.props.bodyColumns - 4)
+  return { board, activity, health, grades, lanes, lastGate, width }
+}
+
+async function readPaneData($: Engine, state: PaneState): Promise<PaneData> {
+  const live = await liveAgents($)
+  const look = sessionLook({ working: facts.working, needsYou: facts.needsYou, agents: live.length, oldest: oldestRunning(state.lanes, live), now: Date.now() })
+  const model = prettyModel(await $.session.model().catch(() => '')).toUpperCase() || 'CLAUDE'
+  return { ...state, look, model }
+}
+
+async function addLine($: Engine, line: string) {
+  let box = ''
+  try {
+    box = (await $.prompt.read()).text
+  } catch {
+    // Unknown box: append as is.
+  }
+  await $.prompt.fill({ text: appended(box, line), mode: 'append' })
+}
+
+function drawPane($: Engine, e: PaneInput, data: PaneData) {
+  const el: El = $.ui.resolve(e)
+  const { board, activity, health, grades, lanes, lastGate, width, look, model } = data
+  const qs = board.questions
+  const onExplain = (i: number, q: Question) => async () => {
+    selectedQuestion = i
+    $.ui.invalidate('ui.render')
+    await addLine($, explainLine(q))
+  }
+  const onAnswer = async () => {
+    const i = selectedQuestion < qs.length ? selectedQuestion : 0
+    const q = qs[i]
+    if (q !== undefined) await addLine($, answerLine(q))
+  }
+
+  const hm = healthModel(grades)
+  const lay = layoutOf({
+    placement: e.props.placement,
+    layout: layoutNow(),
+    sections: sectionsNow(),
+    hasHandoff: board.handoffPath !== null,
+    hasGrades: hm.hasGrades,
+    bodyRows: e.props.scroll.bodyRows,
+  })
+  const specs: Record<Section, () => PanelSpec> = {
+    waiting: () =>
+      projectPanel(el, I, {
+        questions: qs,
+        todo: todoOf(board),
+        backlog: backlogOf(board),
+        tab: projectTab,
+        width,
+        height: lay.heightOf('waiting'),
+        selected: selectedQuestion,
+        onTab: tab => () => {
+          projectTab = tab
+          $.ui.invalidate('ui.render')
+        },
+        onExplain,
+        onExplainAll: () => void $.prompt.submit({ text: explainAllLine(qs) }),
+        onAnswer,
+        onStart: text => () => void addLine($, startLine(text)),
+      }),
+    lanes: () => lanesPanel(el, I, { lanes, now: Date.now(), width }),
+    session: () =>
+      sessionPanel(el, I, {
+        board,
+        lastGate,
+        look,
+        width,
+        sonar: sonarRow(el, I, { activity, width, isRaster: e.surface === 'terminal' }),
+        refresh: <el.Button key="refresh" hotkey="r" plain dimColor label="refresh" onPress={() => void refreshBoard($)} />,
+      }),
+    health: () =>
+      healthPanel(el, I, {
+        model: hm,
+        grades,
+        health,
+        width,
+        issues: board.queued ?? [],
+        height: lay.isCompact('health') ? 1 : lay.heightOf('health'),
+        onFixIssue: text => () => void addLine($, fixIssueLine(text, board.handoffPath ?? 'HANDOFF.md')),
+        onFix: f => () => void $.prompt.fill({ text: `Fix the code-health finding ${f.file}:${f.line} (${f.ruleId}): ${f.message}`, mode: 'append' }),
+        onDetails: () =>
+          void $.prompt.submit({
+            text: `Give me the full shark code-health analysis of ${hm.repoName}: run the shark:code-health grade and diff reviews, then explain each dimension (quality, architecture, security, known issues), its findings and the fixes, most important first.`,
+          }),
+        onSetUp: () =>
+          void $.prompt.submit({ text: 'Set up shark code health for this project (the code-health part of /shark:init: analyzers, rules and rows), then grade it.' }),
+        onRescan: () => void rescanHealth($),
+        onScope: () => void gitFacts($).then(git => switchScope($, git?.tree ?? '')),
+        onTab: () => void nextTab($),
+        onOverview: () => void overviewTab($),
+      }),
+  }
+
+  const frameOf = (name: Section) => ({ framed: lay.isDock, focused: name === 'waiting' && e.props.isFocused, width, height: lay.heightOf(name), grows: lay.growsOf(name), compact: lay.isCompact(name) })
+
+  const legendColour: Record<Section, string> = { waiting: AMBER, health: hm.colour, lanes: VIOLET, session: ACCENT }
+  const legendName: Record<Section, string> = { waiting: 'project', health: 'code health', lanes: 'lanes', session: 'session' }
+  const header = topHeader(el, {
+    model,
+    look,
+    mode: modeWord().toUpperCase(),
+    modeColour: modeColour(),
+    legend: lay.order.map(name => ({ name: legendName[name], colour: legendColour[name] })),
+    focused: e.props.isFocused,
+    columns: e.props.bodyColumns,
+  })
+
+  return (
+    <el.Box flexDirection="column" height={lay.isDock ? e.props.scroll.bodyRows : undefined}>
+      {header}
+      {lay.order.map(name => panel(el, specs[name](), frameOf(name)))}
+    </el.Box>
+  )
+}
+
+/** Hooks the pane drawing, the `/shark-pane` command and the tool-call observers of the board. */
 export const registerBoard = (on: On, chosen: Layout, openAtStart: boolean, order: Section[], icons: string) => {
   I = iconSet(icons)
   startupPending = openAtStart
   setBoardOptions(chosen, order)
 
-  // Open at start only in the fullscreen layout, where the pane docks beside the
-  // transcript. The first footer drawing says which layout the session has.
   if (openAtStart) {
     on('ui.render', { component: 'SessionMode' }, async ($, e, next) => {
       if (startupPending && startupTries > 0 && e.viewport?.isFullscreen === true) {
         startupPending = false
         startupTries -= 1
-        // After the drawing: the open writes state, which the engine refuses while it draws.
         $.clock.after(0, () => void openAtStartup($))
       }
       return next(e)
@@ -116,7 +232,6 @@ export const registerBoard = (on: On, chosen: Layout, openAtStart: boolean, orde
   on('command.run', { command: PANE_COMMAND }, answerPane).catch(($, e, next) =>
     next.called ? next(e) : { text: `shark-overdrive: /${PANE_COMMAND} failed; see the debug log.` },
   )
-  // Sonar: count every tool call of the session (observer; never changes a call).
   on('tool.call', async ($, e, next) => {
     try {
       await countCall($)
@@ -126,148 +241,25 @@ export const registerBoard = (on: On, chosen: Layout, openAtStart: boolean, orde
     return next(e)
   }).catch(($, e, next) => next(e))
 
-  // A Bash call that runs the decisions script: Waiting shows the store at once, not at the end of the turn
-  // (seen 2026-11-29: answers recorded mid-turn still showed as open).
   on('tool.call', { tool: 'Bash' }, async ($, e, next) => {
     const ran = await next(e)
     if (touchesStore(e.command)) void refreshBoardIfOpen($)
     return ran
   }).catch(($, e, next) => next(e))
 
-  // After a Bash call: a new test record is drawn. The kit's hook writes it beside this call.
   on('tool.call', { tool: 'Bash' }, async ($, e, next) => {
     const ran = await next(e)
     $.clock.after(800, () => void refreshIfTested($))
     return ran
   }).catch(($, e, next) => next(e))
 
-  // The dock: one pane drawn as stacked blocks, like split panes in an IDE.
-  // This hook only gathers the data and stacks the panels; each block's look is
-  // a PanelSpec from panel-views.tsx or health-view.tsx, drawn by panel().
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
-    const el: El = $.ui.resolve(e)
-    const board = await readBoard($)
-    const activity = await readActivity($)
-    const health = await readHealth($)
-    const grades = await readGrades($)
-    const root = grades.repos[0]?.path ?? ''
-    const rootGrade = grades.byPath[root]
-    const lastGate = rootGrade !== undefined && 'tests' in rootGrade ? (rootGrade.tests ?? null) : null
-    const lanes = await readLanes($)
-    const width = Math.max(20, e.props.bodyColumns - 4)
-    const qs = board.questions
-
+    const state = await readPaneState($, e)
     if (e.props.placement === 'widget') {
-      return widgetLine(el, I, qs.length, lanes.filter(l => l.status === 'running').length, lastGate)
+      const el: El = $.ui.resolve(e)
+      return widgetLine(el, I, state.board.questions.length, state.lanes.filter(l => l.status === 'running').length, state.lastGate)
     }
     redrawLater($)
-    const live = await liveAgents($)
-    const now = Date.now()
-    const look = sessionLook({ working: facts.working, needsYou: facts.needsYou, agents: live.length, oldest: oldestRunning(lanes, live), now })
-
-    // Adds a line after what the box already holds (never replaces it).
-    const addLine = async (line: string) => {
-      let box = ''
-      try {
-        box = (await $.prompt.read()).text
-      } catch {
-        // Unknown box: append as is.
-      }
-      await $.prompt.fill({ text: appended(box, line), mode: 'append' })
-    }
-    const onExplain = (i: number, q: Question) => async () => {
-      selectedQuestion = i
-      $.ui.invalidate('ui.render')
-      await addLine(explainLine(q))
-    }
-    const onAnswer = async () => {
-      const i = selectedQuestion < qs.length ? selectedQuestion : 0
-      const q = qs[i]
-      if (q !== undefined) await addLine(answerLine(q))
-    }
-
-    const hm = healthModel(grades)
-    const lay = layoutOf({
-      placement: e.props.placement,
-      layout: layoutNow(),
-      sections: sectionsNow(),
-      hasHandoff: board.handoffPath !== null,
-      hasGrades: hm.hasGrades,
-      bodyRows: e.props.scroll.bodyRows,
-    })
-    const specs: Record<Section, () => PanelSpec> = {
-      waiting: () =>
-        projectPanel(el, I, {
-          questions: qs,
-          todo: todoOf(board),
-          backlog: backlogOf(board),
-          tab: projectTab,
-          width,
-          height: lay.heightOf('waiting'),
-          selected: selectedQuestion,
-          onTab: tab => () => {
-            projectTab = tab
-            $.ui.invalidate('ui.render')
-          },
-          onExplain,
-          onExplainAll: () => void $.prompt.submit({ text: explainAllLine(qs) }),
-          onAnswer,
-          onStart: text => () => void addLine(startLine(text)),
-        }),
-      lanes: () => lanesPanel(el, I, { lanes, now: Date.now(), width }),
-      session: () =>
-        sessionPanel(el, I, {
-          board,
-          lastGate,
-          look,
-          width,
-          sonar: sonarRow(el, I, { activity, width, isRaster: e.surface === 'terminal' }),
-          refresh: <el.Button key="refresh" hotkey="r" plain dimColor label="refresh" onPress={() => void refreshBoard($)} />,
-        }),
-      health: () =>
-        healthPanel(el, I, {
-          model: hm,
-          grades,
-          health,
-          width,
-          issues: board.queued ?? [],
-          height: lay.isCompact('health') ? 1 : lay.heightOf('health'),
-          onFixIssue: text => () => void addLine(fixIssueLine(text, board.handoffPath ?? 'HANDOFF.md')),
-          onFix: f => () => void $.prompt.fill({ text: `Fix the code-health finding ${f.file}:${f.line} (${f.ruleId}): ${f.message}`, mode: 'append' }),
-          onDetails: () =>
-            void $.prompt.submit({
-              text: `Give me the full shark code-health analysis of ${hm.repoName}: run the shark:code-health grade and diff reviews, then explain each dimension (quality, architecture, security, known issues), its findings and the fixes, most important first.`,
-            }),
-          onSetUp: () =>
-            void $.prompt.submit({ text: 'Set up shark code health for this project (the code-health part of /shark:init: analyzers, rules and rows), then grade it.' }),
-          onRescan: () => void rescanHealth($),
-          onScope: () => void gitFacts($).then(git => switchScope($, git?.tree ?? '')),
-          onTab: () => void nextTab($),
-          onOverview: () => void overviewTab($),
-        }),
-    }
-
-    const frameOf = (name: Section) => ({ framed: lay.isDock, focused: name === 'waiting' && e.props.isFocused, width, height: lay.heightOf(name), grows: lay.growsOf(name), compact: lay.isCompact(name) })
-
-    const legendColour: Record<Section, string> = { waiting: AMBER, health: hm.colour, lanes: VIOLET, session: ACCENT }
-    const legendName: Record<Section, string> = { waiting: 'project', health: 'code health', lanes: 'lanes', session: 'session' }
-    const model = prettyModel(await $.session.model().catch(() => '')).toUpperCase() || 'CLAUDE'
-    const header = topHeader(el, {
-      model,
-      look,
-      mode: modeWord().toUpperCase(),
-      modeColour: modeColour(),
-      legend: lay.order.map(name => ({ name: legendName[name], colour: legendColour[name] })),
-      focused: e.props.isFocused,
-      columns: e.props.bodyColumns,
-    })
-
-    return (
-      <el.Box flexDirection="column" height={lay.isDock ? e.props.scroll.bodyRows : undefined}>
-        {header}
-        {lay.order.map(name => panel(el, specs[name](), frameOf(name)))}
-      </el.Box>
-    )
+    return drawPane($, e, await readPaneData($, state))
   })
 }
-
