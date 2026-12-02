@@ -1,9 +1,10 @@
+import { rgbOf } from './colour'
 import { ACCENT, BASELINE, DEEP } from './palette'
 /** A colour between two hex colours: t = 0 gives a, t = 1 gives b. */
 export function mix(a: string, b: string, t: number) {
-  const ch = (hex: string, at: number) => parseInt(hex.slice(at, at + 2), 16)
-  const one = (at: number) => Math.round(ch(a, at) + (ch(b, at) - ch(a, at)) * t).toString(16).padStart(2, '0')
-  return `#${one(1)}${one(3)}${one(5)}`
+  const [from, to] = [rgbOf(a), rgbOf(b)]
+  const hex = from.map((c, i) => Math.round(c + (to[i]! - c) * t).toString(16).padStart(2, '0'))
+  return `#${hex.join('')}`
 }
 
 // Braille: two samples per cell (left and right dot column), 0-4 dots from the bottom.
