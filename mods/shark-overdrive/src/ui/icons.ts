@@ -1,5 +1,4 @@
-// Icons of the side panel. `nerd`: Nerd Font glyphs (a patched font is needed);
-// `plain`: Unicode that every terminal font draws. The `icons` setting picks one.
+/** The icons of the side panel, as Nerd Font glyphs (`nerd`, needs a patched font) or plain Unicode (`plain`). */
 
 const NERD = {
   waiting: '\u{f059}',
@@ -17,7 +16,7 @@ const NERD = {
   half: '\u{f042}',
   off: '\u{f1e6}',
   clock: '\u{f017}',
-  since: '\u{f1da}', // history: the session range of the health review
+  since: '\u{f1da}',
   tools: '\u{f0ad}',
   gate: '\u{f0c3}',
   changed: '\u{f044}',
@@ -65,6 +64,8 @@ const PLAIN: Record<keyof typeof NERD, string> = {
   save: '⤓',
 }
 
+/** One glyph for each icon name. */
 export type Icons = Record<keyof typeof NERD, string>
 
+/** Gives the plain set for `plain`, else the Nerd Font set. */
 export const iconSet = (name: string): Icons => (name === 'plain' ? PLAIN : NERD)

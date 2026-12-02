@@ -7,14 +7,14 @@ export function mix(a: string, b: string, t: number) {
   return `#${hex.join('')}`
 }
 
-// Braille: two samples per cell (left and right dot column), 0-4 dots from the bottom.
 const LEFT_DOTS = [0x40, 0x04, 0x02, 0x01]
 const RIGHT_DOTS = [0x80, 0x20, 0x10, 0x08]
+/** Gives the braille character for two samples (the left and the right dot column), each 0 to 4 dots from the bottom. */
 export const brailleCell = (a: number, b: number) =>
   0x2800 + LEFT_DOTS.slice(0, a).reduce((m, d) => m | d, 0) + RIGHT_DOTS.slice(0, b).reduce((m, d) => m | d, 0)
 
 const B64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'
-// Standard padded base64; written here, so the chart needs no runtime extra.
+/** Encodes bytes as padded base64. */
 export const base64 = (bytes: Uint8Array) => {
   let out = ''
   for (let i = 0; i < bytes.length; i += 3) {
@@ -32,8 +32,7 @@ export const base64 = (bytes: Uint8Array) => {
 const TERMINAL_BG = 0x01000000
 const SPARK = ' ▁▂▃▄▅▆▇█'
 
-// RasterProps.cells for one row: little-endian u32 [codePoint, fg, bg] per cell,
-// coloured from deep teal (low) to the accent (high).
+/** Gives the base64 `RasterProps.cells` of one chart row: little-endian u32 `[codePoint, fg, bg]` for each cell, deep teal for low to the accent for high. */
 export const chartCells = (samples: number[], columns: number) => {
   const peak = Math.max(1, ...samples)
   const level = (v: number) => Math.min(4, Math.ceil((v / peak) * 4))
@@ -41,7 +40,6 @@ export const chartCells = (samples: number[], columns: number) => {
   for (let x = 0; x < columns; x += 1) {
     const a = level(samples[x * 2] ?? 0)
     const c = level(samples[x * 2 + 1] ?? 0)
-    // An empty bucket pair draws a faint baseline, so the chart stays visible.
     const isEmpty = a === 0 && c === 0
     const fg = parseInt((isEmpty ? BASELINE : mix(DEEP, ACCENT, Math.max(a, c) / 4)).slice(1), 16)
     words.set([isEmpty ? brailleCell(1, 1) : brailleCell(a, c), fg, TERMINAL_BG], x * 3)
@@ -49,7 +47,7 @@ export const chartCells = (samples: number[], columns: number) => {
   return base64(new Uint8Array(words.buffer))
 }
 
-// The same chart as text, for surfaces with no Raster.
+/** Gives the chart of `chartCells` as block characters, for a surface with no Raster. */
 export const sparkText = (samples: number[], columns: number) => {
   const peak = Math.max(1, ...samples)
   return Array.from({ length: columns }, (_, x) => {
