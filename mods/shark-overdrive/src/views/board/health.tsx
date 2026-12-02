@@ -157,8 +157,12 @@ export function liveText(health: Health, I: Pick<Icons, 'ok' | 'warn' | 'error'>
     'not-set-up': '',
     'not-verified': `${I.warn} not verified: ${health.notVerified.join('; ')}`,
     'no-shark': `${I.off ?? ''} shark is not loaded in this session`,
+    'unsupported-kit': '',
   }[health.status]
 }
+
+/** The one line of the block when the kit is too old for the pane (D-20261202-b376). */
+const UNSUPPORTED_KIT = 'unsupported kit version'
 
 /** Tells whether the live line hides: "no new issues" above queued issues reads as a contradiction (D-20261201-9585). */
 const isHidden = (health: Health, queued: number) => health.status === 'clean' && queued > 0
@@ -367,6 +371,10 @@ function healthFooter(el: El, I: Icons, d: HealthData): RenderChildren {
 /** Makes the CODE HEALTH block from the model and the callbacks. */
 export function healthPanel(el: El, I: Icons, d: HealthData): PanelSpec {
   const m = d.model
+  if (d.health.status === 'unsupported-kit') {
+    const { Text } = el
+    return { key: 'health', icon: I.health, title: 'CODE HEALTH', colour: MUTED, hasContent: false, area: <Text key="unsupported" wrap="truncate-end">{UNSUPPORTED_KIT}</Text> }
+  }
   return {
     key: 'health',
     icon: I.health,

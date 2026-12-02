@@ -12,11 +12,9 @@ type Engine = EngineInterface
 let running = false
 
 /** The commit the stop review uses as its base in this session (recorded at its start), or null. */
-async function sessionBase($: Engine, root: string): Promise<string | null> {
-  const paths = await kitPaths($)
-  if (paths === null) return null
+async function sessionBase($: Engine, reviewHook: string, root: string): Promise<string | null> {
   const input = JSON.stringify({ session_id: await $.session.id(), cwd: root })
-  const ran = await $.process.run(['node', paths.reviewHook, 'base'], { cwd: root, stdin: input, timeoutMs: 10_000 })
+  const ran = await $.process.run(['node', reviewHook, 'base'], { cwd: root, stdin: input, timeoutMs: 10_000 })
   const sha = ran.stdout.trim()
   return ran.exitCode === 0 && /^[0-9a-f]{7,64}$/.test(sha) ? sha : null
 }
@@ -38,10 +36,15 @@ export async function runHealth($: Engine, tree: string, run: boolean) {
       await updateHealth($, prev => ({ ...EMPTY_HEALTH, status: 'no-shark' as const, at: Date.now(), tree, scope: prev.scope }))
       return
     }
+    const paths = await kitPaths($)
+    if (paths === null) {
+      await updateHealth($, prev => ({ ...EMPTY_HEALTH, status: 'unsupported-kit' as const, at: Date.now(), tree, scope: prev.scope }))
+      return
+    }
     if (run) await updateHealth($, prev => ({ ...prev, status: 'running' as const }))
     const root = await $.session.root()
     const scope = last.scope ?? 'session'
-    const base = scope === 'session' ? await sessionBase($, root) : null
+    const base = scope === 'session' ? await sessionBase($, paths.reviewHook, root) : null
     const ran = await $.process.run(reviewArgv(scriptPath, scope, base, run), { cwd: root, timeoutMs: REVIEW_TIMEOUT_MS })
     await updateHealth($, () => ({ ...healthFrom(ran.exitCode, ran.stdout, tree, Date.now()), scope, base }))
   } catch (error) {

@@ -30,7 +30,7 @@ export type HealthFinding = { ruleId: string; level: 'error' | 'warning' | 'note
 
 // The code-health review of the working tree against HEAD (shark:code-health).
 export type Health = {
-  status: 'unknown' | 'running' | 'clean' | 'findings' | 'stale' | 'not-set-up' | 'not-verified' | 'no-shark'
+  status: 'unknown' | 'running' | 'clean' | 'findings' | 'stale' | 'not-set-up' | 'not-verified' | 'no-shark' | 'unsupported-kit'
   findings: HealthFinding[]
   notVerified: string[]
   files: number // the changed files in the range
