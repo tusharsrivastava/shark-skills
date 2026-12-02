@@ -2,9 +2,7 @@ import type { EngineInterface } from 'claude-code'
 
 type Engine = EngineInterface
 
-// Branch and changed-file count, or null when git fails. A failure goes to the
-// debug log; the caller keeps the last good values (git fails at times outside
-// a command, cause not found yet).
+/** Reads the branch, the changed-file count and the porcelain text of the work tree, or null when git fails. */
 export async function gitFacts($: Engine) {
   try {
     const root = await $.session.root()
