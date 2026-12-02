@@ -5,6 +5,7 @@ import { ACCENT, AMBER, CORAL, GREEN, MUTED, SEPARATOR, STEEL, VIOLET } from '..
 import { type El, table } from '../ui/panel'
 import { type Flow, type FlowNode, layersOf } from '../model/diagrams/flow'
 import { type Timeline, barOf } from '../model/diagrams/gantt'
+import type { Diagram } from '../model/diagrams'
 import type { ZoneCell, Zones } from '../model/diagrams/zones'
 
 
@@ -142,6 +143,18 @@ function zoneCell(el: El, I: Icons, c: ZoneCell, key: string): RenderChildren {
       {c.note !== '' ? `${mark} ${c.note}` : mark}
     </Text>
   )
+}
+
+/** Draws a diagram that `diagramOf` read. */
+export function drawDiagram(el: El, I: Icons, d: Diagram, width: number): RenderElement {
+  switch (d.kind) {
+    case 'flow':
+      return drawFlow(el, I, d.flow, width)
+    case 'timeline':
+      return drawTimeline(el, d.timeline, width)
+    case 'zones':
+      return drawZones(el, I, d.zones, width)
+  }
 }
 
 export function drawZones(el: El, I: Icons, z: Zones, width: number): RenderElement {
