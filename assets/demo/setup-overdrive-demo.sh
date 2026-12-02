@@ -4,7 +4,8 @@
 #   sh assets/demo/setup-overdrive-demo.sh [target folder]     default: $TMPDIR/shark-overdrive-demo
 #
 # It copies assets/demo/overdrive/ to a new folder, adds the kit's starter security rules (.shark/rules/), turns on the
-# fullscreen TUI and the side pane at start for that folder only (.claude/settings.local.json; one entry for each
+# fullscreen TUI, the kit output style (as /shark:init sets it) and the side pane at start for that folder only
+# (.claude/settings.local.json; one entry for each
 # plugin id: installed from the marketplace, or loaded with --plugin-dir as @inline), and commits the
 # result, so the session starts from a clean tree. The demo has two failing tests on purpose (splitEvenly drops the
 # leftover cents); the recording fixes them.
@@ -32,6 +33,7 @@ mkdir -p .claude
 cat > .claude/settings.local.json <<'JSON'
 {
   "tui": "fullscreen",
+  "outputStyle": "shark:asd-ste100",
   "pluginConfigs": {
     "shark-overdrive": { "options": { "panesOnStartup": true, "dockSections": "health,waiting,session" } },
     "shark-overdrive@shark-skills": { "options": { "panesOnStartup": true, "dockSections": "health,waiting,session" } },

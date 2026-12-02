@@ -51,7 +51,7 @@ What is new in 0.4.0, what changed and the known limits: see the
   <sub>A real session, recorded with <a href="https://asciinema.org">asciinema</a>.</sub>
 </p>
 
-What happens in those 48 seconds:
+What happens in those 59 seconds:
 
 1. **`/shark-pane` docks the board.** **Code health** grades the project (quality, architecture, security, known
    issues, tests). **Project** has three tabs: **Questions** lists the decisions that only you can make, **Todo**

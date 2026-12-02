@@ -4,7 +4,7 @@ Last edited: 2026-12-02 04:53 IST
 
 ## Next
 
-1. **Recordings for 0.4.0** (D-20261201-e05b): `assets/overdrive.gif`, `assets/demo.gif` and a new screenshot; the owner is asked before each recording. Then check the README sentences that describe them (alt texts, "What happens in those 48 seconds", the asciinema captions).
+1. **Recordings for 0.4.0** (D-20261201-e05b): `assets/demo.gif` remains; the owner is asked before each recording. Then check the README sentences that describe it (alt text, asciinema caption). Done 2026-12-03: `assets/overdrive.gif` (recorded from `/tmp/demo/ledger` with a copy of the kit in `/tmp/shark` and tmux `status off`, so no home path, no LAN IP and no lost pane row) and the header screenshot `assets/architecture.png`.
 2. **PR #10 (`next` → `main`) is open and green**; merge, tag `v0.4.0` and the GitHub release (notes: `.shark/local/notes/release-v0.4.0.md`) wait for the owner.
 3. Not seen live yet: the pane's turn-end refresh after the fix (1420d6f), a doubt from a red run in an unknown folder in a real session, `tests dismiss` in a real session, the settings list hover, under 48 columns, `show_document` against the real engine, init with shark-overdrive, the plugin install command, Linux.
 
