@@ -1,12 +1,13 @@
-Last edited: 2026-12-01 22:07 IST
+Last edited: 2026-12-02 04:53 IST
 
 # Handoff
 
 ## Next
 
-1. Build the defects and Backlog split, the PROJECT tabs and the six Queue fixes to the architect's design (D-20261201-575d, 0d51, 857e).
-2. Before the push: review the README and the demo recordings with the owner (wrong today: `README.md` operator start, `docs/architecture.md` lines on coverage and the marker; a plugin icon is missing; screenshot model: `.shark/local/readme/`). Then one eval run (owner's OK), the push, the merge to `main` and the tag `v0.4.0` (owner's decision).
-3. Not seen live yet: the new pane states, the pane at 24 rows and under 48 columns, `show_document` against the real engine, init in a real session with shark-overdrive, the plugin install command, Linux.
+1. **README and recordings for 0.4.0** (D-20261201-e05b): A1 to A8, B9 to B17; the owner is asked before each recording.
+2. One eval run (owner's OK), attest, push `next`, CI.
+3. Merge to `main` and the tag `v0.4.0` (owner's decision).
+4. Not seen live yet: the notice for a red run in an unknown folder reaching the LLM, `tests dismiss` in a real session, the settings list hover, under 48 columns, `show_document` against the real engine, init with shark-overdrive, the plugin install command, Linux.
 
 ## Waiting on the user
 
@@ -14,14 +15,26 @@ Last edited: 2026-12-01 22:07 IST
 
 ## Queue
 
-All work on `next` is one version, 0.4.0, made by the merge into `main` (the owner's rule of 2026-12-01). Known defects after review round 3; all are fixed on `next` before the merge (D-20261201-857e):
+1. **A red run in an unknown folder is not recorded** (`cd "$W" && node --test`): an older green stands after it. shark tells the LLM once; the record and the gate stay silent. Real use: 69 of 1,058 real runs (D-20261201-f6e4).
 
-1. The commit gate gives no answer after `cd <dir>` with a carriage return at its end, and after a `cd` to a folder that does not exist (`stale-checks.mjs`).
-2. A narrower green `verify-staged` run hides a red one on the same staged part (D-20261201-9e30).
-3. Two gate rows with the same start: a red end-to-end run that stopped in its setup is cleared by the fast row (X4, D-20261201-90f0); cargo and mocha failures count as failures with no test result.
-4. A usage error on a row with arguments stays red until a source edit (D-20261201-3e80).
-5. One total time limit for the whole gate decision, and very long hostile text (100,000 characters) takes quadratic time in the step reader.
-6. A suffixed script name with no summary is green in a project with no gate row (D-20261201-e2a7).
+## Backlog
+
+1. **Ship status in the SESSION block** (D-20261201-4b30): `shipped <version>`, `shippable <next version>`, `do not ship` with the first reason, in place of the `next` row. The kit computes it from a closed table. First item after the 0.4.0 merge.
+2. **Long hostile text**: `! ! !` and `{ { {` still take quadratic time in the step reader.
+
+## Left open on purpose
+
+Accepted limits (D-20261201-af2f, fe96); each opens again when an ordinary session meets it or a counted failure can hide in it.
+
+- **A usage error** (wrong flag) is red until the gate or the same command passes, or until the LLM dismisses it with a reason. Opens again when the hook gets the exit number.
+- **A failure seen only with hidden output, or under a turbo, nx or lerna prefix,** has no result that shark reads, so the LLM can dismiss it; the reason is visible (D-20261201-0bda).
+- **A filter that hides a runner failure after a whole green summary** (a coverage limit) (D-20261201-adc1).
+- **A failed maker before `cd d; git commit`** is silent (1ab4); `mkdir /q/e` without `-p` too. `builtin cd`, `command cd`, `cd nope/../a`, `eval` and `source` are read as they look. Found by attack.
+- **A test title that is exactly "2 failing"** shows a passing piped mocha run as red. Found by attack.
+- **A list line in a code fence** of the handoff file counts as an item. Found by attack.
+- **No total time limit for the commit gate** (D-20261201-ed77). Opens again when a limit can end git without leaving `.git/index.lock`.
+- **`npm test -- a.js` under a longer row** stays red after a green `npm test`, or is stale: an extra question.
+- **A counted failure of an older, unreleased kit** can be dismissed until the next source edit (review of `4cc9ad9`, F3; waits on the owner).
 
 ## Direction
 
