@@ -17,6 +17,9 @@
  *   health.mjs tests dismiss <run> --reason <text> [--json]
  *   health.mjs handoff [--json]
  *   health.mjs project [--json]
+  health.mjs paths [--json]
+  health.mjs tips [--json]
+  health.mjs operator status --session <id> [--json]
  *
  * Commands come from the `## Commands` table of AGENTS.md (or CLAUDE.md; the rows of .shark/local/AGENTS.md win): `analyze:file`, `analyze:diff`,
  * `arch:check`, `analyze:full`. A cell can hold several commands (several code spans, or `&&`). Each command writes
@@ -699,8 +702,24 @@ export function reviewStatus(project, base = "HEAD") {
   return { code: findings.length ? EXIT.NEW : EXIT.CLEAN, findings, notVerified: [], files, review: { base: commit, stale }, text };
 }
 
+/**
+ * The one word for a display of a review result: `not-set-up` without rows, then `findings`, `not-verified`,
+ * `stale` and `clean`, in this order.
+ */
+export function reviewVerdict(r) {
+  if (r.code === EXIT.MISSING) return "not-set-up";
+  if (r.findings?.length) return "findings";
+  if (r.notVerified?.length) return "not-verified";
+  return r.review?.stale?.length ? "stale" : "clean";
+}
+
 /** Runs the review of the changes since `base` and records what it covered. An incomplete run records nothing. */
 export function cmdReview(project, { base = "HEAD", status = false } = {}) {
+  const result = reviewResult(project, base, status);
+  return { ...result, status: reviewVerdict(result) };
+}
+
+function reviewResult(project, base, status) {
   if (!hasReviewRow(project)) return cmdDiff(project, { base });
   if (status) return reviewStatus(project, base);
   const commit = commitOf(project, base);
@@ -957,6 +976,28 @@ const fingerprintOf = (blobs) => hash([...blobs].sort().join("\n"), 24);
 
 /** The fingerprint of the source code that the next commit will hold: sourceFingerprint of the index. */
 export const stagedFingerprint = (project) => (project.gitDir ? fingerprintOf(stagedBlobs(project)) : null);
+
+/** The short rules of the kit that a display shows in turn, from `skills/operator/references/tips.json`. */
+export function cmdTips() {
+  const file = fileURLToPath(new URL("../../operator/references/tips.json", import.meta.url));
+  const tips = JSON.parse(readFileSync(file, "utf8"));
+  return { code: EXIT.CLEAN, tips, text: tips.join("\n") };
+}
+
+/**
+ * The absolute paths that a reader of the kit needs: the review hook and the decisions script of the kit, and the
+ * test record and the operator markers in the git folder of this work tree.
+ */
+export function cmdPaths(project) {
+  const kit = (...parts) => fileURLToPath(new URL(join("..", "..", "..", ...parts), import.meta.url));
+  const paths = {
+    reviewHook: kit("hooks", "health-review.mjs"),
+    decisionsScript: kit("skills", "handoff", "scripts", "decisions.mjs"),
+    testsFile: testRunFile(project),
+    operatorDir: operatorDir(project),
+  };
+  return { code: EXIT.CLEAN, paths, text: Object.entries(paths).map(([k, v]) => `${k}: ${v}`).join("\n") };
+}
 
 const testRunFile = (project) => join(cacheDir(project), "tests.json");
 
@@ -1284,6 +1325,21 @@ function shownGrade(result, tests) {
 
 const OPERATOR_DAYS = 14;
 
+const operatorDir = (project) => join(cacheDir(project), "operator");
+const operatorMarkerFile = (project, sessionId) => join(operatorDir(project), `${String(sessionId ?? "nosession").replace(/[^\w.-]/g, "_")}.json`);
+
+/** Tells if the marker of `sessionId` exists and names that session. A missing or unreadable marker means off. */
+export function cmdOperatorStatus(project, sessionId) {
+  if (!sessionId) return { code: EXIT.USAGE, text: "code-health: operator status needs --session <id>." };
+  let on = false;
+  try {
+    on = JSON.parse(readFileSync(operatorMarkerFile(project, sessionId), "utf8")).session_id === sessionId;
+  } catch {
+    on = false;
+  }
+  return { code: EXIT.CLEAN, operator: { on }, text: `operator: ${on ? "on" : "off"}` };
+}
+
 /** Removes the markers of sessions that started more than OPERATOR_DAYS ago, so the folder does not grow. */
 function removeOldMarkers(dir) {
   if (!existsSync(dir)) return;
@@ -1301,8 +1357,8 @@ function removeOldMarkers(dir) {
 export function recordOperatorStart(cwd, sessionId, record) {
   const project = loadProject(cwd);
   if (!project.gitDir) return null;
-  const dir = join(cacheDir(project), "operator");
-  const file = join(dir, `${String(sessionId ?? "nosession").replace(/[^\w.-]/g, "_")}.json`);
+  const dir = operatorDir(project);
+  const file = operatorMarkerFile(project, sessionId);
   removeOldMarkers(dir);
   if (record) writeJson(file, record);
   else rmSync(file, { force: true });
@@ -1579,6 +1635,9 @@ const USAGE = `usage:
   health.mjs tests dismiss <run> --reason <text> [--json]
   health.mjs handoff [--json]
   health.mjs project [--json]
+  health.mjs paths [--json]
+  health.mjs tips [--json]
+  health.mjs operator status --session <id> [--json]
   health.mjs rules add`;
 
 /** `file <path>`: the path made relative to the project root. */
@@ -1606,6 +1665,9 @@ const COMMANDS = {
   grade: (p, opt) => cmdGrade(p, { force: opt.force === true, cachedOnly: opt.cached === true }),
   handoff: (p) => cmdHandoff(p),
   project: (p) => cmdProject(p),
+  paths: (p) => cmdPaths(p),
+  tips: () => cmdTips(),
+  "operator status": (p, opt) => cmdOperatorStatus(p, opt.session),
   hotspots: () => ({ code: EXIT.USAGE, text: "code-health: hotspots comes in a later release (milestone M4)." }),
 };
 
@@ -1628,8 +1690,8 @@ export function main(argv, cwd = process.cwd()) {
 if (isMain(import.meta.url)) {
   const argv = process.argv.slice(2);
   const r = main(argv);
-  const { code, notVerified = [], findings = [], text = "", files, review, grade: graded, handoff, info, dismissed } = r;
-  if (argv.includes("--json")) process.stdout.write(JSON.stringify({ code, notVerified, findings, text, files, review, grade: graded ?? undefined, handoff, info, dismissed }) + "\n");
+  const { code, notVerified = [], findings = [], text = "", files, review, grade: graded, handoff, info, dismissed, status, paths, operator, tips } = r;
+  if (argv.includes("--json")) process.stdout.write(JSON.stringify({ code, notVerified, findings, text, files, review, grade: graded ?? undefined, handoff, info, dismissed, status, paths, operator, tips }) + "\n");
   else if (r.text) (r.code === EXIT.USAGE ? process.stderr : process.stdout).write(r.text + "\n");
   else if (r.code === EXIT.ANALYZER || r.code === EXIT.MISSING) process.stderr.write(`code-health: not verified: ${(r.notVerified ?? []).join("; ")}\n`);
   process.exit(r.code);

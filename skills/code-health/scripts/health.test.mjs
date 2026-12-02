@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { cmdGrade, DEFAULT_BUDGETS, delta, digest, functionKeys, generatedPaths, handoffFacts, lastTestRun, loadProject, main, projectOptedIn, readBudgets, readCommands, recordStagedRun, recordTestRun, runRow, stagedFingerprint, stagedTestState, startGrade, testCoverage, testState } from "./health.mjs";
+import { cmdGrade, DEFAULT_BUDGETS, delta, digest, functionKeys, generatedPaths, handoffFacts, lastTestRun, loadProject, main, projectOptedIn, readBudgets, readCommands, recordOperatorStart, recordStagedRun, recordTestRun, runRow, stagedFingerprint, stagedTestState, startGrade, testCoverage, testState } from "./health.mjs";
 
 const SCRIPT = fileURLToPath(new URL("./health.mjs", import.meta.url));
 const SAST = fileURLToPath(new URL("./testdata/fake-sast.mjs", import.meta.url));
@@ -1010,6 +1010,50 @@ describe("review: what is stale", () => {
     const dir = changedRepo();
     const out = JSON.parse(spawnSync("node", [SCRIPT, "review", "--json"], { cwd: dir, encoding: "utf8" }).stdout);
     assert.deepEqual([out.files, out.review.stale], [["src/q.py"], []]);
+  });
+
+  describe("the JSON status", () => {
+    const statusOf = (dir, ...args) => JSON.parse(spawnSync("node", [SCRIPT, "review", "--json", ...args], { cwd: dir, encoding: "utf8" }).stdout).status;
+    const changed = (text) => {
+      const dir = repo({ "src/q.py": SAFE, "src/r.py": SAFE, ...ARCH_OK });
+      write(dir, { "src/q.py": text });
+      return dir;
+    };
+
+    test("clean after a complete review with no finding", () => {
+      assert.equal(statusOf(changed(SAFE + "# ok\n")), "clean");
+    });
+
+    test("stale when a changed file was not reviewed since its last edit", () => {
+      assert.equal(statusOf(changed(SAFE + "# ok\n"), "--status"), "stale");
+    });
+
+    test("findings when the review found one", () => {
+      assert.equal(statusOf(changed(UNSAFE)), "findings");
+    });
+
+    test("findings come before stale: an open finding and a file edited after the review", () => {
+      const dir = changed(UNSAFE);
+      main(["review"], dir);
+      write(dir, { "src/r.py": SAFE + "# edit\n" });
+      assert.equal(statusOf(dir, "--status"), "findings");
+    });
+
+    test("not-verified comes before stale: a crashed analyzer", () => {
+      const dir = changed(SAFE + "# ok\n");
+      process.env.FAKE_SAST_CRASH = "1";
+      try {
+        assert.equal(statusOf(dir), "not-verified");
+      } finally {
+        delete process.env.FAKE_SAST_CRASH;
+      }
+    });
+
+    test("not-set-up when the project has no analyze row", () => {
+      const dir = repo({ "src/q.py": SAFE }, { file: false });
+      write(dir, { "src/q.py": SAFE + "# ok\n" });
+      assert.equal(statusOf(dir), "not-set-up");
+    });
   });
 });
 
@@ -2491,5 +2535,103 @@ describe("what a test run covers", () => {
       const { tests } = main(["grade"], dir).grade;
       assert.deepEqual([tests.dismissed.map((run) => run.command), tests.failing, tests.state], [[TYPO], false, "stale"]);
     });
+  });
+});
+
+describe("operator status --json", () => {
+  const onFor = (cwd, session) => JSON.parse(spawnSync("node", [SCRIPT, "operator", "status", "--session", session, "--json"], { cwd, encoding: "utf8" }).stdout).operator.on;
+
+  test("on for the session that has its marker", () => {
+    const dir = repo({ "src/q.py": SAFE });
+    recordOperatorStart(dir, "s-1", { session_id: "s-1", source: "startup", at: 1 });
+    assert.equal(onFor(dir, "s-1"), true);
+  });
+
+  test("off for another session", () => {
+    const dir = repo({ "src/q.py": SAFE });
+    recordOperatorStart(dir, "s-1", { session_id: "s-1", source: "startup", at: 1 });
+    assert.equal(onFor(dir, "s-2"), false);
+  });
+
+  test("off when a marker names another session", () => {
+    const dir = repo({ "src/q.py": SAFE });
+    recordOperatorStart(dir, "s-1", { session_id: "s-9", source: "startup", at: 1 });
+    assert.equal(onFor(dir, "s-1"), false);
+  });
+
+  test("off when the operator folder does not exist", () => {
+    assert.equal(onFor(repo({ "src/q.py": SAFE }), "s-1"), false);
+  });
+
+  test("off when the marker is not JSON", () => {
+    const dir = repo({ "src/q.py": SAFE });
+    write(dir, { ".git/shark-health/operator/s-1.json": "{not json" });
+    assert.equal(onFor(dir, "s-1"), false);
+  });
+
+  test("a session id with odd characters finds its marker", () => {
+    const dir = repo({ "src/q.py": SAFE });
+    recordOperatorStart(dir, "a/b c", { session_id: "a/b c", source: "startup", at: 1 });
+    assert.equal(onFor(dir, "a/b c"), true);
+  });
+
+  test("a missing --session is a usage error", () => {
+    const dir = repo({ "src/q.py": SAFE });
+    assert.equal(spawnSync("node", [SCRIPT, "operator", "status"], { cwd: dir }).status, 2);
+  });
+});
+
+describe("tips --json", () => {
+  const TIPS = [
+    "shark: never git stash. A stash in a shared tree takes the work of another agent.",
+    "shark: never --no-verify. The hooks are the gate.",
+    "shark: one reason for each commit. A refactor never shares a commit with a behaviour change.",
+    "shark: run the scoped gate for each change; the full gate one time, last.",
+    "shark: a known defect gets a failing regression test first, then the fix.",
+    "shark: measure a baseline before you add complexity.",
+    "shark: a report names the gate that ran and each file not committed.",
+    "shark: ask the design question before the build, with one recommendation.",
+  ];
+
+  test("the 8 tips, byte for byte and in order", () => {
+    const dir = repo({ "src/q.py": SAFE });
+    const out = JSON.parse(spawnSync("node", [SCRIPT, "tips", "--json"], { cwd: dir, encoding: "utf8" }).stdout);
+    assert.deepEqual([out.code, out.tips], [0, TIPS]);
+  });
+
+  test("it works outside a git repository", () => {
+    const dir = mkdtempSync(join(tmpdir(), "health-nogit-"));
+    dirs.push(dir);
+    assert.equal(JSON.parse(spawnSync("node", [SCRIPT, "tips", "--json"], { cwd: dir, encoding: "utf8" }).stdout).tips.length, 8);
+  });
+});
+
+describe("paths --json", () => {
+  const pathsOf = (cwd) => JSON.parse(spawnSync("node", [SCRIPT, "paths", "--json"], { cwd, encoding: "utf8" }).stdout);
+
+  test("the kit scripts exist and the state files are in the git folder", () => {
+    const dir = repo({ "src/q.py": SAFE });
+    const { code, paths } = pathsOf(dir);
+    const gitDir = git(dir, "rev-parse", "--absolute-git-dir");
+    assert.equal(code, 0);
+    assert.ok(existsSync(paths.reviewHook), paths.reviewHook);
+    assert.ok(existsSync(paths.decisionsScript), paths.decisionsScript);
+    assert.equal(paths.testsFile, join(gitDir, "shark-health", "tests.json"));
+    assert.equal(paths.operatorDir, join(gitDir, "shark-health", "operator"));
+  });
+
+  test("a subfolder of the work tree gives the same paths", () => {
+    const dir = repo({ "src/q.py": SAFE });
+    assert.deepEqual(pathsOf(join(dir, "src")), pathsOf(dir));
+  });
+
+  test("a linked work tree gives its own git folder", () => {
+    const dir = repo({ "src/q.py": SAFE });
+    const linked = join(mkdtempSync(join(tmpdir(), "health-linked-")), "wt");
+    dirs.push(dirname(linked));
+    git(dir, "worktree", "add", "-q", "-b", "side", linked);
+    const { paths } = pathsOf(linked);
+    assert.equal(paths.testsFile, join(git(linked, "rev-parse", "--absolute-git-dir"), "shark-health", "tests.json"));
+    assert.notEqual(paths.testsFile, pathsOf(dir).paths.testsFile);
   });
 });
