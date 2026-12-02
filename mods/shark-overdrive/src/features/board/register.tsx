@@ -34,6 +34,7 @@ const PANE = 'shark-board'
 const PANE_COMMAND = 'shark-pane'
 const IDLE_REDRAW_MS = 30_000
 const STARTUP_TRIES = 3
+const TEST_RECORD_WAIT_MS = 800
 
 let selectedQuestion = 0
 let projectTab: ProjectTab = 'questions'
@@ -253,7 +254,7 @@ export const registerBoard = (on: On, chosen: Layout, openAtStart: boolean, orde
 
   on('tool.call', { tool: 'Bash' }, async ($, e, next) => {
     const ran = await next(e)
-    $.clock.after(800, () => void refreshIfTested($))
+    $.clock.after(TEST_RECORD_WAIT_MS, () => void refreshIfTested($))
     return ran
   }).catch(($, e, next) => next(e))
 
