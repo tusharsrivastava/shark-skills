@@ -31,12 +31,12 @@ These are skipped, not drawn: `subgraph`/`end`, `classDef`, `class`, `style`, `l
 
 ## Check before you show it
 
-The node and layer order is decided by `layersOf()` in `mods/shark-overdrive/hooks/diagrams/flow.ts`, which ships
+The node and layer order is decided by `layersOf()` in `mods/shark-overdrive/src/model/diagrams/flow.ts`, which ships
 with the kit. To check a diagram without looking at the screen (Node 22.6 or later):
 
 ```bash
 KIT="${CLAUDE_PLUGIN_ROOT:-<directory of this skill>/../..}"
-FLOW="$KIT/mods/shark-overdrive/hooks/diagrams/flow.ts" node --experimental-strip-types --input-type=module -e '
+FLOW="$KIT/mods/shark-overdrive/src/model/diagrams/flow.ts" node --experimental-strip-types --input-type=module -e '
 const { parseFlow, layersOf } = await import(process.env.FLOW);
 import { readFileSync } from "node:fs";
 const src = /```mermaid\n([\s\S]*?)```/.exec(readFileSync(process.argv[1], "utf8"))?.[1] ?? "";

@@ -19,7 +19,24 @@ only in Claude Code. The shark plugin works without it in Codex, Cursor and Clau
 | Reader (`/shark-read <file.md>`) | Shows a Markdown file in the transcript, typeset when Typst is installed. A band above the prompt picks a section, and `c` starts a review comment on it. When you ask Claude to show a Markdown file, Claude opens it here (setting `readerShowFiles`), only a file inside the project or a directory added to the session; a link that leads out is refused. `/shark-read` typed by you opens any file. |
 | Diagrams | Draws ```` ```mermaid ```` flowcharts and timelines and ```` ```shark-zones ```` boards in replies. |
 | Look | The shark status line, spinner words, tips and the deep-water desktop theme. |
-| Operator mode | Shows "operator on" when the kit's SessionStart hook has loaded `/shark:operator` for this session (it reads the marker `.git/shark-health/operator/<session>.json`). The kit does the start, not the mod. |
+| Operator mode | Shows "operator on" when the kit's SessionStart hook has loaded `/shark:operator` for this session. The mod asks the kit (`health.mjs operator status`), which reads the marker of the session. The kit does the start, not the mod. |
+
+## Needs the kit of the same version
+
+The mod draws what the shark kit computes: it runs `health.mjs`, `decisions.mjs` and the hooks of the kit. It gets the
+grade, the review, the questions and the handoff items from them. Both plugins have one version. When the kit is older than the mod (it has no
+`health.mjs paths`), the header of the board and the Code health block say `unsupported kit version`. Update the shark
+plugin to fix it.
+
+## Keys of the board
+
+| Block | Keys |
+| --- | --- |
+| Code health | `d` details, `s` set up (when the project has no code-health rows), `h` rescan, `v` session or live changes, `t` next repository and `o` all repositories (only with several repositories) |
+| Project | `w` next tab. Questions: `1`-`9` explain one, `e` explain all, `a` answer. Todo and Backlog: `1`-`9` add a "Start this item" line |
+| Session | `r` refresh |
+
+The board takes the keys after `ctrl+x tab`.
 
 ## Settings
 
@@ -32,13 +49,19 @@ Code does not read a mod's options from the project or local settings, so the pa
 | `spinnerVerbs` | on | Shark words in the spinner. |
 | `tips` | on | Shark tips while Claude works. |
 | `theme` | `deep-water` | The desktop theme, or `off`. |
-| `panesOnStartup` | off | Opens the board when the session starts, in the fullscreen layout from 144 columns (110 when you opened it before and did not close it). |
+| `panesOnStartup` | off | Opens the board docked beside the transcript when the session starts, in the fullscreen layout. The main-screen layout never opens it by itself. |
 | `dockSections` | `session,health,waiting` | The blocks of the board, top to bottom. The name `waiting` is the Project block. |
 | `icons` | `nerd` | `nerd` (a Nerd Font) or `plain`. |
 | `layout` | `auto` | `auto`, `compact`, `wide` or `mini`. |
 | `renderDiagrams` | on | Draws diagrams in replies. Off: the source shows as code. |
 | `reader` | `auto` | `auto` (pictures in kitty and Ghostty), `typeset` (pictures in any terminal) or `text`. |
 | `readerShowFiles` | on | "Show me X.md" opens X.md in the reader (inside the project or an added directory). |
+
+## Layout of the code
+
+The code is in `src/`, in six layers: entry (`register.ts`), `features/`, `kit/`, `views/`, `ui/` and `model/`.
+`.dependency-cruiser.cjs` at the root of the repository enforces the import rules. See
+[`docs/architecture.md`](../../docs/architecture.md).
 
 ## Development
 
