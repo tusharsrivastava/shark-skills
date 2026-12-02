@@ -49,6 +49,14 @@ describe("pinned versions", () => {
   });
 });
 
+describe("generated files", () => {
+  test("each generated file that .gitattributes names exists", () => {
+    const named = read(".gitattributes").split("\n").filter((l) => /\slinguist-generated=true$/.test(l)).map((l) => l.split(/\s/)[0]);
+    assert.ok(named.length > 0);
+    for (const path of named) assert.doesNotThrow(() => read(path), path);
+  });
+});
+
 describe("the kit and the pane", () => {
   test("the exit code for missing rows", () => {
     assert.equal(Number(/EXIT_MISSING_ROWS = (\d+)/.exec(read("mods/shark-overdrive/src/model/health.ts"))[1]), EXIT.MISSING);
