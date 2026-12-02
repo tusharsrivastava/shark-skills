@@ -381,7 +381,10 @@ commit gate. The setting `hook.grade: off` turns off the background grade.
 - **A red run with no test result.** A failed exit with no summary and no failure line (a wrong flag) stays red until
   the whole gate passes. If it was no test failure, record why: `health.mjs tests dismiss <run> --reason <text>`. The
   gate names the run. A run with a test result cannot be dismissed.
-  <!-- Q1: unknown-folder red run, text after the fix -->
+- **A red run in a folder that shark does not know.** Shark reads `P=/path; cd "$P"` when the same command sets the
+  value. When the folder is still not known (`cd "$DIR"` from outside the command), a red run there puts the record of
+  this repository in doubt. The commit gate then refuses the commit, with the command. Run the tests here again, or, if
+  that run was in another repository, dismiss the doubt with a reason.
 - **Test what you commit.** `verify-staged.mjs "<test command>"` of
   [`/shark:commit-blocks`](./skills/commit-blocks/SKILL.md) runs the tests on `HEAD` plus the staged change, in a
   temporary worktree. Your branch, your index and your working folder do not change. Run `git add` in its own
