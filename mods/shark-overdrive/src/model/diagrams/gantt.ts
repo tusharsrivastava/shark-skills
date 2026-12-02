@@ -1,8 +1,9 @@
-// A Mermaid gantt subset for timelines (races, ordering): `section` names, and
-// tasks `name : [crit|done|active,] [id,] start|after id, end|duration`. With
-// `dateFormat X` (a number axis) a bare second number is the end, unless the start
-// is `after x`; a number with a unit, or any other format, is a duration. Calendar
-// dates are not read.
+/**
+ * A Mermaid gantt subset for timelines (races, ordering): `section` names, and tasks
+ * `name : [crit|done|active,] [id,] start|after id, end|duration`.
+ * With `dateFormat X` (a number axis), a bare second number is the end, unless the start is `after x`.
+ * A number with a unit, or any other format, is a duration. Calendar dates are not read.
+ */
 
 export type Task = { name: string; id: string; section: string; start: number; end: number; isCrit: boolean }
 export type Timeline = { title: string; unit: string; tasks: Task[]; min: number; max: number }
@@ -25,8 +26,6 @@ function startOf(field: string | undefined, byId: Map<string, Task>, prevEnd: nu
   return n !== null ? Number(n[1]) : prevEnd
 }
 
-// On a number axis a bare number is the end, except after `after x` (or with no
-// start): there, and with a unit, it is a duration.
 const isAbsoluteEnd = (endNum: RegExpExecArray, startField: string | undefined, isNumberAxis: boolean) =>
   isNumberAxis && (endNum[2] ?? '') === '' && startField !== '' && startField !== undefined && !/^after\s/.test(startField)
 
@@ -71,15 +70,13 @@ function readLines(lines: string[], head: Head): Raw[] | null {
   return raws
 }
 
+/** Reads a gantt chart. Gives null when the source is not a gantt chart, or a task cannot be placed. */
 export function parseGantt(source: string): Timeline | null {
   const lines = source.split('\n').map(l => l.trim()).filter(l => l !== '' && !l.startsWith('%%'))
   if (!/^gantt\b/i.test(lines[0] ?? '')) return null
   const head: Head = { title: '', unit: '', isNumberAxis: false }
   const raws = readLines(lines.slice(1), head)
   if (raws === null || raws.length === 0) return null
-  // `after x` may name a task further down (as Mermaid allows): place tasks in
-  // passes until all are placed, or a pass places none (a missing or circular
-  // `after`: then the source shows). A task with no start follows the one above it.
   const byId = new Map<string, Task>()
   const placed: (Task | null)[] = raws.map(() => null)
   for (let pass = 0; pass <= raws.length; pass += 1) {

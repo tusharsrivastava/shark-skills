@@ -1,10 +1,10 @@
-// The ```shark-zones fence: the debugger's property x axis board, as a Markdown
-// table. The first row names the axes; each cell is a state:
-//   holds / ok / ✓         the property holds on that axis
-//   broken [cause] / ✗     broken, with the cause id (C1)
-//   running / ●            a zone is being investigated
-//   human / decide / ?     waits for the user
-//   - / none / empty       not in a zone
+/**
+ * The ```shark-zones fence: the debugger's property x axis board, as a Markdown table.
+ * The first row names the axes. Each cell is a state:
+ * `holds`, `ok` or `✓` (the property holds on that axis), `broken [cause]` or `✗` (broken, with the cause id C1),
+ * `running` or `●` (a zone is being investigated), `human`, `decide` or `?` (waits for the user),
+ * `-`, `none` or empty (not in a zone).
+ */
 
 export type ZoneState = 'holds' | 'broken' | 'running' | 'human' | 'none'
 export type ZoneCell = { state: ZoneState; note: string }
@@ -25,6 +25,7 @@ const STATES: [ZoneState, RegExp][] = [
   ['human', /^(human|decide|\?)/i],
 ]
 
+/** Reads the text of one table cell as a state and a note. An unknown text gives the state `none`. */
 export function cellOf(text: string): ZoneCell {
   const t = text.trim()
   for (const [state, word] of STATES) {
@@ -34,6 +35,7 @@ export function cellOf(text: string): ZoneCell {
   return { state: 'none', note: '' }
 }
 
+/** Reads a zones table. Gives null when the source has no axes or no rows. */
 export function parseZones(source: string): Zones | null {
   const lines = source.split('\n').filter(l => l.trim().startsWith('|'))
   const header = lines[0]
