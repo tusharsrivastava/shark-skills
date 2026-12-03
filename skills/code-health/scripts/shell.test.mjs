@@ -304,12 +304,15 @@ function fastest(run) {
 // characters takes about 5 times as long when the reader is linear, and about 25 times when it is quadratic.
 const MAX_RATIO = 12;
 const FLOOR_MS = 2;
+// Noise makes one ratio too high (14.4 for a linear shape on a CI runner, 2026-12-03); a quadratic reader is high in each try.
+const TRIES = 3;
 
 describe("the reader takes linear time", () => {
   for (const name of Object.keys(LONG_SHAPES)) {
     const grows = (run) => {
-      const ratio = fastest(() => run(LONG_SHAPES[name])) / Math.max(fastest(() => run(SHORT_SHAPES[name])), FLOOR_MS);
-      assert.ok(ratio < MAX_RATIO, `${name}: ${LONG} characters took ${ratio.toFixed(1)} times as long as ${SHORT}`);
+      const ratioOnce = () => fastest(() => run(LONG_SHAPES[name])) / Math.max(fastest(() => run(SHORT_SHAPES[name])), FLOOR_MS);
+      const ratio = Math.min(...Array.from({ length: TRIES }, ratioOnce));
+      assert.ok(ratio < MAX_RATIO, `${name}: ${LONG} characters took ${ratio.toFixed(1)} times as long as ${SHORT} (lowest of ${TRIES} tries)`);
     };
     test(`${name}: ${LONG} characters take at most ${MAX_RATIO} times as long as ${SHORT}`, () =>
       grows((command) => {
