@@ -15,8 +15,8 @@ docker build --quiet -t shark-evals "$root/evals/docker" >/dev/null
 docker build --quiet -t shark-bench "$root/bench/docker" >/dev/null
 
 volume="$(node -p 'require(process.argv[1]).volume' "$root/bench/repos.json")"
-# The environment of every repository (repos.json `env`), for each container: a case runs one repository, and the
-# variables of the others do not touch it.
+# The environment of every repository (repos.json `env`), for --check. A case does not get it: the eval sandbox gives
+# the agent an allowlist environment, so a case uses repos.json `home_links` (bench/_lib/copy-repo.sh).
 env_args=()
 # shellcheck disable=SC2016
 while IFS= read -r pair; do [ -n "$pair" ] && env_args+=(-e "$pair"); done < <(node -e '

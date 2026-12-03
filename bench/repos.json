@@ -7,6 +7,9 @@
       "commit": "eb4d4b52e5a0cf794e915ac2a62f0b0e3c631fa8",
       "deps": "GOMODCACHE=/repos/gomodcache/go-gin GOFLAGS=-mod=mod go mod download",
       "test": "go test ./...",
+      "home_links": {
+        "go/pkg/mod": "/repos/gomodcache/go-gin"
+      },
       "env": {
         "GOMODCACHE": "/repos/gomodcache/go-gin",
         "GOFLAGS": "-mod=mod",
@@ -19,7 +22,10 @@
       "commit": "84821c4fb548a925fefb3d779b8d073eba411bb3",
       "deps": "mkdir -p /repos/vendor && cargo vendor --locked /repos/vendor/rust-fd > /repos/vendor/rust-fd.toml",
       "test": "cargo test --offline --locked",
-      "prepare": "cat /repos/vendor/rust-fd.toml >> \"$CARGO_HOME/config.toml\""
+      "prepare": "cat /repos/vendor/rust-fd.toml >> \"$CARGO_HOME/config.toml\"",
+      "home_links": {
+        ".rustup": "/usr/local/rustup"
+      }
     },
     "ts-jotai": {
       "language": "typescript",
