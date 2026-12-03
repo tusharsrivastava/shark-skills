@@ -99,19 +99,29 @@ const RUN_ALONE = `${RUN} on it alone: node "${VERIFY}" "<test command>"`;
 const TODO = {
   code: `no test run since the last edit. ${RUN}`,
   codeNoTest: `the last test run on this code ran no test. ${RUN}`,
+  codeUnread: `the last test run on this code gave no result that shark could read (a background run, or its output went to a file). ${RUN}`,
+  codeNotGate: `the tests that ran on this code are not the gate row. ${RUN}`,
   part: `the staged part is not the code that was tested. ${RUN_ALONE}`,
   partNoTest: `the last test run on the staged part ran no test. ${RUN_ALONE}`,
+  partUnread: `the last test run on the staged part gave no result that shark could read. ${RUN_ALONE}`,
+  partNotGate: `the tests that ran on the staged part are not the gate row. ${RUN_ALONE}`,
   unknown: "this command stages only a part, so the gate cannot see what it commits. Run git add in its own command",
 };
 
+/** The text of a stale answer: its first reason, else the plain one. */
+function staleText({ isPart, ranNoTest, unread, notGate }) {
+  const reason = [unread && "Unread", ranNoTest && "NoTest", notGate && "NotGate"].find(Boolean) ?? "";
+  return TODO[`${isPart ? "part" : "code"}${reason}`];
+}
+
 /** What the tests say about the commit: of the staged part, or of the whole folder when the command stages all of it. */
 function testParts(h, project, staging) {
-  const { state, isPart, ranNoTest } = staging === "all" ? { ...h.testFacts(project), isPart: false } : h.stagedTestState(project);
+  const answer = staging === "all" ? { ...h.testAnswer(project, "working"), isPart: false } : h.testAnswer(project, "staged");
+  const { state, isPart } = answer;
   if (state === "none") return { todo: [], open: [] };
   if (staging === "part") return { todo: [TODO.unknown], open: [] };
   if (state === "red") return redParts(h, project, isPart);
-  const reason = `${isPart ? "part" : "code"}${ranNoTest ? "NoTest" : ""}`;
-  return { todo: state === "stale" ? [TODO[reason]] : [], open: [] };
+  return { todo: state === "stale" ? [staleText(answer)] : [], open: [] };
 }
 
 const noResultText = (h, project, { id, command }) =>

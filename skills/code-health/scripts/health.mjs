@@ -47,7 +47,7 @@ import { scanMarkers } from "./markers.mjs";
 import { cells, findRoot, projectFile, projectText, readCommands, repositories, sectionOf, unquote } from "./project.mjs";
 import { readReviewed, recordReviewed, reviewState, signatures } from "./reviewed.mjs";
 import { isOnlyStep, readTestSteps, rowsOf } from "./test-runs.mjs";
-import { foldAll, isCounted, isDismissable, isDismissed, isDoubt, isRed, isTestRun, stateOf, verdictOf } from "./test-record.mjs";
+import { foldAll, gateRunOf, isCounted, isDismissable, isDismissed, isDoubt, isRed, isTestRun, reasonsOf, stateOf, verdictOf } from "./test-record.mjs";
 // Other skills reach languages.mjs through this shared file (.dependency-cruiser.cjs, SHARED): doctor uses them.
 export { readCommands, repositories } from "./project.mjs";
 export { coveredLanguages, isSource, LANGS, mainLanguages, SECURITY_TOOLS, securityProgram, STARTER_RULES } from "./languages.mjs";
@@ -1067,15 +1067,10 @@ export const testState = (project) => testFacts(project).state;
 /** How much of the tests ran on the code as it is now: "whole" or "partial" when testState is "green", else null (D-20261201-dfbb). */
 export const testCoverage = (project) => testFacts(project).coverage;
 
-/**
- * The test state of the code as it is now, with its coverage: { state, coverage }; with `ranNoTest: true` when it is
- * stale and a run on this code ran no test (D-20261201-7580).
- */
+/** The test state of the code as it is now: the answer of testAnswer without its run and its verdict. */
 export function testFacts(project) {
-  const last = readRecord(project);
-  const hasRow = Object.keys(project.commands).some(isTestKey);
-  if (!last && !hasRow) return { state: "none", coverage: null };
-  return stateOf(currentRuns(project, last), gateKeysOf(project));
+  const { run: _run, verdict: _verdict, ...facts } = testAnswer(project, "working");
+  return facts;
 }
 
 const gateKeysOf = (project) => Object.keys(project.commands).filter((key) => key.startsWith("gate:"));
@@ -1116,7 +1111,7 @@ function stagedRuns(found, { dir, exit }) {
 function stagedEntry(project, runs, { command, at }) {
   const own = stateOf([...runs.values()], gateKeysOf(project));
   const state = own.state === "stale" ? "partial" : own.state;
-  const facts = state === "green" ? { coverage: own.coverage } : own.ranNoTest ? { ranNoTest: true } : {};
+  const facts = state === "green" ? { coverage: own.coverage } : reasonsOf(own);
   return { state, ...facts, command, at, runs: Object.fromEntries(runs) };
 }
 
@@ -1213,25 +1208,52 @@ export function cmdTestsDismiss(project, id, options = {}) {
   return { code: EXIT.CLEAN, dismissed: { id, command, dir, record, ...dismissed }, text: `code-health: dismissed ${id} (\`${command}\`): ${reason}` };
 }
 
-/**
- * The test state of the code that the next commit will hold: testState when the working folder has exactly that source
- * code (or green, when no run counts there and the staged part passed alone: D-20261201-86b1), else the state of a run on
- * the staged part alone ("none" in a project without tests). `coverage` is testCoverage of that run.
- */
-export function stagedTestState(project) {
-  const facts = testFacts(project);
-  const code = stagedFingerprint(project);
-  if (facts.state === "none") return { ...facts, isPart: false };
-  const own = ownFacts(readStagedRuns(project)[code]);
-  if (code !== sourceFingerprint(project)) return { ...own, isPart: true };
-  return { ...(facts.state === "stale" && own.state === "green" ? own : facts), isPart: false };
+/** The working answer of testAnswer: the state of the code as it is now, with the counted gate run and the reasons. */
+function workingAnswer(project) {
+  const last = readRecord(project);
+  const hasRow = Object.keys(project.commands).some(isTestKey);
+  if (!last && !hasRow) return { state: "none", coverage: null, run: null };
+  const runs = currentRuns(project, last);
+  const facts = stateOf(runs, gateKeysOf(project));
+  const run = facts.state === "red" ? runs.find(isRed) : gateRunOf(runs, gateKeysOf(project));
+  return { ...facts, run: run ? publicRun(run) : lastTestRun(project) };
 }
 
-/** The state and the coverage of a run on the staged part alone; an entry without coverage is partial. */
-function ownFacts(entry) {
+/** The answer on the staged part alone: the state and the coverage of its entry; an entry without coverage is partial. */
+function stagedAnswer(entry) {
   if (entry?.state === "green") return { state: "green", coverage: entry.coverage ?? "partial" };
   if (entry?.state === "red") return { state: "red", coverage: null };
-  return { state: "stale", coverage: null, ...(entry?.ranNoTest ? { ranNoTest: true } : {}) };
+  return { state: "stale", coverage: null, ...reasonsOf(entry ?? {}) };
+}
+
+/**
+ * The one answer about the tests of a repository (the owner of the test state; the grade and the commit gate only use it).
+ * "working": the code as it is now. "staged": the code that the next commit will hold: the working answer when the
+ * working folder has exactly that source code (or the staged one, when no run counts there and the staged part passed
+ * alone: D-20261201-86b1), else the answer of a run on the staged part alone.
+ *
+ * @param project - The project of the repository.
+ * @param question - "working" or "staged".
+ * @returns `state` ("green", "red", "stale", "none"), `coverage` ("whole", "partial" or null), `run` (the run that stands
+ * for the state, or null), `verdict` (what the pane shows), and the reasons of a stale state: `ranNoTest`, `notGate`
+ * (D-20261203-60a3), `unread`. A staged answer has `isPart`: true when the staged part is not the working code.
+ */
+export function testAnswer(project, question = "working") {
+  const working = workingAnswer(project);
+  const { state, coverage } = working;
+  const run = working.run ?? dismissedStagedRun(project);
+  const shown = { ...working, run, verdict: run ? verdictOf(run, state, coverage) : null };
+  if (question === "working" || state === "none") return question === "working" ? shown : { ...shown, isPart: false };
+  const code = stagedFingerprint(project);
+  const own = stagedAnswer(readStagedRuns(project)[code]);
+  if (code !== sourceFingerprint(project)) return { ...own, isPart: true };
+  return { ...(state === "stale" && own.state === "green" ? own : working), isPart: false };
+}
+
+/** The test state of the code that the next commit will hold: the "staged" answer of testAnswer without its run. */
+export function stagedTestState(project) {
+  const { run: _run, verdict: _verdict, ...facts } = testAnswer(project, "staged");
+  return facts;
 }
 
 /**
@@ -1245,7 +1267,7 @@ function ownFacts(entry) {
  */
 export function recordTestRun(cwd, command, output, { exit = null, ms } = {}) {
   const here = loadProject(cwd);
-  const read = (project) => readTestSteps(command, output, testRows(project), cwd, exit).map((run) => ({ ...run, root: rootOf(run.dir) }));
+  const read = (project) => readTestSteps(command, output, testRows(project), cwd, exit).map((run) => ({ ...run, root: rootOf(run.dir), ...(exit === null && !isCounted(run) ? { pending: true } : {}) }));
   let mine = null;
   for (const root of new Set(read(here).map((run) => run.root))) {
     if (root === null) continue;
@@ -1340,15 +1362,14 @@ function dismissedStagedRun(project) {
 }
 
 /**
- * lastTestRun with the test state of the code as it is now, the coverage of a green one, and the dismissed runs
- * (D-20261201-5f8a): what the grade and the pane show.
+ * What the grade and the pane show of the tests: the answer of testAnswer for the code as it is now, with the dismissed
+ * runs (D-20261201-5f8a); null when no run is known.
  */
 function shownTests(project) {
-  const run = lastTestRun(project) ?? dismissedStagedRun(project);
+  const { run, coverage, state, verdict, ...reasons } = testAnswer(project, "working");
   if (!run) return null;
-  const { state, coverage } = testFacts(project);
   const dismissed = dismissedRuns(project);
-  return { ...run, state, ...(coverage ? { coverage } : {}), verdict: verdictOf(run, state, coverage), ...(dismissed.length ? { dismissed } : {}) };
+  return { ...run, state, ...(coverage ? { coverage } : {}), verdict, ...reasons, ...(dismissed.length ? { dismissed } : {}) };
 }
 
 /** A grade result as the pane reads it: with the last test run, and with the names of the dimensions that limit the overall grade. */

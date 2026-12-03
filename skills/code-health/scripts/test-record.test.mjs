@@ -191,11 +191,18 @@ describe("the state of a list of runs", () => {
     assert.deepEqual(stateOf([run({ scope: "part" }), run({ key: "k2" })], ["g"]), { state: "green", coverage: "whole" });
   });
   test("a run that is no run of the gate, a part of a row and a run of no test are not green", () => {
-    assert.deepEqual(stateOf([run({ name: "h" })], ["g"]), { state: "stale", coverage: null });
+    assert.deepEqual(stateOf([run({ name: "h" })], ["g"]), { state: "stale", coverage: null, notGate: true });
     assert.deepEqual(stateOf([run({ name: "h" })], []), { state: "green", coverage: "whole" });
     assert.deepEqual(stateOf([run({ part: true, passed: null, cut: true, exit: "ok" })], ["g"]), { state: "stale", coverage: null });
     assert.deepEqual(stateOf([run(CLASS_FIELDS.none)], ["g"]), { state: "stale", coverage: null, ranNoTest: true });
-    assert.deepEqual(stateOf([run(CLASS_FIELDS.cut)], ["g"]), { state: "stale", coverage: null });
+    assert.deepEqual(stateOf([run(CLASS_FIELDS.cut)], ["g"]), { state: "stale", coverage: null, unread: true });
+  });
+  test("a pending run replaces no counted run, and a stale state names why", () => {
+    const green = { ...run({}), key: "K" };
+    const pending = { ...run(CLASS_FIELDS.cut), key: "K", pending: true };
+    assert.equal(fold(new Map([["K", green]]), pending).runs.get("K"), green);
+    assert.deepEqual(stateOf([pending], ["g"]), { state: "stale", coverage: null, unread: true });
+    assert.deepEqual(stateOf([run({ name: "h" }), pending], ["g"]), { state: "stale", coverage: null, unread: true, notGate: true });
   });
   const DISMISSED = { dismissed: { reason: "typing error", at: "2026-12-02" } };
   test("a dismissed run is not red and not green", () => {
