@@ -36,3 +36,5 @@
 {"v":1,"at":"2026-12-03T20:33:36.138Z","id":"T-20261202-45c6","op":"judge","release":"later","reason":"Test reliability, not a user-facing feature.","by":"model"}
 {"v":1,"at":"2026-12-03T20:33:36.343Z","id":"T-20261202-0584","op":"judge","release":"later","reason":"A new feature for a later release.","by":"model"}
 {"v":1,"at":"2026-12-03T20:33:36.545Z","id":"T-20261203-d45a","op":"judge","release":"later","reason":"A new feature, only specified so far.","by":"model"}
+{"v":1,"at":"2026-12-03T20:45:50.214Z","id":"T-20261203-7f07","op":"add","list":"queue","title":"The ship factor 'not bench tested' can never clear","detail":"shipAnswer matches a bench result by the commit HEAD; a committed result file makes a new HEAD, so it never matches. Match by the kit fingerprint, as evals/attestation.json does.","paths":["skills/code-health/scripts/health.mjs"],"refs":["D-20261203-ba14"]}
+{"v":1,"at":"2026-12-03T20:46:00.596Z","id":"T-20261203-171d","op":"move","list":"next","top":true}
