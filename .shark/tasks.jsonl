@@ -25,3 +25,4 @@
 {"v":1,"at":"2026-12-03T14:07:19.826Z","id":"T-20261202-522b","op":"close","reason":"The PROJECT block shows only the rows that fit its height, with the selected row always among them."}
 {"v":1,"at":"2026-12-03T14:12:59.462Z","id":"T-20261203-0c1e","op":"close","reason":"Each session records its kit in sessions/<id>; the pane reads the record of its own session first."}
 {"v":1,"at":"2026-12-03T14:18:36.620Z","id":"T-20261203-c747","op":"close","reason":"A tool that is not known reads only the config files at the root and in the folders that its row names (D-20261203-298b)."}
+{"v":1,"at":"2026-12-03T19:33:59.410Z","id":"T-20261203-171d","op":"add","list":"next","title":"Build the product bench","detail":"Install shark on real repositories (TypeScript, Go, Rust, Python to start), run /shark:init and the core scenarios in a sandbox, and record pass or fail for the commit. Its result is factor F4 of the ship status. Spec first.","refs":["D-20261203-ba14"]}
