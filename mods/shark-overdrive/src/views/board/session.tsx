@@ -1,6 +1,7 @@
 /** The SESSION block of the board: tool activity, last test gate, changed files and the next item. */
 import { BUCKET_MS, samplesOf } from '../../model/activity'
 import { fit, seconds } from '../../model/format'
+import { testMark } from '../../model/tests'
 import type { SessionLook } from '../../model/session'
 import { chartCells, sparkText } from '../../ui/braille'
 import type { Icons } from '../../ui/icons'
@@ -46,20 +47,20 @@ type SessionData = {
   refresh: RenderChildren
 }
 
-const GATE_LOOK = { green: { icon: 'ok', colour: ACCENT }, red: { icon: 'error', colour: CORAL }, stale: { icon: 'warn', colour: AMBER }, none: { icon: 'warn', colour: AMBER } } as const
+const GATE_COLOUR = { green: ACCENT, red: CORAL, stale: AMBER, none: AMBER } as const
 
 type GateIcons = Pick<Icons, 'ok' | 'warn' | 'error'> & Partial<Pick<Icons, 'half'>>
 
-/** Gives the icon of the gate row: the half icon for a partial run, else the icon of the run's state. */
-export const gateMark = (run: TestRun, I: GateIcons) => (run.verdict === 'partial' ? I.half : I[GATE_LOOK[run.state ?? 'stale'].icon])
+/** Gives the icon of the gate row: the mark of the kit's test answer, the same as in the tests row. */
+export const gateMark = (run: TestRun, I: GateIcons) => I[testMark(run)]
 
-/** Gives the gate's text and colour from the kit's test state, and treats a run without a state as stale. */
+/** Gives the gate's text and colour from the kit's test answer, as it is. */
 export function gateText(run: TestRun | null, I: GateIcons): { text: string; colour: string | undefined } {
   if (run === null) return { text: '-', colour: undefined }
-  const state = run.state ?? 'stale'
+  const state = run.state
   const time = state === 'green' || state === 'red' ? (run.ms === undefined ? '' : `  ${seconds(run.ms)}`) : '  stale'
   const text = [gateMark(run, I), `${run.command}${time}`].filter(Boolean).join(' ')
-  return run.verdict === 'partial' ? { text: `${text} · part`, colour: AMBER } : { text, colour: GATE_LOOK[state].colour }
+  return run.verdict === 'partial' ? { text: `${text} · part`, colour: AMBER } : { text, colour: GATE_COLOUR[state] }
 }
 
 function gateLine(el: El, I: Icons, d: SessionData): RenderChildren {

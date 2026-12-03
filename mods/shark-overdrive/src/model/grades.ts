@@ -1,5 +1,5 @@
 /** Rules of the grades: when to read again, and the look of a score. */
-import type { Grades, Repo } from '../../types'
+import type { Grades, Repo, RepoGrade } from '../../types'
 
 export const EMPTY_GRADES: Grades = { repos: [], byPath: {}, running: null, tab: 'overview' }
 
@@ -7,15 +7,25 @@ export const EMPTY_GRADES: Grades = { repos: [], byPath: {}, running: null, tab:
 export const rootRepos = (root: string): Repo[] => [{ name: root.split('/').pop() ?? 'repository', path: root }]
 
 const KIT_HOOK_START_READS = 2
-const FOLLOW_MAX_READS = 60
 
-/** Tells whether the pane reads the last grade again: one is stale, and the kit grades it or can still start to. */
+const resultOf = (grades: Grades, path: string) => grades.byPath[path]
+const isStaleResult = (g: Grades['byPath'][string] | undefined): g is RepoGrade => g !== undefined && 'stale' in g && g.stale === true
+
+/** Tells whether the pane reads the last grade again: the kit grades now (as long as it runs), or a stale grade waits for the kit's hook to start one. */
 export const followsGrade = (grades: Grades, reads: number): boolean =>
-  reads < FOLLOW_MAX_READS &&
   grades.repos.some(r => {
-    const g = grades.byPath[r.path]
-    return g !== undefined && 'stale' in g && g.stale === true && (g.running === true || reads < KIT_HOOK_START_READS)
+    const g = resultOf(grades, r.path)
+    return isStaleResult(g) && (g.running === true || reads < KIT_HOOK_START_READS)
   })
+
+/** Tells whether the pane asks the kit for a grade once: a grade is stale, no grade runs, the kit's own start rule is not what holds it back, and the hook had its reads. */
+export const asksForGrade = (grades: Grades, reads: number): string[] =>
+  reads !== KIT_HOOK_START_READS
+    ? []
+    : grades.repos.filter(r => {
+        const g = resultOf(grades, r.path)
+        return isStaleResult(g) && g.running !== true && g.skip !== 'off' && g.skip !== 'no-git'
+      }).map(r => r.path)
 
 /** Gives the tone name of a grade: A accent, B green, C amber, D and F coral, none muted. */
 export const gradeTone = (grade: string | null | undefined) => {

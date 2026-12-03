@@ -1,10 +1,10 @@
 import type { EngineInterface as Engine } from 'claude-code'
 import { findHealthScript } from '../../kit/locate'
-import { EMPTY_HEALTH, REVIEW_TIMEOUT_MS, STUCK_MARGIN_MS, healthFrom, reviewArgv, switchedScope } from '../../model/health'
+import { EMPTY_HEALTH, REVIEW_TIMEOUT_MS, STUCK_MARGIN_MS, healthFrom, healthFromState, reviewArgv, switchedScope } from '../../model/health'
 import { readHealth, updateHealth, readGrades, updateGrades } from './state'
 import { askProject } from '../../kit/project'
 import { kitPaths } from '../../kit/paths'
-import { followsGrade, rootRepos } from '../../model/grades'
+import { asksForGrade, followsGrade, rootRepos } from '../../model/grades'
 import type { Repo, RepoGrade } from '../../../types'
 
 /** The review that runs now, or null. A review that ends compares itself with it by identity, so a review that was given up cannot clear a newer one. */
@@ -74,7 +74,8 @@ async function reviewOnce($: Engine, tree: string, run: boolean) {
     const scope = last.scope ?? 'session'
     const base = scope === 'session' ? await sessionBase($, paths.reviewHook, root) : null
     const ran = await $.process.run(reviewArgv(scriptPath, scope, base, run), { cwd: root, timeoutMs: REVIEW_TIMEOUT_MS })
-    await updateHealth($, () => ({ ...healthFrom(ran.exitCode, ran.stdout, tree, Date.now()), scope, base }))
+    const made = run ? healthFrom : healthFromState
+    await updateHealth($, () => ({ ...made(ran.exitCode, ran.stdout, tree, Date.now()), scope, base }))
   } catch (error) {
     await updateHealth($, prev => ({ ...EMPTY_HEALTH, status: 'not-verified' as const, notVerified: [String(error)], at: Date.now(), tree, scope: prev.scope }))
   }
@@ -82,15 +83,15 @@ async function reviewOnce($: Engine, tree: string, run: boolean) {
 
 let gradeQueue: Promise<void> = Promise.resolve()
 
-async function gradeOne($: Engine, script: string, repo: Repo, force: boolean) {
+async function gradeOne($: Engine, script: string, repo: Repo, mode: GradeAsk) {
   await updateGrades($, g => ({ ...g, running: repo.path }))
   try {
     const ask = async (flag: string[]) => {
       const ran = await $.process.run(['node', script, 'grade', '--json', ...flag], { cwd: repo.path, timeoutMs: 300_000 })
       return { exitCode: ran.exitCode, ...(JSON.parse(ran.stdout) as { grade?: RepoGrade; text?: string }) }
     }
-    const last = force ? null : await ask(['--cached'])
-    const parsed = last?.grade !== undefined ? last : await ask(force ? ['--force'] : [])
+    const last = mode === 'cached' ? await ask(['--cached']) : null
+    const parsed = last?.grade !== undefined ? last : await ask(mode === 'force' ? ['--force'] : [])
     const result = parsed.grade ?? { error: parsed.text ?? `exit ${parsed.exitCode}`, at: Date.now() }
     await updateGrades($, g => ({ ...g, byPath: { ...g.byPath, [repo.path]: result } }))
   } catch (error) {
@@ -100,15 +101,19 @@ async function gradeOne($: Engine, script: string, repo: Repo, force: boolean) {
   }
 }
 
-/** Asks the kit for the grade of each repository, one after another. Without `force` the kit scans only a repository that has no grade. `only` limits it to one path. */
-export async function refreshGrades($: Engine, force: boolean, only?: string) {
+/** How the pane asks for a grade: the last one (`cached`), a grade of the current state (`fresh`), or a rescan (`force`). */
+type GradeAsk = 'cached' | 'fresh' | 'force'
+
+/** Asks the kit for the grade of each repository, one after another. With `cached` (or `false`) the kit scans only a repository that has no grade. `only` limits it to one path. */
+export async function refreshGrades($: Engine, force: boolean | GradeAsk, only?: string) {
+  const mode: GradeAsk = force === true ? 'force' : force === false ? 'cached' : force
   const script = await findHealthScript($)
   if (script === null) return
   const repos = (await askProject($))?.gradeRepos ?? rootRepos(await $.session.root())
   await updateGrades($, g => ({ ...g, repos, tab: g.tab === 'overview' || repos.some(r => r.path === g.tab) ? g.tab : 'overview' }))
   const targets = only === undefined ? repos : repos.filter(r => r.path === only)
   gradeQueue = gradeQueue.then(async () => {
-    for (const repo of targets) await gradeOne($, script, repo, force)
+    for (const repo of targets) await gradeOne($, script, repo, mode)
   })
   await gradeQueue
 }
@@ -116,10 +121,11 @@ export async function refreshGrades($: Engine, force: boolean, only?: string) {
 const FOLLOW_MS = 5000
 let follow: { cancel(): void } | undefined
 
-/** Reads the grade again until it is new, because the kit's Stop hook grades in the background (D-20261130-ec07). */
+/** Reads the grade again while the kit grades (D-20261130-ec07, D-20261203-63f2), and asks once for a grade of the current state when none started. */
 export async function refreshAndFollow($: Engine, reads = 0) {
   follow?.cancel()
   await refreshGrades($, false)
+  for (const path of asksForGrade(await readGrades($), reads)) await refreshGrades($, 'fresh', path)
   if (followsGrade(await readGrades($), reads)) follow = $.clock.after(FOLLOW_MS, () => void refreshAndFollow($, reads + 1))
 }
 

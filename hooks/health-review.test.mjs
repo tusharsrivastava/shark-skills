@@ -235,9 +235,7 @@ describe("the background grade at a hand-over", () => {
   test("the main session ends its turn: one grade of each repository with a stale one", async () => {
     assert.equal(await roots(stop(stale())), 1);
   });
-  test("a pending task, a scheduled wake-up, an agent's end: none", async () => {
-    assert.equal(await roots(stop(stale(), { background_tasks: [{ id: "a" }] })), 0);
-    assert.equal(await roots(stop(stale(), { session_crons: [{ id: "a" }] })), 0);
+  test("an agent's end: none", async () => {
     assert.equal(await roots(stop(stale(), { hook_event_name: "SubagentStop", agent_type: "shark:code-writer" })), 0);
   });
   test("a stop that gets the review notice goes on, so the grade waits for the next stop", () => {

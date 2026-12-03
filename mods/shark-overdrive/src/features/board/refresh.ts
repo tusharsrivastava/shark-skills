@@ -57,15 +57,17 @@ export async function rescanHealth($: Engine) {
 }
 
 let testsSeen = ''
-/** Reads the grades again when the kit's test record changed. */
+/** Reads the grades again when the kit's test answer changed (its `state` command; the pane reads no kit file). */
 export async function refreshIfTested($: Engine) {
   try {
     if (!(await boardIsOpen($))) return
-    const paths = await kitPaths($)
-    if (paths === null || !(await $.fs.exists(paths.testsFile))) return
-    const text = await $.fs.read(paths.testsFile)
-    if (text === testsSeen) return
-    testsSeen = text
+    const script = await findHealthScript($)
+    if (script === null) return
+    const ran = await $.process.run(['node', script, 'state', '--json', '--scope', 'live'], { cwd: await $.session.root(), timeoutMs: 30_000 })
+    const tests = (JSON.parse(ran.stdout) as { state?: { tests?: { run?: { at?: number } | null; state?: string } } }).state?.tests
+    const seen = JSON.stringify([tests?.run?.at ?? null, tests?.state ?? null])
+    if (seen === testsSeen) return
+    testsSeen = seen
     await refreshGrades($, false)
   } catch {
     return

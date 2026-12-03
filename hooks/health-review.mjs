@@ -10,7 +10,8 @@
  * hooks/stale-checks.mjs refuses it or asks the user there.
  *
  * When the main session ends its turn and gets no notice, it starts a grade in the background for each repository whose
- * last grade is stale (`health.mjs` startGrade, D-20261130-ec07; `hook.grade: off` turns it off). It does not wait for it.
+ * last grade is stale (`health.mjs` startGrade, D-20261130-ec07; `hook.grade: off` turns it off), also while a background
+ * task or a wake-up is pending (D-20261203-63f2); an agent's end starts none. It does not wait for it.
  *
  * `node health-review.mjs start` (SessionStart) records the plugin root in the plugin data folder (toolenv.mjs), and
  * the commit of each repository at the session start: the base of the review, so changes that the agent commits are
@@ -185,11 +186,15 @@ export async function notice(input) {
   return work.length ? noticeText(work) : null;
 }
 
-/** Starts a background grade in each repository with a stale one, when the main session hands over. */
+/** Starts a background grade in each repository with a stale one, when the main session ends its turn, also while work is pending (D-20261203-63f2). Logs `grade-start` or `grade-skip` with the reason. */
 export async function gradeAtHandOver(input, start) {
-  if (input.hook_event_name === "SubagentStop" || isWaiting(input)) return;
+  if (input.hook_event_name === "SubagentStop") return;
   const h = await health();
-  for (const { project } of (await projects(input.cwd || process.cwd())).all) h.startGrade(project, start);
+  const waiting = isWaiting(input);
+  for (const { project } of (await projects(input.cwd || process.cwd())).all) {
+    const { started, reason } = h.startGrade(project, start);
+    h.logEvent(project, { session: input.session_id ?? null, event: started ? "grade-start" : "grade-skip", reason, waiting });
+  }
 }
 
 function noticeText(work) {

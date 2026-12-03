@@ -21,20 +21,34 @@ export const nextScope = (s: Scope): Scope => (s === 'session' ? 'live' : 'sessi
 export const scopeLook = (s: Scope) =>
   s === 'session' ? ({ icon: 'since', name: 'session' } as const) : ({ icon: 'live', name: 'live' } as const)
 /**
- * Gives the review command: it uses the session's base for `session`, else the working tree.
- * Without `run` it only asks what is stale, and no analyzer runs.
+ * Gives the kit command of a review: with `run` the analyzer review of the session's base (or the working tree);
+ * without it the kit's `state` command, which answers what is stale and runs no analyzer (D-20261203-da20).
  */
-export const reviewArgv = (script: string, scope: Scope, base: string | null, run: boolean) => [
-  'node', script, 'review', '--json',
-  ...(run ? [] : ['--status']),
-  ...(scope === 'session' && base !== null ? ['--base', base] : []),
-]
+export const reviewArgv = (script: string, scope: Scope, base: string | null, run: boolean) =>
+  run
+    ? ['node', script, 'review', '--json', ...(scope === 'session' && base !== null ? ['--base', base] : [])]
+    : ['node', script, 'state', '--json', '--scope', scope, ...(scope === 'session' && base !== null ? ['--base', base] : [])]
 
 /** Gives the range the last review covered: the session only when it had the session's base. */
 export const reviewedScope = (h: Health): Scope => ((h.scope ?? 'session') === 'session' && typeof h.base === 'string' ? 'session' : 'live')
 
 /** Gives the scope that the `v` key picks: the one the block does not show now. */
 export const switchedScope = (h: Health): Scope => nextScope(reviewedScope(h))
+
+/** Makes the block's state from the review answer of `health.mjs state --json`: the pane counts and decides nothing. */
+export const healthFromState = (exitCode: number, stdout: string, tree: string, at: number): Health => {
+  let review: { status?: Health['status']; findings?: HealthFinding[]; stale?: string[]; files?: number; isBadBase?: boolean } | undefined
+  try {
+    review = (JSON.parse(stdout) as { state?: { review?: typeof review } }).state?.review
+  } catch {
+    review = undefined
+  }
+  if (review?.status === undefined) return { ...EMPTY_HEALTH, status: 'not-verified', notVerified: [`no review answer from the kit (exit ${exitCode})`], at, tree }
+  if (review.status === 'not-set-up') return { ...EMPTY_HEALTH, status: 'not-set-up', at, tree }
+  const findings = (review.findings ?? []).map(f => ({ ruleId: f.ruleId, level: f.level, file: f.file, line: f.line, message: f.message }))
+  const notVerified = review.isBadBase === true ? ['the review base is not a commit'] : []
+  return { status: review.status, findings, notVerified, files: review.files ?? 0, stale: review.stale?.length ?? 0, at, tree }
+}
 
 /** Makes the block's state from the output of `health.mjs review --json`. */
 export const healthFrom = (exitCode: number, stdout: string, tree: string, at: number): Health => {

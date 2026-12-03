@@ -17,6 +17,7 @@
  *   health.mjs tests dismiss <run> --reason <text> [--json]
  *   health.mjs handoff [--json]
  *   health.mjs project [--json]
+  health.mjs state [--scope session|live|<base>] [--base <session base>] [--json]
   health.mjs paths [--json]
   health.mjs tips [--json]
   health.mjs operator status --session <id> [--json]
@@ -730,16 +731,16 @@ function scopeBase(scope, { sessionBase, pushFallback }, root) {
  * @param options - `sessionBase` (the base of the session), `pushFallback` (the base of a push without upstream) and
  *   `files` (a function of the base that gives the Set of the files that count).
  * @returns `base` (the commit used, or "" without one), `stale` (the files, with `reasons` by file: `edited` or
- *   `configChanged`), and `findings` (the open ones). A base that is not a commit gives `isBadBase: true`.
+ *   `configChanged`), `findings` (the open ones) and `files` (the count of the changed files that count). A base that is not a commit gives `isBadBase: true`.
  */
 export function reviewAnswer(project, scope, options = {}) {
   const base = scopeBase(scope, options, project.root);
   const status = base ? reviewStatus(project, base) : null;
-  if (!status?.review) return { base: base || "", stale: [], reasons: {}, findings: [], isBadBase: Boolean(base) };
+  if (!status?.review) return { base: base || "", stale: [], reasons: {}, findings: [], files: 0, isBadBase: Boolean(base) };
   const counted = options.files?.(status.review.base);
   const isIn = (file) => !counted || counted.has(file);
   const stale = status.review.stale.filter(isIn);
-  return { base: status.review.base, stale, reasons: Object.fromEntries(stale.map((f) => [f, status.review.reasons[f]])), findings: status.findings.filter((f) => isIn(f.file)), isBadBase: false };
+  return { base: status.review.base, stale, reasons: Object.fromEntries(stale.map((f) => [f, status.review.reasons[f]])), findings: status.findings.filter((f) => isIn(f.file)), files: status.files.filter(isIn).length, isBadBase: false };
 }
 
 /**
@@ -1580,21 +1581,46 @@ function spawnGrade(project) {
 }
 
 /**
- * Grades in the background when the last grade is stale (D-20261130-ec07; hooks/health-review.mjs at the end of a turn).
- * None starts without a last grade (nobody asked for one here), with `hook.grade: off`, or during another run.
+ * The answer about the grade, for each reader (D-20261203-da20): the last grade, however old, and whether it is stale.
+ *
+ * @param project - The project of the repository.
+ * @returns `grade` (the last grade or null), `at` (its time), `stale` (null without a grade), `running` with `since`
+ *   (the start of the run that grades now), and `skip`: why no grade starts now (`off`, `no-git`, `never-graded`,
+ *   `running`, `current`), or null when one starts.
  */
-export function startGrade(project, start = spawnGrade) {
-  if (String(project.budgets["hook.grade"]).toLowerCase() === "off" || !project.gitDir) return false;
-  const last = lastGrade(join(cacheDir(project), "grade.json"), gradeKey(project));
-  if (!last?.stale || isGrading(project)) return false;
-  const pid = start(project);
-  if (pid === undefined) return false;
-  if (gradeRun(project)?.pid !== pid) recordGradeRun(project, pid);
-  return true;
+export function gradeAnswer(project) {
+  const last = project.gitDir ? lastGrade(join(cacheDir(project), "grade.json"), gradeKey(project)) : null;
+  const run = isGrading(project) ? gradeRun(project) : null;
+  const skip = gradeSkip(project, last, run);
+  return { grade: last, at: last?.at ?? null, stale: last ? last.stale : null, running: Boolean(run), since: run?.at ?? null, skip };
 }
 
-function lastGradeResult(project, last) {
-  const graded = last && shownGrade({ ...last, ...(isGrading(project) ? { running: true } : {}) }, shownTests(project));
+/** The reason that no background grade starts, or null (D-20261203-63f2: the same while work is pending). */
+function gradeSkip(project, last, run) {
+  if (String(project.budgets["hook.grade"]).toLowerCase() === "off") return "off";
+  if (!project.gitDir) return "no-git";
+  if (!last) return "never-graded";
+  if (run) return "running";
+  return last.stale ? null : "current";
+}
+
+/**
+ * Grades in the background when the last grade is stale (D-20261130-ec07, D-20261203-63f2; hooks/health-review.mjs at
+ * the end of a turn). None starts without a last grade (nobody asked for one here), with `hook.grade: off`, or during
+ * another run. Returns `{ started, reason }`: the reason is the `skip` of gradeAnswer, or `no-pid` when the start failed.
+ */
+export function startGrade(project, start = spawnGrade) {
+  const { skip } = gradeAnswer(project);
+  if (skip) return { started: false, reason: skip };
+  const pid = start(project);
+  if (pid === undefined) return { started: false, reason: "no-pid" };
+  if (gradeRun(project)?.pid !== pid) recordGradeRun(project, pid);
+  return { started: true, reason: "stale" };
+}
+
+function lastGradeResult(project) {
+  const { grade: last, running, since, skip } = gradeAnswer(project);
+  const graded = last && shownGrade({ ...last, running, runningSince: since, skip }, shownTests(project));
   return { code: EXIT.CLEAN, grade: graded, text: graded ? gradeText(graded) : "code-health: not graded yet." };
 }
 
@@ -1680,7 +1706,7 @@ function scanForGrade(project, notVerified, limitMs) {
 export function cmdGrade(project, { force = false, cachedOnly = false, limitMs = GRADE_LIMIT_MS } = {}) {
   const file = join(cacheDir(project), "grade.json");
   const key = gradeKey(project);
-  if (cachedOnly) return lastGradeResult(project, lastGrade(file, key));
+  if (cachedOnly) return lastGradeResult(project);
   const cached = force ? null : cachedGrade(file, key, Number(project.budgets["grade.max_age_min"]) * 60_000);
   const tests = shownTests(project);
   if (cached) {
@@ -1694,6 +1720,27 @@ export function cmdGrade(project, { force = false, cachedOnly = false, limitMs =
   else writeJson(file, result);
   const graded = shownGrade(result, tests);
   return { code: EXIT.CLEAN, grade: graded, notVerified, text: gradeText(graded) };
+}
+
+/** The one word of a review answer: `not-set-up` without a review row, `not-verified` for a base that is no commit, else `findings`, `stale` or `clean`. */
+function reviewWord(project, review) {
+  if (!hasReviewRow(project)) return "not-set-up";
+  if (review.isBadBase) return "not-verified";
+  return review.findings.length ? "findings" : review.stale.length ? "stale" : "clean";
+}
+
+/**
+ * `state`: the three owner answers of a repository in one call, for the pane (D-20261203-da20): `tests` (testAnswer,
+ * "working"), `review` (reviewAnswer for `scope`, with its one-word `status`) and `grade` (gradeAnswer, with the test
+ * facts that the grade shows).
+ */
+export function cmdState(project, { scope, sessionBase }) {
+  const review = reviewAnswer(project, scope === "live" ? "commit" : scope, { sessionBase });
+  const status = reviewWord(project, review);
+  const grade = gradeAnswer(project);
+  const tests = testAnswer(project, "working");
+  const state = { tests, review: { ...review, status }, grade: { ...grade, grade: grade.grade && shownGrade(grade.grade, shownTests(project)) } };
+  return { code: EXIT.CLEAN, state, text: `code-health: tests ${tests.state}; review ${status}; grade ${grade.stale === null ? "none" : grade.stale ? "stale" : "current"}${grade.running ? ", running" : ""}.` };
 }
 
 // ---------------------------------------------------------------- CLI
@@ -1727,6 +1774,7 @@ const USAGE = `usage:
   health.mjs tests dismiss <run> --reason <text> [--json]
   health.mjs handoff [--json]
   health.mjs project [--json]
+  health.mjs state [--scope session|live|<base>] [--base <session base>] [--json]
   health.mjs paths [--json]
   health.mjs tips [--json]
   health.mjs operator status --session <id> [--json]
@@ -1744,6 +1792,7 @@ function fileCommand(project, cwd, path, opt) {
 
 // The other commands, by "command sub" or "command".
 const COMMANDS = {
+  state: (p, opt) => cmdState(p, { scope: opt.scope ?? "live", sessionBase: opt.base }),
   diff: (p, opt) => cmdDiff(p, { base: opt.base ?? "HEAD" }),
   review: (p, opt) => cmdReview(p, { base: opt.base ?? "HEAD", status: opt.status === true }),
   arch: (p) => cmdArch(p),
@@ -1782,8 +1831,8 @@ export function main(argv, cwd = process.cwd()) {
 if (isMain(import.meta.url)) {
   const argv = process.argv.slice(2);
   const r = main(argv);
-  const { code, notVerified = [], findings = [], text = "", files, review, grade: graded, handoff, info, dismissed, status, paths, operator, tips } = r;
-  if (argv.includes("--json")) process.stdout.write(JSON.stringify({ code, notVerified, findings, text, files, review, grade: graded ?? undefined, handoff, info, dismissed, status, paths, operator, tips }) + "\n");
+  const { code, notVerified = [], findings = [], text = "", files, review, grade: graded, handoff, info, dismissed, status, paths, operator, tips, state } = r;
+  if (argv.includes("--json")) process.stdout.write(JSON.stringify({ code, notVerified, findings, text, files, review, grade: graded ?? undefined, handoff, info, dismissed, status, paths, operator, tips, state }) + "\n");
   else if (r.text) (r.code === EXIT.USAGE ? process.stderr : process.stdout).write(r.text + "\n");
   else if (r.code === EXIT.ANALYZER || r.code === EXIT.MISSING) process.stderr.write(`code-health: not verified: ${(r.notVerified ?? []).join("; ")}\n`);
   process.exit(r.code);
