@@ -40,6 +40,16 @@ describe("formats", () => {
   });
 });
 
+// Seen 2026-12-03: Lizard wrote a multi-line JSX attribute into a quoted CSV cell, and the whole output parsed as null.
+describe("CSV cells", () => {
+  test("a quoted cell with a line break stays one cell, and the rows around it parse", () => {
+    const one = `3,1,10,0,3,"f@1-3@src/a.tsx","src/a.tsx","f","f ( )",1,3\n`;
+    const multi = `3,2,12,0,3,"onClick@5-7@src/a.tsx","src/a.tsx","onClick","onClick={() =>\r\n  go(\"x\")}",5,7\n`;
+    const fns = parseLizard(one + multi + one.replace(/f/g, "g"));
+    assert.deepEqual(fns?.map((f) => [f.name, f.start, f.ccn]), [["f", 1, 1], ["onClick", 5, 2], ["g", 1, 1]]);
+  });
+});
+
 describe("budgets", () => {
   const fn = { file: "a.py", name: "f", start: 1, end: 9, ccn: 21, nloc: 70, params: 6 };
   test("one result per budget that the function passes, CCN over the block level is an error", () => {

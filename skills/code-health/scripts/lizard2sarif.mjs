@@ -16,30 +16,34 @@ import { COMPLEXITY_DEFAULTS, isBlocking, overLimits } from "./limits.mjs";
 import { isMain } from "./main.mjs";
 
 
+/** The rows of a CSV text. A quoted cell can hold a comma, a doubled quote and a line break. Blank lines are skipped. */
 function csvRows(text) {
   const rows = [];
-  for (const line of text.split(/\r?\n/)) {
-    if (!line.trim()) continue;
-    const cells = [];
-    let cur = "";
-    let q = false;
-    for (let i = 0; i < line.length; i++) {
-      const c = line[i];
-      if (q) {
-        if (c === '"' && line[i + 1] === '"') {
-          cur += '"';
-          i++;
-        } else if (c === '"') q = false;
-        else cur += c;
-      } else if (c === '"') q = true;
-      else if (c === ",") {
-        cells.push(cur);
-        cur = "";
-      } else cur += c;
-    }
+  let cells = [];
+  let cur = "";
+  let q = false;
+  const endRow = () => {
     cells.push(cur);
-    rows.push(cells);
+    if (cells.length > 1 || cur.trim()) rows.push(cells);
+    cells = [];
+    cur = "";
+  };
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (q) {
+      if (c === '"' && text[i + 1] === '"') {
+        cur += '"';
+        i++;
+      } else if (c === '"') q = false;
+      else cur += c;
+    } else if (c === '"') q = true;
+    else if (c === ",") {
+      cells.push(cur);
+      cur = "";
+    } else if (c === "\n") endRow();
+    else if (c !== "\r") cur += c;
   }
+  endRow();
   return rows;
 }
 
