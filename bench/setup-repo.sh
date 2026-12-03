@@ -2,7 +2,8 @@
 # Prepares one bench repository in the repository volume (/repos), inside the bench image, with the network:
 # clones it at its pinned commit and makes its dependencies local (bench/repos.json `deps`), so that a case can run
 # offline. The dependency files are listed in .git/info/exclude, so that `git status` of a copy stays clean. A step that
-# must not touch the repository (cargo vendor) writes outside it, and `prepare` (repos.json) adds it when a case starts.
+# must not touch the repository (cargo vendor, the Go module cache) writes outside it; `prepare` and `env` (repos.json)
+# point the case at it.
 #
 #   setup-repo.sh <name>      run by bench/docker/run.sh --setup <name>
 set -euo pipefail

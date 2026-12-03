@@ -5,8 +5,13 @@
       "language": "go",
       "url": "https://github.com/gin-gonic/gin.git",
       "commit": "eb4d4b52e5a0cf794e915ac2a62f0b0e3c631fa8",
-      "deps": "go mod vendor",
-      "test": "go test ./..."
+      "deps": "GOMODCACHE=/repos/gomodcache/go-gin GOFLAGS=-mod=mod go mod download",
+      "test": "go test ./...",
+      "env": {
+        "GOMODCACHE": "/repos/gomodcache/go-gin",
+        "GOFLAGS": "-mod=mod",
+        "GOPROXY": "off"
+      }
     },
     "rust-fd": {
       "language": "rust",

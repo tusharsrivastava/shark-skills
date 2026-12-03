@@ -15,6 +15,14 @@ docker build --quiet -t shark-evals "$root/evals/docker" >/dev/null
 docker build --quiet -t shark-bench "$root/bench/docker" >/dev/null
 
 volume="$(node -p 'require(process.argv[1]).volume' "$root/bench/repos.json")"
+# The environment of every repository (repos.json `env`), for each container: a case runs one repository, and the
+# variables of the others do not touch it.
+env_args=()
+# shellcheck disable=SC2016
+while IFS= read -r pair; do [ -n "$pair" ] && env_args+=(-e "$pair"); done < <(node -e '
+  const r = require(process.argv[1]).repositories;
+  for (const spec of Object.values(r)) for (const [k, v] of Object.entries(spec.env ?? {})) console.log(`${k}=${v}`);
+' "$root/bench/repos.json")
 case "${1:-}" in
   --smoke)
     exec docker run --rm shark-bench sh -c 'go version && rustc --version && cargo --version && echo "pnpm $(pnpm --version)" && python3 --version && node --version' ;;
@@ -25,7 +33,7 @@ case "${1:-}" in
   --check)
     test_cmd="$(node -p 'require(process.argv[1]).repositories[process.argv[2]].test' "$root/bench/repos.json" "$2")"
     prepare="$(node -p 'require(process.argv[1]).repositories[process.argv[2]].prepare ?? "true"' "$root/bench/repos.json" "$2")"
-    exec docker run --rm --network none -v "$volume":/repos:ro shark-bench bash -c "cp -a /repos/$2 /tmp/w && cd /tmp/w && $prepare && { ! git status --porcelain | grep -q . || { echo 'the copy is not clean'; git status --short; exit 1; }; } && $test_cmd" ;;
+    exec docker run --rm --network none "${env_args[@]}" -v "$volume":/repos:ro shark-bench bash -c "cp -a /repos/$2 /tmp/w && cd /tmp/w && $prepare && { ! git status --porcelain | grep -q . || { echo 'the copy is not clean'; git status --short; exit 1; }; } && $test_cmd" ;;
 esac
 
 if [ -z "${CLAUDE_CODE_OAUTH_TOKEN:-}" ]; then
@@ -42,5 +50,7 @@ docker run --rm \
   --security-opt systempaths=unconfined \
   -e CLAUDE_CODE_OAUTH_TOKEN \
   -e TMPDIR=/work/evals/results/tmp \
+  "${env_args[@]}" \
   -v "$root":/work \
-  shark-bench evals/run.sh --eval-dir bench "$@"
+  -v "$volume":/repos:ro \
+  shark-bench evals/run.sh --eval-dir bench --keep-temp "$@"
