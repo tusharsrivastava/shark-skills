@@ -41,6 +41,7 @@ import { fileURLToPath } from "node:url";
 import { depcruiseToSarif, isDepcruise } from "./depcruise2sarif.mjs";
 import { importLinterToSarif, isImportLinter, unreadContracts } from "./importlinter2sarif.mjs";
 import { analysisInputs } from "./inputs.mjs";
+import { split as splitBackground } from "./background-runs.mjs";
 import { checksOf, isSource, securityGaps, starterRule } from "./languages.mjs";
 import { openTasks, readTasks, TASKS_STORE, taskText } from "./task-store.mjs";
 import { COMPLEXITY_DEFAULTS, isBlocking, isWorse, metricsOf } from "./limits.mjs";
@@ -1051,6 +1052,46 @@ export function cmdPaths(project) {
 }
 
 const testRunFile = (project) => join(cacheDir(project), "tests.json");
+const backgroundFile = (project) => join(cacheDir(project), "background.json");
+
+function readBackground(project) {
+  try {
+    const runs = JSON.parse(readFileSync(backgroundFile(project), "utf8"));
+    return Array.isArray(runs) ? runs : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveBackground(project, runs) {
+  if (runs.length) writeJson(backgroundFile(project), runs);
+  else rmSync(backgroundFile(project), { force: true });
+}
+
+/** Adds a test run that a command started in the background to the list of the repository, with the code it tests. */
+function watchBackground(project, command, cwd, path) {
+  saveBackground(project, [...readBackground(project), { command, cwd, path, code: sourceFingerprint(project), at: Date.now() }]);
+}
+
+/** Puts a command that went to the background on the watch list when it runs tests and its output file is known. */
+function watchIfTests(project, command, cwd, outputPath, runs) {
+  if (outputPath && project.gitDir && runs.some(isTestRun)) watchBackground(project, command, cwd, outputPath);
+}
+
+/**
+ * Records each background test run of a repository whose output file has ended (T-20261203-176c). A run whose code
+ * changed while it ran tested no code that is here now, so its result is dropped.
+ */
+function settleBackground(project) {
+  if (!project.gitDir) return;
+  const listed = readBackground(project);
+  if (!listed.length) return;
+  const { ended, waiting } = splitBackground(listed);
+  if (waiting.length === listed.length) return;
+  saveBackground(project, waiting);
+  const code = sourceFingerprint(project);
+  for (const run of ended.filter((r) => r.code === code)) recordTestRun(run.cwd, run.command, run.output, { exit: run.exit });
+}
 
 /**
  * A fingerprint of the source code as it is in the working tree: each source file with its blob id. It is the same
@@ -1278,6 +1319,7 @@ function stagedAnswer(entry) {
  * (D-20261203-60a3), `unread`. A staged answer has `isPart`: true when the staged part is not the working code.
  */
 export function testAnswer(project, question = "working") {
+  settleBackground(project);
   const working = workingAnswer(project);
   const { state, coverage } = working;
   const run = working.run ?? dismissedStagedRun(project);
@@ -1301,11 +1343,13 @@ export function stagedTestState(project) {
  * nothing. Each run keeps the fingerprint of the code it tested, and each command its own record, so a green run of
  * one suite does not hide a red run of another. A run counts in the repository of its folder; a folder that the command
  * does not tell counts nowhere, and a red run there puts a doubt in the record of this repository. The time is the
- * runner's own; a run that prints none has the time of the command (`ms`), when the command is that run only. Returns
- * the record of this repository or null.
+ * runner's own; a run that prints none has the time of the command (`ms`), when the command is that run only. A test run
+ * in the background (no `exit`) with an `outputPath` is recorded when that file ends. Returns the record of this
+ * repository or null.
  */
-export function recordTestRun(cwd, command, output, { exit = null, ms } = {}) {
+export function recordTestRun(cwd, command, output, { exit = null, ms, outputPath } = {}) {
   const here = loadProject(cwd);
+  settleBackground(here);
   const read = (project) => readTestSteps(command, output, testRows(project), cwd, exit).map((run) => ({ ...run, root: rootOf(run.dir), ...(exit === null && !isCounted(run) ? { pending: true } : {}) }));
   let mine = null;
   for (const root of new Set(read(here).map((run) => run.root))) {
@@ -1314,6 +1358,7 @@ export function recordTestRun(cwd, command, output, { exit = null, ms } = {}) {
     const record = recordRuns(project, read(project).filter((run) => run.root === root), isOnlyStep(command) ? ms : undefined);
     if (project === here) mine = record;
   }
+  if (exit === null) watchIfTests(here, command, cwd, outputPath, read(here));
   recordDoubts(here, unknownRedRuns(here, cwd, command, output, exit));
   return mine;
 }

@@ -35,7 +35,8 @@ const isBashCall = (input) => input?.tool_name === "Bash" && typeof input.tool_i
 export async function handle(input) {
   if (!isBashCall(input)) return null;
   const { recordTestRun } = await import(HEALTH);
-  return recordTestRun(input.cwd || process.cwd(), input.tool_input.command, outputOf(input), { exit: exitOf(input), ms: input.duration_ms });
+  const outputPath = input.tool_response?.backgroundOutputPath;
+  return recordTestRun(input.cwd || process.cwd(), input.tool_input.command, outputOf(input), { exit: exitOf(input), ms: input.duration_ms, outputPath });
 }
 
 const EVENTS = ["PostToolUse", "PostToolUseFailure"];
