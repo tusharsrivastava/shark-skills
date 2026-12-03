@@ -254,3 +254,4 @@
 {"v":1,"at":"2026-12-03T14:39:24.185Z","id":"D-20261203-34a3","op":"answer","answer":"As proposed.","by":"owner"}
 {"v":1,"at":"2026-12-03T14:39:24.382Z","id":"D-20261203-0ce6","op":"ask","question":"musicCache values: off, 50 MB, 100 MB, 200 MB (the 100 MB step is added by default, owner to confirm)","options":[],"recommend":"off, 50 MB, 100 MB, 200 MB","scope":"player","default":true}
 {"v":1,"at":"2026-12-03T14:41:24.063Z","id":"D-20261203-0ce6","op":"answer","answer":"Confirmed: No Cache, 50 MB, 100 MB, 200 MB.","by":"owner"}
+{"v":1,"at":"2026-12-03T14:54:38.708Z","id":"D-20261203-1ec4","op":"answer","answer":"Confirmed as built: OD5 one boolean for each stale reason (ranNoTest, notGate, unread); OD6 scopeBase in the review owner resolves session, commit and push with the bases the readers used before.","by":"owner"}
