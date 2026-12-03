@@ -223,7 +223,7 @@ function main() {
         process.stdout.write(reviewBase(input.session_id, input.cwd || process.cwd()) ?? "");
       } else if (process.argv.includes("start")) {
         // Before the review base, so that a missing project file cannot skip it.
-        recordDataDir();
+        recordDataDir(process.env, undefined, input.session_id);
         await start(input);
       } else {
         const text = await notice(input);

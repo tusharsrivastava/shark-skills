@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, describe, test } from "node:test";
@@ -206,6 +206,20 @@ describe("the shark tool folder", () => {
     recordDataDir({ CLAUDE_PLUGIN_DATA: data }, second);
     assert.equal(dataDir({ HOME: home }, first), data);
     assert.equal(dataDir({ HOME: home }, second), data);
+  });
+  // T-20261203-0c1e, seen 2026-12-03: the pane of one session read the kit of a later session; each session records its own kit.
+  test("each session records its own kit, and a session record older than 7 days is removed", () => {
+    const home = tmp();
+    const [first, second] = [tmp(), tmp()];
+    const data = join(home, ".claude/plugins/data/shark-inline");
+    recordDataDir({ CLAUDE_PLUGIN_DATA: data }, first, "s-1");
+    recordDataDir({ CLAUDE_PLUGIN_DATA: data }, second, "s/2");
+    assert.equal(readFileSync(join(data, "sessions", "s-1"), "utf8"), `${realpathSync(first)}\n`);
+    assert.equal(readFileSync(join(data, "sessions", "s-2"), "utf8"), `${realpathSync(second)}\n`);
+    const old = (Date.now() - 8 * 24 * 60 * 60 * 1000) / 1000;
+    utimesSync(join(data, "sessions", "s-1"), old, old);
+    recordDataDir({ CLAUDE_PLUGIN_DATA: data }, second, "s-3");
+    assert.deepEqual(readdirSync(join(data, "sessions")).sort(), ["s-2", "s-3"]);
   });
   test("a record of an older kit version (one plugin-root file) is still read", () => {
     const home = tmp();
