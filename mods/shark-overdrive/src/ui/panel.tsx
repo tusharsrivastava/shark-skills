@@ -129,6 +129,9 @@ const FOOTER_MIN_ROWS = FRAME_ROWS + HEADER_AND_RULE_ROWS + AREA_MIN_ROWS + RULE
 /** Whether a block of this height has room for its footer; a block without a fixed height has. */
 export const hasRoomForFooter = (height: number | undefined) => height === undefined || height >= FOOTER_MIN_ROWS
 
+/** The rows of a framed block of this height that are not its area: frame, header, rules and footer. */
+export const frameRows = (height: number | undefined) => FRAME_ROWS + HEADER_AND_RULE_ROWS + (hasRoomForFooter(height) ? RULE_AND_FOOTER_ROWS : 0)
+
 /** Draws one block: header, rule, area, footer; framed when docked. A block that is too short drops its footer. */
 export function panel(el: El, spec: PanelSpec, frame: PanelFrame): RenderChildren {
   const { Box } = el

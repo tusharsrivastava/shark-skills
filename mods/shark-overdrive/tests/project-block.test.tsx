@@ -116,6 +116,24 @@ describe('the PROJECT block', () => {
     expect(drawn).toContain('"hotkey":"1"')
   })
 
+  // T-20261202-522b, seen 2026-12-03 at 44 rows: one row short, the block hid the selected question 1 and showed 2 and 3.
+  test('a short block shows only the rows that fit, the selected one always among them, and how many more', async () => {
+    const el = { Box: 'Box', Text: 'Text', Button: 'Button' }
+    const questions = ['One?', 'Two?', 'Three?', 'Four?'].map((text, i) => ({ id: `D-20261203-000${i}`, text, isDefault: false }))
+    const rowsOf = (height: number | undefined, selected: number) => {
+      const spec = projectPanel(el as never, iconSet('plain'), { questions, todo: [], backlog: [], tab: 'questions', width: 50, height, selected, onTab: () => () => {}, onStart: () => () => {}, onExplain: () => () => {}, onExplainAll: () => {}, onAnswer: () => {} })
+      const drawn = JSON.stringify(spec.area)
+      return { rows: [0, 1, 2, 3].filter(i => drawn.includes(`"explain-${i}-row"`)), more: /\+(\d+) more/.exec(drawn)?.[1] ?? null }
+    }
+    expect(rowsOf(undefined, 0)).toEqual({ rows: [0, 1, 2, 3], more: null })
+    expect(rowsOf(40, 0)).toEqual({ rows: [0, 1, 2, 3], more: null })
+    expect(rowsOf(14, 3)).toEqual({ rows: [0, 1, 2, 3], more: null })
+    expect(rowsOf(13, 0)).toEqual({ rows: [0, 1], more: '2' })
+    expect(rowsOf(13, 3)).toEqual({ rows: [2, 3], more: '2' })
+    expect(rowsOf(11, 0)).toEqual({ rows: [0], more: '3' })
+    expect(rowsOf(11, 2)).toEqual({ rows: [2], more: '3' })
+  })
+
   test('a todo key fills and does not send', async ($, on) => {
     board = { ...baseBoard, next: ['Ship A', 'Ship B'], backlog: ['Add C'] }
     const calls = setup(on, 'Also')

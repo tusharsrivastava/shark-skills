@@ -3,7 +3,7 @@ import type { TodoItem } from '../../model/board'
 import { fit } from '../../model/format'
 import type { Icons } from '../../ui/icons'
 import { ACCENT, AMBER, MUTED } from '../../ui/palette'
-import { rowButton, tabStrip, table, type El, type PanelSpec } from '../../ui/panel'
+import { frameRows, rowButton, tabStrip, table, type El, type PanelSpec } from '../../ui/panel'
 import type { RenderChildren } from 'claude-code'
 import type { Question } from '../../../types'
 const PROJECT_TABS = ['questions', 'todo', 'backlog'] as const
@@ -30,6 +30,31 @@ const kindOf = (q: Question) =>
   : { icon: 'waiting', word: 'decide', colour: AMBER } as const
 const TODO_KIND = { current: { icon: 'running', word: 'current', colour: ACCENT }, next: { icon: 'next', word: 'next', colour: MUTED }, backlog: { icon: 'clock', word: 'backlog', colour: MUTED } } as const
 const MAX_ROWS_FOR_NUMBER_KEYS = 9
+const TABS_ROWS = 1
+const TABLE_HEAD_ROWS = 2
+const BAR_CELLS = 3
+const GAP_MIN_ROWS = 12
+
+/** The list rows that a block of this height has room for; no limit without a fixed height. */
+function listRoom(height: number | undefined): number {
+  if (height === undefined) return Infinity
+  const gap = height < GAP_MIN_ROWS ? 0 : 1
+  return Math.max(1, height - frameRows(height) - TABS_ROWS - gap - TABLE_HEAD_ROWS)
+}
+
+/**
+ * The window of rows to show: all when they fit, else a window that holds the selected row, with a row left for
+ * "+N more" (T-20261202-522b).
+ *
+ * @example
+ * shownRange(4, 2, 2) // { start: 2, end: 3 }
+ */
+export function shownRange(count: number, selected: number, room: number): { start: number; end: number } {
+  if (count <= Math.min(MAX_ROWS_FOR_NUMBER_KEYS, room)) return { start: 0, end: count }
+  const size = Math.max(1, Math.min(MAX_ROWS_FOR_NUMBER_KEYS, room - 1))
+  const start = Math.min(Math.max(0, selected - size + 1), count - size)
+  return { start, end: start + size }
+}
 
 function numbered(el: El, d: Parameters<typeof rowButton>[1] & { number: number; mark: string }): RenderChildren {
   const { Box, Button } = el
@@ -43,9 +68,10 @@ function numbered(el: El, d: Parameters<typeof rowButton>[1] & { number: number;
 
 function questionTable(el: El, I: Icons, d: ProjectData): RenderChildren {
   const { Text } = el
-  const shown = d.questions.slice(0, MAX_ROWS_FOR_NUMBER_KEYS)
-  const more = d.questions.length - shown.length
-  const rows = shown.map((q, i) => {
+  const { start, end } = shownRange(d.questions.length, d.selected, listRoom(d.height))
+  const more = d.questions.length - (end - start)
+  const rows = d.questions.slice(start, end).map((q, at) => {
+    const i = start + at
     const kind = kindOf(q)
     return [
       numbered(el, { key: `explain-${i}`, scope: `questions-r${i}`, number: i + 1, mark: i === d.selected ? '▸' : ' ', label: fit(q.text, Math.max(7, d.width - KIND_W - 5)), weight: i === d.selected ? 'bold' : undefined, dimColor: q.isDefault, onPress: d.onExplain(i, q) }),
@@ -60,9 +86,9 @@ function questionTable(el: El, I: Icons, d: ProjectData): RenderChildren {
 
 function todoTable(el: El, I: Icons, d: ProjectData, items: TodoItem[], title: string): RenderChildren {
   const { Text } = el
-  const shown = items.slice(0, MAX_ROWS_FOR_NUMBER_KEYS)
-  const more = items.length - shown.length
-  const rows = shown.map((item, i) => {
+  const { start, end } = shownRange(items.length, 0, listRoom(d.height))
+  const more = items.length - (end - start)
+  const rows = items.slice(start, end).map((item, i) => {
     const kind = TODO_KIND[item.kind]
     return [
       numbered(el, { key: `todo-${i}`, scope: `todo-r${i}`, number: i + 1, mark: ' ', label: fit(item.text, Math.max(7, d.width - KIND_W - 5)), onPress: d.onStart(item.text) }),
@@ -99,9 +125,6 @@ function tabArea(el: El, I: Icons, d: ProjectData): RenderChildren {
   const { items, title, empty } = tabList(d, d.tab)
   return items.length > 0 ? todoTable(el, I, d, items, title) : <Text dimColor>{`${I.ok} ${empty}`}</Text>
 }
-
-const BAR_CELLS = 3
-const GAP_MIN_ROWS = 12
 
 function tabLabels(d: ProjectData): Record<ProjectTab, string> {
   const labels = (dot: string) => ({ questions: `Questions${dot}${d.questions.length}`, todo: `Todo${dot}${d.todo.length}`, backlog: `Backlog${dot}${d.backlog.length}` })
