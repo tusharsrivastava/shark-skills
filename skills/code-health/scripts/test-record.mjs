@@ -70,6 +70,12 @@ function afterOlder(run, old) {
   return failed;
 }
 
+/** Whether a run goes into the record in place of the run `old` of its key (or none): a pending run, and a run that says nothing, replace a counted or a red run. */
+function isKept(run, old) {
+  const isPending = run.pending === true && !isRed(run) && old && isCounted(old);
+  return !isPending && (isRed(run) || hasRun(run) || !old || !isRed(old));
+}
+
 /**
  * Folds a run into the runs of a record, a Map from the key of a run to the run. A green run removes the red runs that it
  * covers. A run is stored under its key, but a run that says nothing replaces no red run, and a pending run (a background start) replaces no counted run, and a red run with a
@@ -81,9 +87,7 @@ export function fold(runs, run) {
   const cleared = clearedBy(run, next);
   for (const key of cleared) next.delete(key);
   const old = next.get(run.key);
-  const isPending = run.pending === true && !isRed(run) && old && isCounted(old);
-  const isKept = !isPending && (isRed(run) || hasRun(run) || !old || !isRed(old));
-  if (isKept && isTestRun(run)) next.set(run.key, afterOlder(run, next.get(run.key)));
+  if (isKept(run, old) && isTestRun(run)) next.set(run.key, afterOlder(run, old));
   return { runs: next, cleared };
 }
 
