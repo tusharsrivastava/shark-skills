@@ -24,3 +24,4 @@
 {"v":1,"at":"2026-12-03T14:01:17.455Z","id":"T-20261203-176c","op":"close","reason":"The hook watches a background test run through its output file; testAnswer records it when the file ends."}
 {"v":1,"at":"2026-12-03T14:07:19.826Z","id":"T-20261202-522b","op":"close","reason":"The PROJECT block shows only the rows that fit its height, with the selected row always among them."}
 {"v":1,"at":"2026-12-03T14:12:59.462Z","id":"T-20261203-0c1e","op":"close","reason":"Each session records its kit in sessions/<id>; the pane reads the record of its own session first."}
+{"v":1,"at":"2026-12-03T14:18:36.620Z","id":"T-20261203-c747","op":"close","reason":"A tool that is not known reads only the config files at the root and in the folders that its row names (D-20261203-298b)."}

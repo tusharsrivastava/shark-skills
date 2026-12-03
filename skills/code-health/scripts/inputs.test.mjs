@@ -68,10 +68,12 @@ describe("analysisInputs: the stamp changes with", () => {
 
   test("a configuration file that the tool finds itself", () => {
     const tool = "npx eslint {file}";
-    for (const name of ["tool.json", ".eslintrc", "eslint.config.js", "pyproject.toml", "sub/.ruff.toml", "setup.cfg"]) {
+    for (const name of ["tool.json", ".eslintrc", "eslint.config.js", "pyproject.toml", "setup.cfg"]) {
       assert.ok(changes(tool, { [name]: "a\n" }, (d) => write(d, { [name]: "b\n" })), name);
       assert.ok(changes(tool, {}, (d) => write(d, { [name]: "b\n" })), `new ${name}`);
     }
+    // D-20261203-298b: a configuration in a folder that the row does not name is not read.
+    assert.equal(changes(tool, { "sub/.ruff.toml": "a\n" }, (d) => write(d, { "sub/.ruff.toml": "b\n" })), false);
     assert.ok(changes("bandit -q {file}", {}, (d) => write(d, { ".bandit": "x\n" })));
   });
 
@@ -114,6 +116,15 @@ describe("analysisInputs: what the stamp reads", () => {
   test("a configuration inside a source folder is an input", () => {
     const [before, after] = stampAfter(DEPCRUISE, { "src/a.ts": "a\n", "src/.dependency-cruiser.json": "{}\n" }, (d) => write(d, { "src/.dependency-cruiser.json": '{"a":1}\n' }));
     assert.notEqual(after, before);
+  });
+
+  // T-20261203-c747, D-20261203-298b: writing evals/attestation.json made each review stale (configChanged).
+  test("a tool that is not known reads the configuration at the root and in the folders that its row names, not elsewhere", () => {
+    const files = { "src/a.ts": "a\n", ".dependency-cruiser.cjs": "1\n", "evals/attestation.json": "{}\n", "src/.dependency-cruiser.json": "{}\n" };
+    const [before, after] = stampAfter(DEPCRUISE, files, (d) => write(d, { "evals/attestation.json": '{"a":1}\n' }));
+    assert.equal(after, before, "a config file in a folder that the row does not name");
+    const [rootBefore, rootAfter] = stampAfter(DEPCRUISE, files, (d) => write(d, { ".dependency-cruiser.cjs": "2\n" }));
+    assert.notEqual(rootAfter, rootBefore, "a config file at the root");
   });
 
   test("a file too large to hash keeps size and time", () => {

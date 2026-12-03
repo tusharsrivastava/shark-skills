@@ -95,18 +95,28 @@ const EXCLUDES_VALUE = /^--exclude(-dir)?=/;
 /** The words of a command, without the folders that an option excludes: the tool does not read them. */
 const readWords = (words) => words.filter((word, i) => !EXCLUDES.test(words[i - 1] ?? "") && !EXCLUDES_VALUE.test(word));
 
-/** The paths that a command names, its options' values too. The folder of the project itself is the analyzed code. */
-function namedPaths(root, cmd) {
+/** The paths that exist and that a command names, its options' values too. */
+function pathsOf(root, cmd) {
   const words = [...simpleCommands(cmd), ...programsOf(cmd).map((p) => p.words)].flatMap(readWords);
   const values = words.map((w) => w.replace(/^--?[\w-]+=/, "")).filter((w) => w && !w.includes("{"));
-  return [...new Set(values)].map((w) => resolve(root, w)).filter((p) => !isInside(root, p) && statOf(p));
+  return [...new Set(values)].map((w) => resolve(root, w)).filter((p) => statOf(p));
 }
 
-/** The configuration files of the project: what a tool can find without a name in the command. */
-function projectConfigs(root) {
+/** The paths outside the project that a command names. The folder of the project itself is the analyzed code. */
+const namedPaths = (root, cmd) => pathsOf(root, cmd).filter((p) => !isInside(root, p));
+
+/** The folders and files inside the project that a command names, the project folder itself not counted. */
+const namedInside = (root, cmd) => pathsOf(root, cmd).filter((p) => p !== root && isInside(root, p));
+
+/**
+ * The configuration files of the project that a tool can find without a name in the command: the ones at the root,
+ * and the ones in the folders that the command names (D-20261203-298b).
+ */
+function projectConfigs(root, scopes) {
   const r = spawnSync("git", ["ls-files", "-z", "--cached", "--others", "--exclude-standard"], { cwd: root, encoding: "utf8", maxBuffer: 256 * 1024 * 1024 });
   const files = r.status === 0 ? r.stdout.split("\0") : readdirSync(root);
-  return files.filter((f) => f && !f.startsWith(".shark/") && CONFIG_NAME.test(basename(f))).map((f) => join(root, f));
+  const isInScope = (f) => !f.includes("/") || scopes.some((scope) => isInside(join(root, f), scope));
+  return files.filter((f) => f && !f.startsWith(".shark/") && CONFIG_NAME.test(basename(f)) && isInScope(f)).map((f) => join(root, f));
 }
 
 const isKnownTool = ({ name }) => FILE_TOOLS.has(name) || RULE_TOOLS.has(name) || TEXT_TOOLS.has(name);
@@ -148,7 +158,7 @@ function computeInputs(root, cmds) {
     isListed,
     get stamp() {
       if (stamp === null) {
-        const configs = cmds.flatMap(allPrograms).some((p) => readsConfigs(root, p)) ? projectConfigs(root) : [];
+        const configs = cmds.flatMap(allPrograms).some((p) => readsConfigs(root, p)) ? projectConfigs(root, cmds.flatMap((c) => namedInside(root, c))) : [];
         const named = [...new Set(lists.flatMap((list) => list ?? []))].sort();
         stamp = hash([...named, ...configs.sort()].map(stampOf).join("\n"));
       }
