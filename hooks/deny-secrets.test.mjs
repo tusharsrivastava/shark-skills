@@ -402,6 +402,19 @@ describe("multi-repo workspace", () => {
   });
 });
 
+// T-20261203-e333, product bench go-gin-p1: init's survey listed the env files with a wildcard, and the hook refused
+// the whole survey. The init skill names a listing; the hook must allow it, and still refuse the wildcard.
+describe("the env listing that the init skill names", () => {
+  test("the skill names one listing command, and the hook allows it", () => {
+    const skill = readFileSync(fileURLToPath(new URL("../skills/init/SKILL.md", import.meta.url)), "utf8");
+    const listing = /list the names with `([^`]+)`/.exec(skill)?.[1];
+    assert.ok(listing, "the init skill names the listing command");
+    const dir = project({ "AGENTS.md": AGENTS });
+    assert.equal(decide({ cwd: dir, tool_name: "Bash", tool_input: { command: listing } }, dir), null, listing);
+    assert.ok(decide({ cwd: dir, tool_name: "Bash", tool_input: { command: ["ls", ".env*"].join(" ") } }, dir), "the wildcard stays refused");
+  });
+});
+
 describe("hook process", () => {
   const dir = project({ "AGENTS.md": AGENTS });
   const run = (input) => spawnSync("node", [HOOK], { input: JSON.stringify(input), env: { ...process.env, CLAUDE_PROJECT_DIR: dir }, encoding: "utf8" });
