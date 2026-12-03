@@ -6,6 +6,13 @@ export const EMPTY_GRADES: Grades = { repos: [], byPath: {}, running: null, tab:
 /** Gives the session's own root as the one repository to grade, for a session where the kit gives no project facts. */
 export const rootRepos = (root: string): Repo[] => [{ name: root.split('/').pop() ?? 'repository', path: root }]
 
+/** The grade answer of `health.mjs state --json`: the last grade and the facts of a run. */
+export type GradeAnswer = { grade: RepoGrade | null; running: boolean; since: number | null; skip: RepoGrade['skip'] }
+
+/** Gives the last grade with the run facts of the state answer, or undefined when the repository has no grade. */
+export const gradeFromState = (answer: GradeAnswer | undefined): RepoGrade | undefined =>
+  answer?.grade ? { ...answer.grade, running: answer.running, runningSince: answer.since, skip: answer.skip } : undefined
+
 const KIT_HOOK_START_READS = 2
 
 const resultOf = (grades: Grades, path: string) => grades.byPath[path]

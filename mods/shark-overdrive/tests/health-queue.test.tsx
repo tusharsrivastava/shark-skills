@@ -36,9 +36,9 @@ const session = (on: On) => {
     const out = (stdout: string) => ({ value: { exitCode: 0, stdout, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } })
     if (line.includes(' paths ')) return out('{"paths":{"reviewHook":"/kit/hooks/review.mjs","testsFile":"/w/tests.json"}}')
     if (line.includes(' base')) return out('abc1234\n')
-    if (line.includes(' state ') || line.includes(' review ')) {
+    if (line.includes(' state --json --scope') || line.includes(' review ')) {
       reviews.push(line)
-      const answer = out(line.includes(' state ') ? '{"state":{"review":{"status":"clean","findings":[],"files":0,"stale":[]}}}' : '{"status":"clean","findings":[],"notVerified":[],"files":[],"review":{"stale":[]}}')
+      const answer = out(line.includes(' state --json --scope') ? '{"state":{"review":{"status":"clean","findings":[],"files":0,"stale":[]}}}' : '{"status":"clean","findings":[],"notVerified":[],"files":[],"review":{"stale":[]}}')
       return reviews.length === 1 ? gate.then(() => answer) : answer
     }
     if (line.includes(' operator ')) return out('{"operator":{"on":true}}')

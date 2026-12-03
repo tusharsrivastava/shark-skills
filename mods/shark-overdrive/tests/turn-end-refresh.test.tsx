@@ -36,7 +36,7 @@ const session = (on: On, gate?: { review: Promise<void> }) => {
   }
   on('process.run', (_, e) => {
     const line = e.argv.join(' ')
-    if (line.includes(' state ')) return review(line)
+    if (line.includes(' state --json --scope')) return review(line)
     return out(ANSWERS.find(([matches]) => matches(line))?.[1] ?? '{}')
   })
   return { state, reviews }

@@ -4,7 +4,8 @@ import { EMPTY_HEALTH, REVIEW_TIMEOUT_MS, STUCK_MARGIN_MS, healthFrom, healthFro
 import { readHealth, updateHealth, readGrades, updateGrades } from './state'
 import { askProject } from '../../kit/project'
 import { kitPaths } from '../../kit/paths'
-import { asksForGrade, followsGrade, rootRepos } from '../../model/grades'
+import { asksForGrade, followsGrade, gradeFromState, rootRepos } from '../../model/grades'
+import type { GradeAnswer } from '../../model/grades'
 import type { Repo, RepoGrade } from '../../../types'
 
 /** The review that runs now, or null. A review that ends compares itself with it by identity, so a review that was given up cannot clear a newer one. */
@@ -86,12 +87,12 @@ let gradeQueue: Promise<void> = Promise.resolve()
 async function gradeOne($: Engine, script: string, repo: Repo, mode: GradeAsk) {
   await updateGrades($, g => ({ ...g, running: repo.path }))
   try {
-    const ask = async (flag: string[]) => {
-      const ran = await $.process.run(['node', script, 'grade', '--json', ...flag], { cwd: repo.path, timeoutMs: 300_000 })
-      return { exitCode: ran.exitCode, ...(JSON.parse(ran.stdout) as { grade?: RepoGrade; text?: string }) }
+    const ask = async (argv: string[]) => {
+      const ran = await $.process.run(['node', script, ...argv, '--json'], { cwd: repo.path, timeoutMs: 300_000 })
+      return { exitCode: ran.exitCode, ...(JSON.parse(ran.stdout) as { grade?: RepoGrade; state?: { grade: GradeAnswer }; text?: string }) }
     }
-    const last = mode === 'cached' ? await ask(['--cached']) : null
-    const parsed = last?.grade !== undefined ? last : await ask(mode === 'force' ? ['--force'] : [])
+    const last = mode === 'cached' ? gradeFromState((await ask(['state'])).state?.grade) : undefined
+    const parsed = last !== undefined ? { exitCode: 0, grade: last } : await ask(mode === 'force' ? ['grade', '--force'] : ['grade'])
     const result = parsed.grade ?? { error: parsed.text ?? `exit ${parsed.exitCode}`, at: Date.now() }
     await updateGrades($, g => ({ ...g, byPath: { ...g.byPath, [repo.path]: result } }))
   } catch (error) {

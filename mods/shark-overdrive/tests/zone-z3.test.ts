@@ -23,7 +23,8 @@ const session = (on: On, answer: (argv: readonly string[]) => object) => {
   on('process.run', (_, e) => {
     const isGrade = e.argv.includes('grade')
     if (isGrade) asked.push(e.argv.slice(2).join(' '))
-    const stdout = isGrade ? JSON.stringify({ grade: answer(e.argv) }) : e.argv.includes('paths') ? '{"paths":{"reviewHook":"/kit/hooks/review.mjs","testsFile":"/w/tests.json"}}' : '{}'
+    const last = e.argv.includes('state') ? (answer(e.argv) as { running?: boolean }) : null
+    const stdout = last ? JSON.stringify({ state: { grade: { grade: last, running: last.running === true, since: null, skip: null } } }) : isGrade ? JSON.stringify({ grade: answer(e.argv) }) : e.argv.includes('paths') ? '{"paths":{"reviewHook":"/kit/hooks/review.mjs","testsFile":"/w/tests.json"}}' : '{}'
     return { value: { exitCode: 0, stdout, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
   })
   return { state, asked }
@@ -35,19 +36,18 @@ const turnEnd = ($: { turn: { complete: (e: never) => Promise<unknown> } }) =>
 describe('the grade on the board after a commit (zone Z3)', () => {
   test('a turn end with a stale grade and no kit run gives a grade of the current state without the rescan key', async ($, on) => {
     const clock = mock.clock(on)
-    const { state } = session(on, argv => (argv.includes('--cached') ? grade({ stale: true }) : grade({ stale: false, at: OLD + 8 * 3_600_000 })))
+    const { state } = session(on, argv => (argv.includes('state') ? grade({ stale: true }) : grade({ stale: false, at: OLD + 8 * 3_600_000 })))
     await turnEnd($)
     for (let i = 0; i < 70; i += 1) await clock.advance(5_000)
     expect(shown(state).stale).toBe(false)
   })
 
-  test('a turn end with a grade of the current state asks only for the cached grade', async ($, on) => {
+  test('a turn end with a grade of the current state asks the kit for no new grade', async ($, on) => {
     const clock = mock.clock(on)
     const { asked } = session(on, () => grade({ stale: false }))
     await turnEnd($)
     for (let i = 0; i < 20; i += 1) await clock.advance(5_000)
-    expect(asked.length).toBeGreaterThan(0)
-    expect(asked.every(a => a.includes('--cached'))).toBe(true)
+        expect(asked).toEqual([])
   })
 
   test('a turn end while the kit grades follows the run to the new grade', async ($, on) => {
