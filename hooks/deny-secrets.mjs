@@ -102,7 +102,7 @@ function shellChars(s) {
     const c = s[i];
     if (c === "\\" && quote !== "'") out.push(...escaped(s[++i]));
     else if (c === quote) quote = null;
-    else if (quote) out.push({ c, wild: false });
+    else if (quote) out.push({ c, wild: false, quoted: true });
     else if (c === "'" || c === '"') quote = c;
     else out.push(/[\s;&|<>()=`]/.test(c) ? null : { c, wild: isWild(c) });
   }
@@ -110,15 +110,36 @@ function shellChars(s) {
 }
 
 /** The character after a backslash; a line that goes on adds none. */
-const escaped = (c) => (c === undefined || c === "\n" ? [] : [{ c, wild: false }]);
+const escaped = (c) => (c === undefined || c === "\n" ? [] : [{ c, wild: false, quoted: true }]);
 
+/** The words that the shell sees with no quoted or escaped character: names typed as paths. */
+export function plainWords(command) {
+  const words = new Set();
+  let word = [];
+  for (const ch of [...shellChars(command), null]) {
+    if (ch) {
+      word.push(ch);
+      continue;
+    }
+    if (word.length && !word.some((x) => x.quoted)) words.add(word.map((x) => x.c).join(""));
+    word = [];
+  }
+  return words;
+}
+
+/**
+ * The first word of a command that names a secret file, or null. `isText` is true when the match is only in quoted
+ * text or a wildcard, where the command can name the file without reading it (D-20261203-09cd).
+ */
 export function checkBash(command, cwd, projectDir, policy, { wildcards = true } = {}) {
+  const plain = plainWords(command);
   for (const token of shellTokens(command)) {
     const rel = toRelative(token, cwd, projectDir);
     const hit = secretFor(rel, policy);
-    if (hit) return { path: token, pattern: hit };
+    if (hit) return { path: token, pattern: hit, isText: !plain.has(token) };
   }
-  return wildcards ? checkWildcards(command, policy) : null;
+  const hit = wildcards ? checkWildcards(command, policy) : null;
+  return hit && { ...hit, isText: true };
 }
 
 /** A word with a wildcard that can name a secret file. Each word counts, in any program, in quotes or not. */
@@ -223,6 +244,10 @@ export function decide(input, projectDir) {
   return null;
 }
 
+const WAY_OUT =
+  "If the command only names the file in text or a regex, write the name with a character class (for example " +
+  "`[.]env`), escape the star of a regex, or put the command in a script file and run the file.";
+
 function main() {
   let raw = "";
   process.stdin.setEncoding("utf8");
@@ -241,7 +266,9 @@ function main() {
     process.stderr.write(
       `shark blocked ${block.tool} on \`${block.path}\`: it matches the secret pattern \`${block.pattern}\` ` +
         `in ${block.source}. Do not read or write this file. Get the setting names from an example file or ` +
-        `from the code. If the user must see the file, tell the user to open it.\n`,
+        `from the code. If the user must see the file, tell the user to open it.` +
+        (block.isText ? ` ${WAY_OUT}` : "") +
+        "\n",
     );
     process.exit(2);
   });

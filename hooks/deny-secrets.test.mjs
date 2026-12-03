@@ -412,6 +412,23 @@ describe("hook process", () => {
     assert.match(result.stderr, /shark blocked Read on `\.env`/);
   });
 
+  // D-20261203-09cd: the rule of D-20261201-35cd stays; a match in quoted text or a wildcard gets a way out.
+  test("a match in quoted text or a wildcard names the way out; a typed path does not", () => {
+    const WAY_OUT = /If the command only names the file in text or a regex/;
+    const bash = (command) => run({ cwd: dir, tool_name: "Bash", tool_input: { command } });
+    for (const command of ['grep -E "id: (.*)" src/a.ts', 'git commit -m "never read .env"', "cat .*"]) {
+      const result = bash(command);
+      assert.equal(result.status, 2, command);
+      assert.match(result.stderr, WAY_OUT, command);
+    }
+    for (const command of ["cat .env", "cp .env /tmp/x"]) {
+      const result = bash(command);
+      assert.equal(result.status, 2, command);
+      assert.doesNotMatch(result.stderr, WAY_OUT, command);
+    }
+    assert.doesNotMatch(run({ cwd: dir, tool_name: "Read", tool_input: { file_path: ".env" } }).stderr, WAY_OUT);
+  });
+
   test("exits 0 for an ordinary file", () => {
     assert.equal(run({ cwd: dir, tool_name: "Read", tool_input: { file_path: "README.md" } }).status, 0);
   });
