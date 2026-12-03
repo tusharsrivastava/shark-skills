@@ -1308,9 +1308,9 @@ function stagedAnswer(entry) {
 
 /**
  * The one answer about the tests of a repository (the owner of the test state; the grade and the commit gate only use it).
- * "working": the code as it is now. "staged": the code that the next commit will hold: the working answer when the
- * working folder has exactly that source code (or the staged one, when no run counts there and the staged part passed
- * alone: D-20261201-86b1), else the answer of a run on the staged part alone.
+ * "working": the code as it is now; when no run counts in the working record, a green run of a staged part on the same
+ * source code counts (D-20261201-86b1). "staged": the code that the next commit will hold: the working answer when the
+ * working folder has exactly that source code, else the answer of a run on the staged part alone.
  *
  * @param project - The project of the repository.
  * @param question - "working" or "staged".
@@ -1320,7 +1320,7 @@ function stagedAnswer(entry) {
  */
 export function testAnswer(project, question = "working") {
   settleBackground(project);
-  const working = workingAnswer(project);
+  const working = withStagedProof(project, workingAnswer(project));
   const { state, coverage } = working;
   const run = working.run ?? dismissedStagedRun(project);
   const shown = { ...working, run, verdict: run ? verdictOf(run, state, coverage) : null };
@@ -1328,7 +1328,20 @@ export function testAnswer(project, question = "working") {
   const code = stagedFingerprint(project);
   const own = stagedAnswer(readStagedRuns(project)[code]);
   if (code !== sourceFingerprint(project)) return { ...own, isPart: true };
-  return { ...(state === "stale" && own.state === "green" ? own : working), isPart: false };
+  return { ...working, isPart: false };
+}
+
+/**
+ * The working answer, or the green answer of a staged part that ran alone on the same source code, when no run counts
+ * in the working record (D-20261201-86b1). A commit makes the staged part the working code, so both answers agree.
+ */
+function withStagedProof(project, working) {
+  if (working.state !== "stale") return working;
+  const entry = readStagedRuns(project)[sourceFingerprint(project)];
+  const own = stagedAnswer(entry);
+  if (own.state !== "green") return working;
+  const run = gateRunOf(Object.values(entry.runs ?? {}), gateKeysOf(project));
+  return { ...own, run: run ? publicRun(run) : working.run };
 }
 
 /** The test state of the code that the next commit will hold: the "staged" answer of testAnswer without its run. */

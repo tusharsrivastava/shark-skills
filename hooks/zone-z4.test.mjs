@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { loadProject, main as health, recordTestRun, reviewStatus, testFacts } from "../skills/code-health/scripts/health.mjs";
+import { loadProject, main as health, recordStagedRun, recordTestRun, reviewStatus, stagedFingerprint, testAnswer, testFacts } from "../skills/code-health/scripts/health.mjs";
 import { decide } from "./stale-checks.mjs";
 
 const TD = fileURLToPath(new URL("../skills/code-health/scripts/testdata/", import.meta.url));
@@ -74,6 +74,21 @@ describe("zone Z4: test state twins", () => {
     recordTestRun(dir, "node --test src/ > out.txt 2>&1; echo $?", "0\n", { exit: "ok" });
     const answer = await decide(call(dir, "git commit -qam b"));
     assert.doesNotMatch(answer?.reason ?? "", /no test run since the last edit/);
+  });
+
+  // Seen 2026-12-03 after a push: verify-staged ran the gate on the staged part, the commit made it the working code,
+  // and the pane said stale (notGate) while the commit gate said green for the same code.
+  test("a green gate run on the staged part counts for the working code when the commit made them the same", () => {
+    const { dir } = session();
+    git(dir, "add", "-A");
+    const project = loadProject(dir);
+    recordTestRun(dir, "node --test src/q.test.mjs", "ℹ pass 1\nℹ fail 0\n", { exit: "ok" });
+    recordStagedRun(project, { code: stagedFingerprint(project), command: "node --test src/", output: "ℹ pass 1\nℹ fail 0\n", exit: 0, dir });
+    git(dir, "commit", "-qm", "b");
+    const working = testAnswer(loadProject(dir));
+    const staged = testAnswer(loadProject(dir), "staged");
+    assert.deepEqual([working.state, working.coverage], [staged.state, staged.coverage]);
+    assert.equal(working.state, "green");
   });
 
   test("a gate run whose output went to a file and that exited 0 makes the code green", () => {
