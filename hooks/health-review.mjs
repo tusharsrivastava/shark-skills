@@ -147,9 +147,9 @@ function staleWork(h, all, state) {
   const work = [];
   for (const { project, key } of all.filter((p) => isReviewed(h, p.project))) {
     state.bases[key] ??= git(project.root, ["rev-parse", "HEAD"]).trim() || "HEAD";
-    const { stale } = h.reviewStatus(project, state.bases[key]).review ?? { stale: [] };
+    const { stale, base } = h.reviewAnswer(project, "session", { sessionBase: state.bases[key] });
     const print = fingerprint(project.root, stale);
-    if (stale.length && state.told[key] !== print) work.push({ project, key, stale, print, base: state.bases[key] });
+    if (stale.length && state.told[key] !== print) work.push({ project, key, stale, print, base });
   }
   return work;
 }

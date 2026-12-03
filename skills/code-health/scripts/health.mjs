@@ -682,13 +682,17 @@ export function logEvent(project, entry) {
 /** True when the project has a row that reviews files. */
 export const hasReviewRow = (project) => Boolean(project.commands["analyze:file"] ?? project.commands["analyze:diff"]);
 
-/** Whether a review against an old base stands for `commit`: the same commit or an ancestor of it. */
+/**
+ * Whether a review against `old` stands for a file at `commit`: the same commit, an ancestor of it (that review saw
+ * more), or a commit where the file has the same content as at `commit` (no commit between the two changed it).
+ */
 function coversOf(project, commit) {
   const known = new Map();
-  return (old) => {
+  const isOlder = (old) => {
     if (!known.has(old)) known.set(old, old === commit || git(project.root, ["merge-base", "--is-ancestor", old, commit]) !== null);
     return known.get(old);
   };
+  return (old, file) => isOlder(old) || git(project.root, ["diff", "--quiet", commit, old, "--", file]) !== null;
 }
 
 /**
@@ -699,9 +703,43 @@ export function reviewStatus(project, base = "HEAD") {
   const commit = commitOf(project, base);
   if (!commit) return badBase(base);
   const files = changedFiles(project, commit);
-  const { stale, findings } = reviewState(readReviewed(reviewedFile(project)), signatures(project.root, files, reviewInputs(project)), coversOf(project, commit));
+  const inputs = reviewInputs(project);
+  const { stale, findings, reasons } = reviewState(readReviewed(reviewedFile(project)), signatures(project.root, files, inputs), coversOf(project, commit), inputs);
   const text = `code-health: ${stale.length} of ${files.length} changed files not reviewed since their last edit; ${findings.length} open findings.`;
-  return { code: findings.length ? EXIT.NEW : EXIT.CLEAN, findings, notVerified: [], files, review: { base: commit, stale }, text };
+  return { code: findings.length ? EXIT.NEW : EXIT.CLEAN, findings, notVerified: [], files, review: { base: commit, stale, reasons }, text };
+}
+
+/**
+ * The base of a review scope: `commit` is HEAD, `session` is the base that the Stop hook recorded, `push` is the
+ * merge-base with the upstream (else `pushFallback`). Any other word is a base itself.
+ */
+function scopeBase(scope, { sessionBase, pushFallback }, root) {
+  if (scope === "commit") return "HEAD";
+  if (scope === "session") return sessionBase ?? "HEAD";
+  if (scope === "push") return (git(root, ["merge-base", "HEAD", "@{upstream}"]) ?? "").trim() || pushFallback || "";
+  return scope;
+}
+
+/**
+ * The one answer about the review of a repository (the owner of the review state; the Stop notice and the commit and
+ * push gates only use it). A review counts at each base for a file with the same content and review inputs that no
+ * commit after that base changed.
+ *
+ * @param project - The project of the repository.
+ * @param scope - "session", "commit", "push" or a base (a commit or a ref).
+ * @param options - `sessionBase` (the base of the session), `pushFallback` (the base of a push without upstream) and
+ *   `files` (a function of the base that gives the Set of the files that count).
+ * @returns `base` (the commit used, or "" without one), `stale` (the files, with `reasons` by file: `edited` or
+ *   `configChanged`), and `findings` (the open ones). A base that is not a commit gives `isBadBase: true`.
+ */
+export function reviewAnswer(project, scope, options = {}) {
+  const base = scopeBase(scope, options, project.root);
+  const status = base ? reviewStatus(project, base) : null;
+  if (!status?.review) return { base: base || "", stale: [], reasons: {}, findings: [], isBadBase: Boolean(base) };
+  const counted = options.files?.(status.review.base);
+  const isIn = (file) => !counted || counted.has(file);
+  const stale = status.review.stale.filter(isIn);
+  return { base: status.review.base, stale, reasons: Object.fromEntries(stale.map((f) => [f, status.review.reasons[f]])), findings: status.findings.filter((f) => isIn(f.file)), isBadBase: false };
 }
 
 /**
@@ -746,7 +784,7 @@ function runReview(project, commit) {
   const before = signatures(project.root, changedFiles(project, commit), inputs);
   const r = cmdDiff(project, { base: commit });
   const isComplete = [EXIT.CLEAN, EXIT.NEW].includes(r.code) && r.notVerified.every((x) => x === ARCH_MISSING);
-  if (isComplete) recordReviewed(reviewedFile(project), { before, after: signatures(project.root, Object.keys(before), inputs), base: commit, findings: r.findings, covers: coversOf(project, commit) });
+  if (isComplete) recordReviewed(reviewedFile(project), { before, after: signatures(project.root, Object.keys(before), inputs), base: commit, findings: r.findings, covers: coversOf(project, commit), inputs });
   const kind = reviewKind(r, isComplete);
   logEvent(project, { event: "review", kind, files: Object.keys(before), ms: Date.now() - t0, ...(r.text ? { text: r.text } : {}) });
   const result = isComplete ? `no new findings in ${Object.keys(before).length} changed files` : `not verified: ${r.notVerified.join("; ")}`;

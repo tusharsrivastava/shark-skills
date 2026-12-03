@@ -123,6 +123,9 @@ function runsOutsideScript(root, { name, words }) {
   return INTERPRETERS.test(name) && Boolean(statOf(script)?.isFile()) && !isInside(realOf(script), realOf(root));
 }
 
+/** Whether a program is a tool that finds configuration files itself: not a known tool, not a script outside the project. */
+const readsConfigs = (root, program) => !isKnownTool(program) && !runsOutsideScript(root, program);
+
 function isListedProgram(root, program) {
   if (RULE_TOOLS.has(program.name)) return hasLocalRules(root, program.words);
   return isKnownTool(program) || runsOutsideScript(root, program);
@@ -145,7 +148,7 @@ function computeInputs(root, cmds) {
     isListed,
     get stamp() {
       if (stamp === null) {
-        const configs = cmds.flatMap(allPrograms).every(isKnownTool) ? [] : projectConfigs(root);
+        const configs = cmds.flatMap(allPrograms).some((p) => readsConfigs(root, p)) ? projectConfigs(root) : [];
         const named = [...new Set(lists.flatMap((list) => list ?? []))].sort();
         stamp = hash([...named, ...configs.sort()].map(stampOf).join("\n"));
       }

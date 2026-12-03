@@ -61,11 +61,8 @@ const paths = (root, [name, ...args]) => gitOutput(root, [name, "-z", ...args]).
 const untrackedPaths = (root) => paths(root, ["ls-files", "--others", "--exclude-standard"]);
 const changedPaths = (root, ...args) => paths(root, ["diff", "--name-only", "--no-renames", ...args]);
 
-/** The commit that the pushed work starts from: the upstream of the branch, else the main branch. */
-function pushBase(steps, dir, kind) {
-  const upstream = kind === "pr" ? "" : git(dir, ["merge-base", "HEAD", "@{upstream}"]);
-  return upstream || baseOf(steps.filter((step) => step.dir === dir), dir);
-}
+/** The review scope of a push: its upstream (the owner finds it), else the main branch; a pull request has no upstream. */
+const pushScope = (steps, dir, kind) => (kind === "pr" ? baseOf(steps.filter((step) => step.dir === dir), dir) : "push");
 
 const isAdd = ({ kind }) => kind === "add";
 const COMMITS_ALL = /^(-[a-ln-z]*a[a-z]*|--all)$/;
@@ -82,11 +79,10 @@ function commitFiles(staging, root) {
   return staging.length ? [...changedPaths(root, "HEAD"), ...untrackedPaths(root)] : changedPaths(root, "--cached");
 }
 
-/** What the review says about some files: what is not done, and what is open. */
-function reviewParts(h, project, base, files) {
-  const status = h.reviewStatus(project, base);
-  const stale = (status.review?.stale ?? []).filter((f) => files.has(f));
-  const open = status.findings.filter((f) => files.has(f.file)).length;
+/** What the review says about some files: what is not done, and what is open. The text names the base that the owner used. */
+function reviewParts(h, project, scope, files, options = {}) {
+  const { base, stale, findings } = h.reviewAnswer(project, scope, { ...options, files });
+  const open = findings.length;
   return {
     todo: stale.length ? [`not reviewed since the last edit: ${fileList(stale)}. Run: ${reviewCommand(project.root, base)}`] : [],
     open: open ? [`${open} open ${open === 1 ? "finding" : "findings"} (fix or accept: ${reviewCommand(project.root, base)})`] : [],
@@ -190,7 +186,7 @@ function isNewState(project, text) {
 /** What review and tests say about the source files of a commit; nothing when the project has no code-health rows. */
 function codeParts(h, project, staging, files, isOptedIn) {
   if (!isOptedIn || !files.length) return { todo: [], open: [] };
-  const review = reviewParts(h, project, "HEAD", new Set(files));
+  const review = reviewParts(h, project, "commit", () => new Set(files));
   const tests = testParts(h, project, stagingOf(staging, project.root, h.isSource));
   return { open: [...tests.open, ...review.open], todo: [...review.todo, ...tests.todo] };
 }
@@ -230,10 +226,10 @@ function commitAnswer(h, project, steps, dir, isOptedIn) {
 
 /** The answer before a push or a pull request, or null. */
 function pushAnswer(h, project, steps, { dir, kind }) {
-  const base = pushBase(steps, dir, kind);
-  if (!base) return null;
-  const pushed = new Set(changedPaths(project.root, base, "HEAD"));
-  const { todo, open } = reviewParts(h, project, base, pushed);
+  const scope = pushScope(steps, dir, kind);
+  if (!scope) return null;
+  const pushed = (base) => new Set(changedPaths(project.root, base, "HEAD"));
+  const { todo, open } = reviewParts(h, project, scope, pushed, { pushFallback: baseOf(steps.filter((step) => step.dir === dir), dir) });
   const reason = [...open, ...todo].join("; ");
   return reason ? { decision: "ask", reason } : null;
 }
