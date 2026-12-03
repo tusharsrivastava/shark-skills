@@ -57,18 +57,28 @@ export function nextVersion(tag, messages) {
 /**
  * The ship state from the facts.
  *
- * @param {object} input `shipped` (the main tag version or "none"), `next`, `ahead` (commits after the tag), and
- *   `facts`: `quality` ({ score, grade } or null), `defects`, `missing`, `unjudged`, `benchPassed`, `mainTagged`,
- *   and `check` ({ exit }) when a `ship:check` row replaces the table.
- * @returns {{ state: "shipped" | "shippable" | "not-ready", shipped: string, next: string | null, factors: { id: string, text: string, count?: number, unjudged?: number, grade?: string }[], firstFactor: object | null }}
+ * @param {object} input `shipped` (the main tag version or "none"), `next`, `commits` (commits after the tag), `sync`
+ *   ({ ahead, behind }: the commits that the upstream of the branch lacks, and that the branch lacks), and `facts`:
+ *   `quality` ({ score, grade } or null), `defects`, `missing`, `unjudged`, `benchPassed`, `mainTagged`, and `check`
+ *   ({ exit }) when a `ship:check` row replaces the table.
+ * @returns {{ state: "shipped" | "shippable" | "not-ready" | "not-pushed" | "not-pulled", shipped: string, next: string | null, sync: object, factors: object[], firstFactor: object | null }}
+ *   "not-pushed" and "not-pulled" come before the judgement (D-20261203-ff0b); `factors` is the judgement of the local
+ *   code in each state.
  *
  * @example
- * shipState({ shipped: "0.3.3", next: "0.4.0", ahead: 2, facts }).state; // "shippable" when no factor holds
+ * shipState({ shipped: "0.3.3", next: "0.4.0", commits: 2, sync: { ahead: 0, behind: 0 }, facts }).state; // "shippable" when no factor holds
  */
-export function shipState({ shipped, next, ahead, facts }) {
-  if (ahead === 0) return { state: "shipped", shipped, next: null, factors: [], firstFactor: null };
-  const factors = facts.check
+export function shipState({ shipped, next, commits, sync = { ahead: 0, behind: 0 }, facts }) {
+  const factors = commits === 0 ? [] : factorsOf(facts);
+  const state = syncState(sync) ?? (commits === 0 ? "shipped" : factors.length ? "not-ready" : "shippable");
+  return { state, shipped, next: commits === 0 ? null : next, sync, factors, firstFactor: factors[0] ?? null };
+}
+
+/** The factors that hold: the exit code of a `ship:check` row, else the closed table. */
+const factorsOf = (facts) =>
+  facts.check
     ? facts.check.exit === 0 ? [] : [{ id: "check", text: "ship:check fails" }]
     : FACTORS.filter((f) => f.holds(facts)).map((f) => ({ id: f.id, text: f.text, ...f.detail(facts) }));
-  return { state: factors.length ? "not-ready" : "shippable", shipped, next, factors, firstFactor: factors[0] ?? null };
-}
+
+/** "not-pushed" when the upstream lacks commits of the branch, else "not-pulled" when the branch lacks commits of it, else null. */
+const syncState = ({ ahead, behind }) => (ahead > 0 ? "not-pushed" : behind > 0 ? "not-pulled" : null);

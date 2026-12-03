@@ -21,12 +21,13 @@ describe("the next version after the main tag", () => {
 });
 
 const CLEAR = { quality: { score: 99, grade: "A+" }, defects: 0, missing: 0, unjudged: 0, benchPassed: true, mainTagged: true };
-const ship = (facts, ahead = 3) => shipState({ shipped: "0.3.3", next: "0.4.0", ahead, facts: { ...CLEAR, ...facts } });
+const ship = (facts, commits = 3, sync = { ahead: 0, behind: 0 }) => shipState({ shipped: "0.3.3", next: "0.4.0", commits, sync, facts: { ...CLEAR, ...facts } });
 
 describe("the ship state", () => {
   test("no commit after the tag is shipped; commits with no factor are shippable", () => {
-    assert.deepEqual(ship({}, 0), { state: "shipped", shipped: "0.3.3", next: null, factors: [], firstFactor: null });
-    assert.deepEqual(ship({}), { state: "shippable", shipped: "0.3.3", next: "0.4.0", factors: [], firstFactor: null });
+    const sync = { ahead: 0, behind: 0 };
+    assert.deepEqual(ship({}, 0), { state: "shipped", shipped: "0.3.3", next: null, sync, factors: [], firstFactor: null });
+    assert.deepEqual(ship({}), { state: "shippable", shipped: "0.3.3", next: "0.4.0", sync, factors: [], firstFactor: null });
   });
 
   test("each factor alone gives its short text and detail; an item that no one judged is a missing feature", () => {
@@ -48,6 +49,15 @@ describe("the ship state", () => {
     assert.equal(ship({ quality: { score: 80, grade: "B-" } }).state, "shippable");
     assert.equal(ship({ quality: { score: 79, grade: "C+" } }).state, "not-ready");
     assert.equal(ship({ quality: null }).state, "shippable");
+  });
+
+  // D-20261203-ff0b: sync first; the judgement only when the branch and its upstream are the same.
+  test("commits not pushed, then commits not pulled, come before the judgement; the factors stay in the answer", () => {
+    const pushed = ship({ defects: 1 }, 3, { ahead: 2, behind: 1 });
+    assert.deepEqual([pushed.state, pushed.sync, pushed.factors.map((f) => f.id)], ["not-pushed", { ahead: 2, behind: 1 }, ["defects"]]);
+    assert.equal(ship({}, 3, { ahead: 0, behind: 4 }).state, "not-pulled");
+    assert.equal(ship({}, 0, { ahead: 0, behind: 4 }).state, "not-pulled", "a tag with new work upstream");
+    assert.equal(ship({}, 3, { ahead: 0, behind: 0 }).state, "shippable");
   });
 
   test("a ship:check exit code replaces the table", () => {

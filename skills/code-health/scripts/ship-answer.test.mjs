@@ -93,6 +93,26 @@ describe("shipAnswer", () => {
     assert.deepEqual(ship(ws), { state: "multi-repo", repositories: ["api", "web"] });
   });
 
+  // D-20261203-ff0b: the judgement is of what the remote branch holds, so sync comes first.
+  test("commits that the remote branch lacks: not pushed (n); commits that the branch lacks: not pulled (n)", () => {
+    const dir = repo(["feat: a"]);
+    benched(dir);
+    const remote = mkdtempSync(join(tmpdir(), "ship-remote-"));
+    dirs.push(remote);
+    git(remote, "init", "-q", "--bare");
+    git(dir, "remote", "add", "origin", remote);
+    assert.deepEqual([ship(dir).state, ship(dir).sync], ["not-pushed", { ahead: 1, behind: 0 }], "a remote that does not have the branch");
+    git(dir, "push", "-q", "origin", "main", "next", "--tags");
+    assert.equal(ship(dir).state, "shippable", "no upstream set: the branch of the same name on the remote");
+    write(dir, { "b.txt": "1\n" });
+    git(dir, "add", "-A");
+    git(dir, "commit", "-qm", "fix: b");
+    assert.deepEqual([ship(dir).state, ship(dir).sync], ["not-pushed", { ahead: 1, behind: 0 }]);
+    git(dir, "push", "-q", "-u", "origin", "next");
+    git(dir, "reset", "-q", "--hard", "HEAD~1");
+    assert.deepEqual([ship(dir).state, ship(dir).sync], ["not-pulled", { ahead: 0, behind: 1 }]);
+  });
+
   test("handoff --json carries the ship answer for the pane", () => {
     const dir = repo(["feat: a"]);
     assert.equal(cmdHandoff(loadProject(dir)).ship.state, "not-ready");

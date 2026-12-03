@@ -73,6 +73,8 @@ node "$T" judge <id> --release blocks|later --reason "<why>" [--by owner]       
   Before a commit, the shark hook `stale-checks` compares them with the committed files and the added lines. When the
   commit touches an open item and the store is not in the commit, it refuses the first try and names the items: close
   each one that the commit finishes and stage the store, or run the commit again when none is done.
+- **The first Next item is the current one:** the side pane shows it as current. When you start an item, move it to
+  the top (`move <id> --list next --top`), so that the list says what is current.
 - **Close, never delete:** a `close` line keeps the reason and the commit. The code-health grade counts the open Queue
   items; the side pane shows the open Next items as Todo and the Backlog.
 - A project with no store keeps its items in the handoff file sections, as before.

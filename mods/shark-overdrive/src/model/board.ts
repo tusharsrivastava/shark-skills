@@ -20,7 +20,7 @@ export function handoffOf(json: string): { path: string; next: string[]; queue: 
   }
 }
 
-const SHIP_STATES = ['shipped', 'shippable', 'not-ready']
+const SHIP_STATES = ['shipped', 'shippable', 'not-ready', 'not-pushed', 'not-pulled']
 
 /** The kit's ship answer when it has the expected shape, else null. */
 function shipOf(value: unknown): Ship | null {

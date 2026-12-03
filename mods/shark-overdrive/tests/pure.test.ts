@@ -48,6 +48,10 @@ describe('the ship row', () => {
     // Owner, 2026-12-04: a factor with a count shows it.
     const missing = { id: 'missing', text: 'missing features', count: 2 }
     expect(shipText({ ...SHIP, factors: [missing], firstFactor: missing }).tail).toBe(' · not ready: missing features (2)')
+    // D-20261203-ff0b: sync comes before the judgement.
+    expect(shipText({ ...SHIP, state: 'not-pushed', sync: { ahead: 3, behind: 1 } })).toEqual({ text: 'next 0.4.0 · not pushed (3)', head: 'next 0.4.0', tail: ' · not pushed (3)', colour: AMBER })
+    expect(shipText({ ...SHIP, state: 'not-pulled', sync: { ahead: 0, behind: 2 } }).tail).toBe(' · not pulled (2)')
+    expect(handoffOf(JSON.stringify({ code: 0, handoff: { path: 'HANDOFF.md', next: [], queue: 0 }, ship: { ...SHIP, state: 'not-pushed', sync: { ahead: 1, behind: 0 } } }))?.ship?.state).toBe('not-pushed')
   })
 
   test('the SESSION block shows the ship row in place of next; without a ship answer the next row stays', async () => {

@@ -102,10 +102,18 @@ export function shipText(s: Ship): { text: string; head: string; tail: string; c
   const parts = (head: string, tail: string, colour: string) => ({ text: `${head}${tail}`, head, tail, colour })
   if (s.state === 'multi-repo') return parts('multi-repo', ' · click for status', MUTED)
   if (s.state === 'shipped') return parts(`shipped ${s.shipped}`, '', ACCENT)
-  if (s.state === 'shippable') return parts(`next ${s.next ?? '?'}`, ' · shippable', ACCENT)
-  const factor = s.firstFactor
-  const count = factor?.count === undefined ? '' : ` (${factor.count})`
-  return parts(`next ${s.next ?? '?'}`, ` · not ready: ${factor?.text ?? '?'}${count}`, AMBER)
+  const tail = SHIP_TAILS[s.state](s)
+  return parts(`next ${s.next ?? '?'}`, ` · ${tail}`, s.state === 'shippable' ? ACCENT : AMBER)
+}
+
+type Release = Exclude<Ship, { state: 'multi-repo' }>
+const countOf = (n: number | undefined) => (n === undefined ? '' : ` (${n})`)
+/** The words after the version for each state of a release that is not shipped. */
+const SHIP_TAILS: Record<Exclude<Release['state'], 'shipped'>, (s: Release) => string> = {
+  shippable: () => 'shippable',
+  'not-pushed': s => `not pushed${countOf(s.sync?.ahead)}`,
+  'not-pulled': s => `not pulled${countOf(s.sync?.behind)}`,
+  'not-ready': s => `not ready: ${s.firstFactor?.text ?? '?'}${countOf(s.firstFactor?.count)}`,
 }
 
 /**

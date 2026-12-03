@@ -20,9 +20,11 @@ export type Board = {
 // The release state that the kit computes (T-20261202-5970): shipped, shippable, or not ready with its first factor.
 // One factor of a release that is not ready; `count` is there for a factor of items (missing features, known defects).
 export type ShipFactor = { id: string; text: string; count?: number }
+// The commits that the remote branch lacks (`ahead`) and that the branch lacks (`behind`); none from an older kit.
+export type ShipSync = { ahead: number; behind: number }
 // A multi-repo workspace answers `multi-repo` with the repository names: each repository has its own answer.
 export type Ship =
-  | { state: 'shipped' | 'shippable' | 'not-ready'; shipped: string; next: string | null; factors: ShipFactor[]; firstFactor: ShipFactor | null }
+  | { state: 'shipped' | 'shippable' | 'not-ready' | 'not-pushed' | 'not-pulled'; shipped: string; next: string | null; sync?: ShipSync; factors: ShipFactor[]; firstFactor: ShipFactor | null }
   | { state: 'multi-repo'; repositories: string[] }
 
 

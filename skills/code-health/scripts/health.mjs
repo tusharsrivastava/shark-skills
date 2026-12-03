@@ -1093,19 +1093,49 @@ function afterMainTag(project, main) {
   return { tag, messages: log.split("\0").map((m) => m.trim()).filter(Boolean) };
 }
 
+/** The remote branch that the branch pushes to: its upstream, else the branch of the same name on the first remote, or null. */
+function remoteBranchOf(project) {
+  if (git(project.root, ["rev-parse", "--verify", "-q", "@{upstream}"]) !== null) return "@{upstream}";
+  const remote = (git(project.root, ["remote"]) ?? "").split("\n")[0].trim();
+  const branch = (git(project.root, ["rev-parse", "--abbrev-ref", "HEAD"]) ?? "").trim();
+  if (!remote || !branch || branch === "HEAD") return null;
+  return git(project.root, ["rev-parse", "--verify", "-q", `${remote}/${branch}`]) !== null ? `${remote}/${branch}` : null;
+}
+
+/**
+ * The commits that the remote branch lacks (`ahead`) and that the branch lacks (`behind`). In a repository with a
+ * remote, a branch that is not on it has pushed nothing: each commit after the main tag is ahead. A repository with
+ * no remote has nothing to sync.
+ */
+function syncOf(project, commits) {
+  const remote = remoteBranchOf(project);
+  if (remote === null) return { ahead: (git(project.root, ["remote"]) ?? "").trim() ? commits : 0, behind: 0 };
+  const [behind, ahead] = (git(project.root, ["rev-list", "--left-right", "--count", `${remote}...HEAD`]) ?? "0 0").trim().split(/\s+/).map(Number);
+  return { ahead, behind };
+}
+
 /** The ship answer of one repository with a main branch. */
 function releaseAnswer(project, main) {
   const { tag, messages } = afterMainTag(project, main);
   const facts = messages.length ? shipFacts(project, main) : {};
-  const answer = shipState({ shipped: tag?.replace(/^v/, "") ?? "none", next: nextVersion(tag, messages), ahead: messages.length, facts });
+  const sync = syncOf(project, messages.length);
+  const answer = shipState({ shipped: tag?.replace(/^v/, "") ?? "none", next: nextVersion(tag, messages), commits: messages.length, sync, facts });
   const notVerified = messages.length && facts.quality === null ? ["code quality: no grade"] : [];
   return { ...answer, missingItems: facts.items ?? [], notVerified };
+}
+
+/** The state of a ship answer in words, for the text of `ship`. */
+function shipWords(ship) {
+  if (ship.state === "not-pushed") return `next ${ship.next}: not pushed (${ship.sync.ahead})`;
+  if (ship.state === "not-pulled") return `next ${ship.next}: not pulled (${ship.sync.behind})`;
+  if (ship.state === "not-ready") return `next ${ship.next}: not ready: ${ship.firstFactor.text}`;
+  return ship.state === "shippable" ? `next ${ship.next}: shippable` : "shipped";
 }
 
 /** `ship`: the ship answer as JSON. */
 export function cmdShip(project) {
   const ship = shipAnswer(project);
-  const text = ship === null ? "ship: no main branch, or ship:check is none" : ship.state === "multi-repo" ? `ship: a workspace; run it in each repository (${ship.repositories.join(", ")})` : `shipped ${ship.shipped}; ${ship.state}${ship.firstFactor ? `: ${ship.firstFactor.text}` : ship.next ? ` ${ship.next}` : ""}`;
+  const text = ship === null ? "ship: no main branch, or ship:check is none" : ship.state === "multi-repo" ? `ship: a workspace; run it in each repository (${ship.repositories.join(", ")})` : `shipped ${ship.shipped}; ${shipWords(ship)}`;
   return { code: EXIT.CLEAN, ship, text };
 }
 
