@@ -18,9 +18,17 @@ ENV RUSTUP_HOME=/usr/local/rustup \
     CARGO_HOME=/usr/local/cargo \
     GOPATH=/home/node/go \
     PATH=/usr/local/go/bin:/usr/local/cargo/bin:$PATH
-RUN chown -R node:node /usr/local/cargo \
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends python3-venv less \
+ && rm -rf /var/lib/apt/lists/* \
+ && chown -R node:node /usr/local/cargo \
  && corepack enable
-ENV COREPACK_DEFAULT_TO_LATEST=0
+# Each pnpm call copies the package files into node_modules, so a copy of a prepared repository works offline. The
+# setup installs with --ignore-scripts (third-party install scripts do not run), so pnpm must not check the install
+# again before a run: that check sees the skipped builds and installs again, which fails offline.
+ENV COREPACK_DEFAULT_TO_LATEST=0 \
+    pnpm_config_package_import_method=copy \
+    pnpm_config_verify_deps_before_run=false
 USER node
 RUN corepack prepare "pnpm@${PNPM_VERSION}" --activate
 RUN go version && rustc --version && cargo --version && pnpm --version && python3 --version
