@@ -27,3 +27,12 @@
 {"v":1,"at":"2026-12-03T14:18:36.620Z","id":"T-20261203-c747","op":"close","reason":"A tool that is not known reads only the config files at the root and in the folders that its row names (D-20261203-298b)."}
 {"v":1,"at":"2026-12-03T19:33:59.410Z","id":"T-20261203-171d","op":"add","list":"next","title":"Build the product bench","detail":"Install shark on real repositories (TypeScript, Go, Rust, Python to start), run /shark:init and the core scenarios in a sandbox, and record pass or fail for the commit. Its result is factor F4 of the ship status. Spec first.","refs":["D-20261203-ba14"]}
 {"v":1,"at":"2026-12-03T20:28:21.935Z","id":"T-20261202-5970","op":"close","reason":"The SESSION block shows the kit's ship answer: shipped, next shippable, or not ready with the first factor; a click asks why and how to override."}
+{"v":1,"at":"2026-12-03T20:33:34.933Z","id":"T-20261202-29e9","op":"judge","release":"blocks","reason":"The item names 0.4.0; it is the release asset that users see first.","by":"model"}
+{"v":1,"at":"2026-12-03T20:33:35.134Z","id":"T-20261202-6aa1","op":"judge","release":"later","reason":"It is the act of shipping, not a feature; it cannot block itself.","by":"model"}
+{"v":1,"at":"2026-12-03T20:33:35.337Z","id":"T-20261202-fd57","op":"judge","release":"blocks","reason":"A stable release needs the live checks that the tests cannot do.","by":"model"}
+{"v":1,"at":"2026-12-03T20:33:35.531Z","id":"T-20261203-171d","op":"judge","release":"later","reason":"The owner ships 0.4.0 and then builds the bench; the not-bench-tested factor covers the risk.","by":"model"}
+{"v":1,"at":"2026-12-03T20:33:35.729Z","id":"T-20261202-c4a8","op":"judge","release":"later","reason":"Hardening; no user-facing feature waits on it.","by":"model"}
+{"v":1,"at":"2026-12-03T20:33:35.933Z","id":"T-20261202-3f1e","op":"judge","release":"later","reason":"Hardening; no user-facing feature waits on it.","by":"model"}
+{"v":1,"at":"2026-12-03T20:33:36.138Z","id":"T-20261202-45c6","op":"judge","release":"later","reason":"Test reliability, not a user-facing feature.","by":"model"}
+{"v":1,"at":"2026-12-03T20:33:36.343Z","id":"T-20261202-0584","op":"judge","release":"later","reason":"A new feature for a later release.","by":"model"}
+{"v":1,"at":"2026-12-03T20:33:36.545Z","id":"T-20261203-d45a","op":"judge","release":"later","reason":"A new feature, only specified so far.","by":"model"}
