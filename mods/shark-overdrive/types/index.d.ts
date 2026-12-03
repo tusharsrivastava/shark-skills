@@ -14,7 +14,14 @@ export type Board = {
   branch: string | null
   changed: number | null
   kitUnsupported?: boolean // the kit refused a command that the pane needs; none in a board stored before 2026-12-02
+  ship?: Ship | null // the kit's ship answer (health.mjs handoff --json); none from an older kit or a board stored before 2026-12-04
 }
+
+// The release state that the kit computes (T-20261202-5970): shipped, shippable, or not ready with its first factor.
+// A multi-repo workspace answers `multi-repo` with the repository names: each repository has its own answer.
+export type Ship =
+  | { state: 'shipped' | 'shippable' | 'not-ready'; shipped: string; next: string | null; factors: { id: string; text: string }[]; firstFactor: { id: string; text: string } | null }
+  | { state: 'multi-repo'; repositories: string[] }
 
 
 // The last test run that the kit recorded (hooks/test-results.mjs), as `health.mjs grade` gives it.

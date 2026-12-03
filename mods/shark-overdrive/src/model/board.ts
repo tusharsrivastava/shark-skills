@@ -1,5 +1,5 @@
 /** Pure rules of the board: decision questions, handoff items, prompt lines, sections and the dock layout. */
-import type { Board, Question } from '../../types'
+import type { Board, Question, Ship } from '../../types'
 
 /** Tells whether a shell command runs the decisions script, so the store may have changed. */
 export const touchesStore = (command: string) => /\bdecisions\.mjs\b/.test(command)
@@ -8,15 +8,26 @@ export const touchesStore = (command: string) => /\bdecisions\.mjs\b/.test(comma
  * Reads the handoff file's Next items and Queue from `health.mjs handoff --json`, and gives null without a handoff.
  * The kit owns the handoff format (owner decision 2026-11-29).
  */
-export function handoffOf(json: string): { path: string; next: string[]; queue: number; queued: string[]; backlog: string[] } | null {
+export function handoffOf(json: string): { path: string; next: string[]; queue: number; queued: string[]; backlog: string[]; ship: Ship | null } | null {
   try {
-    const h = (JSON.parse(json) as { handoff?: unknown }).handoff as { path?: unknown; next?: unknown; queue?: unknown; queued?: unknown; backlog?: unknown } | null | undefined
+    const parsed = JSON.parse(json) as { handoff?: unknown; ship?: unknown }
+    const h = parsed.handoff as { path?: unknown; next?: unknown; queue?: unknown; queued?: unknown; backlog?: unknown } | null | undefined
     if (h === null || h === undefined || typeof h.path !== 'string' || !Array.isArray(h.next) || typeof h.queue !== 'number') return null
     const texts = (list: unknown) => (Array.isArray(list) ? list.filter((n): n is string => typeof n === 'string') : [])
-    return { path: h.path, next: texts(h.next), queue: h.queue, queued: texts(h.queued), backlog: texts(h.backlog) }
+    return { path: h.path, next: texts(h.next), queue: h.queue, queued: texts(h.queued), backlog: texts(h.backlog), ship: shipOf(parsed.ship) }
   } catch {
     return null
   }
+}
+
+const SHIP_STATES = ['shipped', 'shippable', 'not-ready']
+
+/** The kit's ship answer when it has the expected shape, else null. */
+function shipOf(value: unknown): Ship | null {
+  const s = value as { state?: unknown; shipped?: unknown; repositories?: unknown } | null | undefined
+  if (s === null || s === undefined) return null
+  if (s.state === 'multi-repo') return Array.isArray(s.repositories) ? (s as Ship) : null
+  return SHIP_STATES.includes(String(s.state)) && typeof s.shipped === 'string' ? (s as Ship) : null
 }
 
 /** The `layout` setting: auto uses the terminal's share, compact 52 columns, wide 72, mini 40 without frames. */
@@ -34,6 +45,11 @@ export const explainAllLine = (qs: readonly Question[]) => {
   const which = qs.length === 1 ? `the open question (${ids})` : `the ${qs.length} open questions (${ids})`
   return `Explain ${which} of the decisions store. For each, with a number: what it decides and why it is open, the options, the trade-offs, your recommendation, and what happens if I do not answer. End with one line that shows how I can answer all by number.`
 }
+/** The ship row prompt: asks Claude why the release is or is not ready, item by item, so that the person can override a judgement. */
+export const shipLine = (ship: Ship, rowText: string) =>
+  ship.state === 'multi-repo'
+    ? `Show the ship status of each repository of this workspace (${ship.repositories.join(', ')}): run health.mjs ship --json in each, one line each, then say why each one that is not ready is not. For missing features, list each item with its judgement (blocks, later, or not judged) and the reason. End with one line that shows how I can override a judgement.`
+    : `Explain the ship status (${rowText}): run health.mjs ship --json, then say why each factor holds. For missing features, list each item with its judgement (blocks, later, or not judged) and the reason. End with one line that shows how I can override a judgement.`
 /** The Todo key prompt: asks Claude to start an item of the handoff file. */
 export const startLine = (text: string) => `Start this item: ${text}`
 /** Gives the Todo items: the handoff Next, where the first item is the current one. */

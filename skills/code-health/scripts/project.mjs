@@ -97,6 +97,11 @@ export function readCommands(text) {
   return out;
 }
 
+/** Whether the `## Commands` row of a key says "none": the project turned that check off. */
+export function isNoneRow(text, key) {
+  return firstTable(sectionOf(text, "Commands") ?? "").some(([k, cell]) => unquote(k).replace(/\s.*$/, "") === key && /^`?none`?$/i.test(cell.trim()));
+}
+
 /** The rows of `## Repositories` (a multi-repo workspace): { name, path }, the path made absolute. */
 export function repositories(text, root) {
   const out = [];

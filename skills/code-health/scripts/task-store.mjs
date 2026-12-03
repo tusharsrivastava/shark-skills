@@ -3,7 +3,8 @@
 // file reads it. One line is one event; the state of an item is the fold of its events.
 //
 // Events: add { list, title, detail?, paths?, refs?, top? }, edit { title?, detail?, paths?, refs? },
-// move { list, top? }, close { reason, commit? }, drop { reason }. Each has v, at, id and op.
+// move { list, top? }, close { reason, commit? }, drop { reason }, judge { release, reason, by }. Each has v, at, id
+// and op. A judge event says whether an open item is a missing feature of the release (D-20261203-e2ee).
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -38,7 +39,16 @@ const CHANGES = {
   move: (task, e, rankOf) => ({ list: e.list, rank: rankOf(e) }),
   close: (task, e) => ({ status: "closed", endedAt: e.at, reason: e.reason, ...(e.commit ? { commit: e.commit } : {}) }),
   drop: (task, e) => ({ status: "dropped", endedAt: e.at, reason: e.reason }),
+  judge: (task, e) => ({ judged: { ...task.judged, [e.by === "owner" ? "owner" : "model"]: { release: e.release, reason: e.reason, at: e.at } } }),
 };
+
+/**
+ * Whether an item blocks the release: the owner's judgement, else the model's.
+ *
+ * @param {object} task An item of the store.
+ * @returns {"blocks" | "later" | null} Null when no one judged it.
+ */
+export const releaseOf = (task) => task.judged?.owner?.release ?? task.judged?.model?.release ?? null;
 
 /** Applies one event. An event for an unknown item, or for an item that is not open, changes nothing. */
 function applyEvent(byId, e, next, top) {

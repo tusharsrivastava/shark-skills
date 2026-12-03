@@ -5,7 +5,7 @@ import { countCall, refreshBoard, refreshIfTested, rescanHealth } from './refres
 import { facts, modeWord } from '../session-facts'
 import { liveAgents } from '../../kit/agents'
 import { gitFacts } from '../../kit/git'
-import { answerLine, appended, backlogOf, explainAllLine, explainLine, layoutOf, startLine, todoOf, touchesStore, type Layout, type Section } from '../../model/board'
+import { answerLine, appended, backlogOf, explainAllLine, explainLine, layoutOf, shipLine, startLine, todoOf, touchesStore, type Layout, type Section } from '../../model/board'
 import { prettyModel } from '../../model/format'
 import { isKitUnsupported } from '../../model/health'
 import { oldestRunning, sessionLook } from '../../model/session'
@@ -15,7 +15,7 @@ import { panel, type El, type PanelSpec } from '../../ui/panel'
 import { fixIssueLine, healthModel, healthPanel } from '../../views/board/health'
 import { lanesPanel } from '../../views/board/lanes'
 import { projectPanel, type ProjectTab } from '../../views/board/project'
-import { sessionPanel, sonarRow } from '../../views/board/session'
+import { sessionPanel, shipText, sonarRow } from '../../views/board/session'
 import { topHeader, widgetLine } from '../../views/board/top'
 import type { CommandRunInput, EngineInterface as Engine, On, RenderInput } from 'claude-code'
 import type { Question } from '../../../types'
@@ -171,6 +171,9 @@ function drawPane($: Engine, e: PaneInput, data: PaneData) {
         width,
         sonar: sonarRow(el, I, { activity, width, isRaster: e.surface === 'terminal' }),
         refresh: <el.Button key="refresh" hotkey="r" plain dimColor label="refresh" onPress={() => void refreshBoard($)} />,
+        onShip: () => {
+          if (board.ship) void addLine($, shipLine(board.ship, shipText(board.ship).text))
+        },
       }),
     health: () =>
       healthPanel(el, I, {

@@ -43,17 +43,18 @@ import { importLinterToSarif, isImportLinter, unreadContracts } from "./importli
 import { analysisInputs } from "./inputs.mjs";
 import { split as splitBackground } from "./background-runs.mjs";
 import { checksOf, isSource, securityGaps, starterRule } from "./languages.mjs";
-import { openTasks, readTasks, TASKS_STORE, taskText } from "./task-store.mjs";
+import { openTasks, readTasks, releaseOf, TASKS_STORE, taskText } from "./task-store.mjs";
+import { nextVersion, shipState } from "./ship.mjs";
 import { COMPLEXITY_DEFAULTS, isBlocking, isWorse, metricsOf } from "./limits.mjs";
 import { scanMarkers } from "./markers.mjs";
-import { cells, findRoot, projectFile, projectText, readCommands, repositories, sectionOf, unquote } from "./project.mjs";
+import { cells, findRoot, isNoneRow, projectFile, projectText, readCommands, repositories, sectionOf, unquote } from "./project.mjs";
 import { readReviewed, recordReviewed, reviewState, signatures } from "./reviewed.mjs";
 import { isOnlyStep, readTestSteps, rowsOf } from "./test-runs.mjs";
 import { foldAll, gateRunOf, isCounted, isDismissable, isDismissed, isDoubt, isRed, isTestRun, reasonsOf, stateOf, verdictOf } from "./test-record.mjs";
 // Other skills reach languages.mjs through this shared file (.dependency-cruiser.cjs, SHARED): doctor uses them.
 export { readCommands, repositories } from "./project.mjs";
 export { coveredLanguages, isSource, LANGS, mainLanguages, SECURITY_TOOLS, securityProgram, STARTER_RULES } from "./languages.mjs";
-export { foldTasks, LISTS, openTasks, readTasks, TASKS_STORE, taskText, touchedTasks } from "./task-store.mjs";
+export { foldTasks, LISTS, openTasks, readTasks, releaseOf, TASKS_STORE, taskText, touchedTasks } from "./task-store.mjs";
 import { isLizard, lizardToSarif, parseLizard } from "./lizard2sarif.mjs";
 import { category, displayRule, fingerprint, flatten, functionsOf, hash, LEVELS, parseSarif, toSarif } from "./sarif.mjs";
 import { toolEnv } from "./toolenv.mjs";
@@ -145,7 +146,7 @@ export function loadProject(cwd) {
   const localText = localFile ? readFileSync(join(root, localFile), "utf8") : "";
   const commands = { ...readCommands(text), ...readCommands(localText) };
   const budgets = { ...readBudgets(text), ...ownBudgets(localText) };
-  return { root, text, file, localFile, commands, budgets, gitDir };
+  return { root, text, file, localFile, localText, commands, budgets, gitDir };
 }
 
 // ---------------------------------------------------------------- analyzers
@@ -993,10 +994,119 @@ export function handoffFacts(project) {
   return { path, next: listItems(sectionOf(text, "Next")), queue: queued.length, queued, backlog: listItems(sectionOf(text, "Backlog")) };
 }
 
-/** `handoff`: the facts above as JSON, so no other reader parses the handoff file again. */
+/** `handoff`: the facts above as JSON, and the ship answer, so no other reader parses the handoff file again. */
 export function cmdHandoff(project) {
   const handoff = handoffFacts(project);
-  return { code: EXIT.CLEAN, handoff, text: handoff ? `${handoff.path}: ${handoff.next.length} next, ${handoff.queue} queued` : "no handoff file" };
+  const ship = shipAnswer(project);
+  return { code: EXIT.CLEAN, handoff, ship, text: handoff ? `${handoff.path}: ${handoff.next.length} next, ${handoff.queue} queued` : "no handoff file" };
+}
+
+// ---------------------------------------------------------------- ship status
+
+const MAIN_REFS = ["origin/main", "main"];
+const VERSION_TAG = ["--match", "v[0-9]*"];
+export const BENCH_RESULTS = ".shark/bench/results.jsonl";
+const SHIP_CHECK_MS = 120_000;
+
+const mainRefOf = (project) => MAIN_REFS.find((ref) => git(project.root, ["rev-parse", "--verify", "-q", `${ref}^{commit}`])) ?? null;
+
+/** Whether a passing bench result names this commit (the product bench, D-20261203-ba14). */
+function isBenchPassed(project, commit) {
+  const file = join(project.root, BENCH_RESULTS);
+  if (!existsSync(file)) return false;
+  return readFileSync(file, "utf8").split("\n").some((line) => {
+    try {
+      const r = JSON.parse(line);
+      return r.passed === true && r.commit === commit;
+    } catch {
+      return false;
+    }
+  });
+}
+
+/** The quality dimension of the last grade: { score, grade }, or null without a grade. */
+function qualityOf(project) {
+  const dimension = gradeAnswer(project).grade?.dimensions?.find((d) => d.name === "quality");
+  return dimension ? { score: dimension.score, grade: dimension.grade } : null;
+}
+
+/** The open Todo and Backlog items that block the release or that no one judged (D-20261203-e2ee), with the judgement that counts. */
+function missingItems(tasks) {
+  const items = [...openTasks(tasks, "next"), ...openTasks(tasks, "backlog")];
+  return items.filter((t) => releaseOf(t) !== "later").map((t) => {
+    const by = t.judged?.owner ? "owner" : t.judged?.model ? "model" : null;
+    return { id: t.id, title: t.title, release: releaseOf(t), ...(by ? { by, reason: t.judged[by].reason } : {}) };
+  });
+}
+
+/** The exit code of the project's `ship:check` row, or undefined without one. */
+function shipCheck(project) {
+  const cmds = project.commands["ship:check"];
+  if (!cmds) return undefined;
+  const r = spawnSync("sh", ["-c", cmds.join(" && ")], { cwd: project.root, stdio: "ignore", timeout: SHIP_CHECK_MS });
+  return { exit: r.status ?? 1 };
+}
+
+/** The facts of the ship table, from the other owners and git. */
+function shipFacts(project, main) {
+  const check = shipCheck(project);
+  if (check) return { check };
+  const { tasks } = readTasks(project.root);
+  const head = (git(project.root, ["rev-parse", "HEAD"]) ?? "").trim();
+  const items = missingItems(tasks);
+  return {
+    quality: qualityOf(project),
+    defects: openTasks(tasks, "queue").length,
+    missing: items.filter((t) => t.release === "blocks").length,
+    unjudged: items.filter((t) => t.release === null).length,
+    items,
+    benchPassed: isBenchPassed(project, head),
+    mainTagged: git(project.root, ["describe", "--tags", "--exact-match", ...VERSION_TAG, main]) !== null,
+  };
+}
+
+/**
+ * The one answer about the release of a repository (T-20261202-5970, D-20261203-8d93): shipped (the version tag on
+ * main), and whether the commits after it are shippable or not ready, with the factors of the table in ship.mjs.
+ *
+ * @param project - The project of the repository.
+ * @returns `state` ("shipped", "shippable", "not-ready"), `shipped`, `next`, `factors` and `firstFactor` ({ id, text,
+ *   count?, unjudged?, grade? }), `missingItems` (the open items that block or that no one judged, each with the
+ *   judgement that counts and its reason), `notVerified`; null outside git, without a main branch, or when the
+ *   `ship:check` row is "none". A workspace with `## Repositories` gives `{ state: "multi-repo", repositories }`
+ *   (the names): each repository has its own answer.
+ */
+export function shipAnswer(project) {
+  const listed = repositories(project.text, project.root);
+  if (listed.length) return { state: "multi-repo", repositories: listed.map((r) => r.name) };
+  const main = isShipOff(project) ? null : mainRefOf(project);
+  return main === null ? null : releaseAnswer(project, main);
+}
+
+/** Whether the project has no ship status: no git, or its `ship:check` row is "none". */
+const isShipOff = (project) => !project.gitDir || isNoneRow(`${project.text}\n${project.localText ?? ""}`, "ship:check");
+
+/** The version tag on main, or null, and the full messages of the commits after it. */
+function afterMainTag(project, main) {
+  const tag = (git(project.root, ["describe", "--tags", "--abbrev=0", ...VERSION_TAG, main]) ?? "").trim() || null;
+  const log = git(project.root, ["log", "--format=%B%x00", tag ? `${tag}..HEAD` : "HEAD"]) ?? "";
+  return { tag, messages: log.split("\0").map((m) => m.trim()).filter(Boolean) };
+}
+
+/** The ship answer of one repository with a main branch. */
+function releaseAnswer(project, main) {
+  const { tag, messages } = afterMainTag(project, main);
+  const facts = messages.length ? shipFacts(project, main) : {};
+  const answer = shipState({ shipped: tag?.replace(/^v/, "") ?? "none", next: nextVersion(tag, messages), ahead: messages.length, facts });
+  const notVerified = messages.length && facts.quality === null ? ["code quality: no grade"] : [];
+  return { ...answer, missingItems: facts.items ?? [], notVerified };
+}
+
+/** `ship`: the ship answer as JSON. */
+export function cmdShip(project) {
+  const ship = shipAnswer(project);
+  const text = ship === null ? "ship: no main branch, or ship:check is none" : ship.state === "multi-repo" ? `ship: a workspace; run it in each repository (${ship.repositories.join(", ")})` : `shipped ${ship.shipped}; ${ship.state}${ship.firstFactor ? `: ${ship.firstFactor.text}` : ship.next ? ` ${ship.next}` : ""}`;
+  return { code: EXIT.CLEAN, ship, text };
 }
 
 /** `project`: the project file's facts as JSON, so the pane has no reader of its own. */
@@ -1831,6 +1941,7 @@ const USAGE = `usage:
   health.mjs grade [--force | --cached] [--json]
   health.mjs tests dismiss <run> --reason <text> [--json]
   health.mjs handoff [--json]
+  health.mjs ship [--json]
   health.mjs project [--json]
   health.mjs state [--scope session|live|<base>] [--base <session base>] [--json]
   health.mjs paths [--json]
@@ -1863,6 +1974,7 @@ const COMMANDS = {
   sarif: (p, opt) => cmdSarif(p, { out: opt.out, only: opt.only }),
   grade: (p, opt) => cmdGrade(p, { force: opt.force === true, cachedOnly: opt.cached === true }),
   handoff: (p) => cmdHandoff(p),
+  ship: (p) => cmdShip(p),
   project: (p) => cmdProject(p),
   paths: (p) => cmdPaths(p),
   tips: () => cmdTips(),
@@ -1889,8 +2001,8 @@ export function main(argv, cwd = process.cwd()) {
 if (isMain(import.meta.url)) {
   const argv = process.argv.slice(2);
   const r = main(argv);
-  const { code, notVerified = [], findings = [], text = "", files, review, grade: graded, handoff, info, dismissed, status, paths, operator, tips, state } = r;
-  if (argv.includes("--json")) process.stdout.write(JSON.stringify({ code, notVerified, findings, text, files, review, grade: graded ?? undefined, handoff, info, dismissed, status, paths, operator, tips, state }) + "\n");
+  const { code, notVerified = [], findings = [], text = "", files, review, grade: graded, handoff, ship, info, dismissed, status, paths, operator, tips, state } = r;
+  if (argv.includes("--json")) process.stdout.write(JSON.stringify({ code, notVerified, findings, text, files, review, grade: graded ?? undefined, handoff, ship, info, dismissed, status, paths, operator, tips, state }) + "\n");
   else if (r.text) (r.code === EXIT.USAGE ? process.stderr : process.stdout).write(r.text + "\n");
   else if (r.code === EXIT.ANALYZER || r.code === EXIT.MISSING) process.stderr.write(`code-health: not verified: ${(r.notVerified ?? []).join("; ")}\n`);
   process.exit(r.code);

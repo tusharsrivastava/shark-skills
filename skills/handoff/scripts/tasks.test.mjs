@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { foldTasks, TASKS_STORE, touchedTasks } from "../../code-health/scripts/health.mjs";
+import { foldTasks, releaseOf, TASKS_STORE, touchedTasks } from "../../code-health/scripts/health.mjs";
 
 // Owner decision D-20261202-e9eb: the Next, Queue and Backlog items live in one append-only JSONL store, written only by
 // this script, with the paths that finish each item, so the commit gate can tell which open items a commit touches.
@@ -39,6 +39,22 @@ describe("the task store", () => {
     assert.deepEqual(openIn(cwd, "next")[0], { id: a, list: "next", title: "Record the demo GIF", paths: ["assets/demo.gif"], refs: ["D-20261201-e05b"], status: "open", at: openIn(cwd, "next")[0].at });
     assert.deepEqual(openIn(cwd, "queue").map((t) => [t.id, t.detail]), [[q, "row 1 drops when the pane is one row short"]]);
     assert.equal(readFileSync(join(cwd, ".gitattributes"), "utf8").includes(`${TASKS_STORE} merge=union`), true);
+  });
+
+  // D-20261203-e2ee: the LLM judges whether an open item is a missing feature of the release; the owner can override.
+  test("judge: the model's judgement with a reason, and the owner's judgement wins in either order", () => {
+    const cwd = repo();
+    const id = ok(cwd, "add", "--list", "backlog", "--title", "Lofi player");
+    assert.equal(run(cwd, "judge", id, "--release", "blocks").status, 2, "a reason is needed");
+    assert.equal(run(cwd, "judge", id, "--release", "soon", "--reason", "x").status, 2, "blocks or later only");
+    ok(cwd, "judge", id, "--release", "blocks", "--reason", "the README promises it");
+    assert.equal(releaseOf(openIn(cwd, "backlog")[0]), "blocks");
+    ok(cwd, "judge", id, "--release", "later", "--reason", "not for 0.4.0", "--by", "owner");
+    ok(cwd, "judge", id, "--release", "blocks", "--reason", "the model again");
+    const item = openIn(cwd, "backlog")[0];
+    assert.equal(releaseOf(item), "later");
+    assert.deepEqual([item.judged.owner.reason, item.judged.model.reason], ["not for 0.4.0", "the model again"]);
+    assert.equal(releaseOf({ id: "x" }), null, "not judged");
   });
 
   test("a Queue item needs its failure (--detail); a path is kept relative, without ./ and a :line", () => {

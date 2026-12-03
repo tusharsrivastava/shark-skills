@@ -66,6 +66,7 @@ node "$T" close <id> --reason "<why it is done>" --commit <sha>                 
 node "$T" drop <id> --reason "<why it no longer matters>"                             # dropped by the owner
 node "$T" edit <id> --detail "<new text>"        node "$T" move <id> --list next --top
 node "$T" list --open                            node "$T" render                    # Markdown for people
+node "$T" judge <id> --release blocks|later --reason "<why>" [--by owner]            # a missing feature or not
 ```
 
 - **Paths:** give each item the files or folders whose change finishes it, and the decision ids that it waits on.
@@ -75,6 +76,11 @@ node "$T" list --open                            node "$T" render               
 - **Close, never delete:** a `close` line keeps the reason and the commit. The code-health grade counts the open Queue
   items; the side pane shows the open Next items as Todo and the Backlog.
 - A project with no store keeps its items in the handoff file sections, as before.
+- **Judge each open Todo and Backlog item for the release** (the ship status, D-20261203-e2ee). `blocks`: the release
+  is not ready for users without it. `later`: it can come in a later release. Give the reason in one line. An item
+  that no one judged counts as a missing feature. Judge a new item when you add it, and judge each item that
+  `health.mjs ship --json` lists in `missingItems` with no judgement. The owner's judgement (`--by owner`) wins over
+  yours; never judge again an item that the owner judged.
 
 **Do not copy the state of the repository.** git holds the commit, the branch, the distance to the remote, a
 clean or changed tree, and the worktrees, and git is never stale. A new session gets them with `git status -sb`,

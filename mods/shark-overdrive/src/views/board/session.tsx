@@ -6,9 +6,9 @@ import type { SessionLook } from '../../model/session'
 import { chartCells, sparkText } from '../../ui/braille'
 import type { Icons } from '../../ui/icons'
 import { ACCENT, AMBER, CORAL, MUTED } from '../../ui/palette'
-import type { El, PanelSpec } from '../../ui/panel'
+import { rowButton, rowHover, type El, type PanelSpec } from '../../ui/panel'
 import type { RenderChildren } from 'claude-code'
-import type { Activity, Board, TestRun } from '../../../types'
+import type { Activity, Board, Ship, TestRun } from '../../../types'
 
 type SonarData = { activity: Activity; width: number; isRaster: boolean }
 
@@ -45,6 +45,7 @@ type SessionData = {
   width: number
   sonar: RenderChildren
   refresh: RenderChildren
+  onShip?: () => void
 }
 
 const GATE_COLOUR = { green: ACCENT, red: CORAL, stale: AMBER, none: AMBER } as const
@@ -91,11 +92,42 @@ function changedLine(el: El, I: Icons, b: Board): RenderChildren {
 export const LOOK_COLOUR = { working: ACCENT, background: AMBER, needs: AMBER, idle: MUTED } as const
 const LOOK_ICON: Record<SessionLook['kind'], (I: Icons) => string> = { working: I => `${I.running} `, background: I => `${I.running} `, needs: I => `${I.warn} `, idle: () => '' }
 
-/** Makes the SESSION block from the board and the last gate. */
+/**
+ * Gives the text and the colour of the ship row from the kit's answer.
+ *
+ * @example
+ * shipText({ state: 'shippable', shipped: '0.3.3', next: '0.4.0', factors: [], firstFactor: null }) // 'shipped 0.3.3 · shippable 0.4.0'
+ */
+export function shipText(s: Ship): { text: string; head: string; tail: string; colour: string } {
+  const parts = (head: string, tail: string, colour: string) => ({ text: `${head}${tail}`, head, tail, colour })
+  if (s.state === 'multi-repo') return parts('multi-repo', ' · click for status', MUTED)
+  if (s.state === 'shipped') return parts(`shipped ${s.shipped}`, '', ACCENT)
+  if (s.state === 'shippable') return parts(`next ${s.next ?? '?'}`, ' · shippable', ACCENT)
+  return parts(`next ${s.next ?? '?'}`, ` · not ready: ${s.firstFactor?.text ?? '?'}`, AMBER)
+}
+
+/**
+ * The ship row, as a list row: the version is a quiet button, the state is coloured text beside it, and the whole row
+ * is grey on hover. A press adds the line that asks Claude why, so that the person can override.
+ */
+function shipLine(el: El, I: Icons, ship: Ship, d: SessionData): RenderChildren {
+  const { Box, Text } = el
+  const { head, tail, colour } = shipText(ship)
+  return (
+    <Box key="ship-row" flexDirection="row" hover={rowHover('ship-row')}>
+      <Text dimColor>{`${I.next} ship     `}</Text>
+      {rowButton(el, { key: 'ship', scope: 'ship-row', label: head, onPress: d.onShip ?? (() => {}) })}
+      <Text color={colour} wrap="truncate-end">{fit(tail, Math.max(0, d.width - 11 - head.length))}</Text>
+    </Box>
+  )
+}
+
+/** Makes the SESSION block from the board and the last gate. The ship row stands in place of the next row. */
 export function sessionPanel(el: El, I: Icons, d: SessionData): PanelSpec {
   const { Box, Text } = el
+  const ship = d.board.ship ?? null
   const next =
-    d.board.handoffPath === null ? null : (
+    ship !== null ? shipLine(el, I, ship, d) : d.board.handoffPath === null ? null : (
       <Text key="next" wrap="truncate-end">
         <Text dimColor>{`${I.next} next     `}</Text>
         {fit(d.board.next[0] ?? '—', d.width - 11)}

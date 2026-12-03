@@ -11,6 +11,9 @@
 //   tasks.mjs move <id> --list next|queue|backlog [--top]
 //   tasks.mjs close <id> --reason <text> [--commit <sha>]    the item is done
 //   tasks.mjs drop <id> --reason <text>                      the owner dropped it, or it no longer matters
+//   tasks.mjs judge <id> --release blocks|later --reason <text> [--by owner]
+//                                             whether an open Todo or Backlog item is a missing feature of the
+//                                             release (the ship status). The model judges; the owner's judgement wins.
 //   tasks.mjs list [--open] [--json]                         the items in list order
 //   tasks.mjs render                                         Markdown for people: Next, Queue, Backlog (open items)
 //
@@ -84,6 +87,8 @@ function openItem(root, id) {
   return task;
 }
 
+const RELEASES = ["blocks", "later"];
+
 const fields = (opt) => ({ title: opt.title?.trim(), detail: opt.detail?.trim(), paths: opt.path?.map(cleanPath), refs: opt.ref });
 
 const COMMANDS = {
@@ -107,6 +112,13 @@ const COMMANDS = {
   close(root, [id], opt) {
     openItem(root, id);
     append(root, { id, op: "close", reason: need(opt.reason, "reason"), commit: opt.commit });
+    return id;
+  },
+  judge(root, [id], opt) {
+    openItem(root, id);
+    const release = need(opt.release, "release");
+    if (!RELEASES.includes(release)) throw new UsageError(`--release must be one of ${RELEASES.join(", ")}`);
+    append(root, { id, op: "judge", release, reason: need(opt.reason, "reason"), by: opt.by === "owner" ? "owner" : "model" });
     return id;
   },
   drop(root, [id], opt) {
@@ -161,7 +173,7 @@ function parseArgs(argv) {
 export function main(argv, cwd = process.cwd()) {
   const [command, ...rest] = argv;
   const fn = COMMANDS[command];
-  if (fn === undefined) throw new UsageError(`usage: tasks.mjs add|edit|move|close|drop|list|render (see the header of ${import.meta.url})`);
+  if (fn === undefined) throw new UsageError(`usage: tasks.mjs add|edit|move|close|drop|judge|list|render (see the header of ${import.meta.url})`);
   const { pos, opt } = parseArgs(rest);
   return fn(rootOf(cwd), pos, opt);
 }

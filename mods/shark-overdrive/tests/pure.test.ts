@@ -1,12 +1,13 @@
 import { describe, expect, test } from 'claude-code/testing'
+import type { Ship } from '../types'
 
 import { answerLine, appended, explainAllLine, explainLine, handoffOf, layoutOf, parseSections, touchesStore } from '../src/model/board'
 import { iconSet } from '../src/ui/icons'
 import { hasRoomForFooter } from '../src/ui/panel'
-import { gateText } from '../src/views/board/session'
+import { gateText, sessionPanel, shipText } from '../src/views/board/session'
 import { projectPanel } from '../src/views/board/project'
 import { widgetLine } from '../src/views/board/top'
-import { ACCENT, AMBER, CORAL } from '../src/ui/palette'
+import { ACCENT, AMBER, CORAL, HOVER } from '../src/ui/palette'
 import { base64, brailleCell, sparkText } from '../src/ui/braille'
 
 // The parts that broke while the panel was built: each case is a failure seen.
@@ -22,11 +23,40 @@ describe('touchesStore', () => {
 
 describe('handoffOf', () => {
   test('the facts of health.mjs handoff --json; anything else is no handoff', async () => {
-    expect(handoffOf('{"code":0,"handoff":{"path":"HANDOFF.md","next":["Fix the split"],"queue":3}}')).toEqual({ path: 'HANDOFF.md', next: ['Fix the split'], queue: 3, queued: [], backlog: [] })
+    expect(handoffOf('{"code":0,"handoff":{"path":"HANDOFF.md","next":["Fix the split"],"queue":3}}')).toEqual({ path: 'HANDOFF.md', next: ['Fix the split'], queue: 3, queued: [], backlog: [], ship: null })
     expect(handoffOf('{"code":0,"handoff":{"path":"HANDOFF.md","next":[],"queue":0,"backlog":["Add B",3]}}')?.backlog).toEqual(['Add B'])
     expect(handoffOf('{"code":0,"handoff":{"path":"HANDOFF.md","next":[],"queue":2,"queued":["No check reads the scripts","A slow scan"]}}')?.queued).toEqual(['No check reads the scripts', 'A slow scan'])
     expect(handoffOf('{"code":0,"handoff":null}')).toBe(null)
     expect(handoffOf('not json')).toBe(null)
+  })
+})
+
+// T-20261202-5970, D-20261203-8d93: the kit computes the ship answer; the pane only draws it in place of the next row.
+describe('the ship row', () => {
+  const SHIP: Ship = { state: 'not-ready', shipped: '0.3.3', next: '0.4.0', factors: [{ id: 'bench', text: 'not bench tested' }], firstFactor: { id: 'bench', text: 'not bench tested' } }
+  test('handoffOf reads the ship answer of handoff --json; none from an older kit', async () => {
+    expect(handoffOf(JSON.stringify({ code: 0, handoff: { path: 'HANDOFF.md', next: [], queue: 0 }, ship: SHIP }))?.ship).toEqual(SHIP)
+    expect(handoffOf('{"code":0,"handoff":{"path":"HANDOFF.md","next":[],"queue":0}}')?.ship).toBe(null)
+    expect(handoffOf(JSON.stringify({ code: 0, handoff: { path: 'HANDOFF.md', next: [], queue: 0 }, ship: { state: 'odd' } }))?.ship).toBe(null)
+    expect(handoffOf(JSON.stringify({ code: 0, handoff: { path: 'HANDOFF.md', next: [], queue: 0 }, ship: { state: 'multi-repo', repositories: ['api'] } }))?.ship).toEqual({ state: 'multi-repo', repositories: ['api'] })
+  })
+
+  test('the text and the colour of each state', async () => {
+    expect(shipText({ ...SHIP, state: 'shipped', next: null, factors: [], firstFactor: null })).toEqual({ text: 'shipped 0.3.3', head: 'shipped 0.3.3', tail: '', colour: ACCENT })
+    expect(shipText({ ...SHIP, state: 'shippable', factors: [], firstFactor: null })).toEqual({ text: 'next 0.4.0 · shippable', head: 'next 0.4.0', tail: ' · shippable', colour: ACCENT })
+    expect(shipText(SHIP)).toEqual({ text: 'next 0.4.0 · not ready: not bench tested', head: 'next 0.4.0', tail: ' · not ready: not bench tested', colour: AMBER })
+  })
+
+  test('the SESSION block shows the ship row in place of next; without a ship answer the next row stays', async () => {
+    const el = { Box: 'Box', Text: 'Text', Button: 'Button' }
+    const board = { questions: [], next: ['Ship A'], queue: 0, handoffPath: 'HANDOFF.md', branch: 'next', changed: 0 }
+    const look = { kind: 'idle', text: 'idle', word: 'READY' } as const
+    const drawn = (b: object) => JSON.stringify(sessionPanel(el as never, iconSet('plain'), { board: b as never, lastGate: null, look, width: 60, sonar: null, refresh: null }).area)
+    expect(drawn({ ...board, ship: SHIP })).toContain('"label":"next 0.4.0"')
+    expect(drawn({ ...board, ship: SHIP })).toContain(' · not ready: not bench tested')
+    expect(drawn({ ...board, ship: SHIP })).toContain(`"hover":${JSON.stringify({ scope: 'ship-row', backgroundColor: HOVER })}`)
+    expect(drawn({ ...board, ship: SHIP })).not.toContain('Ship A')
+    expect(drawn(board)).toContain('Ship A')
   })
 })
 
