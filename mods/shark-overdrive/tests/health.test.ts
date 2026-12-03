@@ -44,8 +44,7 @@ describe('review scope', () => {
   // reported 6. The block now reviews the session by default; `v` switches to the uncommitted changes only.
   test('session: the diff from the review base of the session start', async () => {
     expect(reviewArgv('/k/health.mjs', 'session', 'abc123', true)).toEqual(['node', '/k/health.mjs', 'review', '--json', '--base', 'abc123'])
-    // Without the rescan key the pane never runs an analyzer: it asks what is stale.
-    expect(reviewArgv('/k/health.mjs', 'session', 'abc123', false)).toEqual(['node', '/k/health.mjs', 'review', '--json', '--status', '--base', 'abc123'])
+    expect(reviewArgv('/k/health.mjs', 'session', 'abc123', false)).toEqual(['node', '/k/health.mjs', 'state', '--json', '--scope', 'session', '--base', 'abc123'])
   })
 
   test('live, or a session with no recorded base: the uncommitted changes only', async () => {

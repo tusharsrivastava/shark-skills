@@ -17,6 +17,7 @@
  *   health.mjs tests dismiss <run> --reason <text> [--json]
  *   health.mjs handoff [--json]
  *   health.mjs project [--json]
+  health.mjs state [--scope session|live|<base>] [--base <session base>] [--json]
   health.mjs paths [--json]
   health.mjs tips [--json]
   health.mjs operator status --session <id> [--json]
@@ -47,7 +48,7 @@ import { scanMarkers } from "./markers.mjs";
 import { cells, findRoot, projectFile, projectText, readCommands, repositories, sectionOf, unquote } from "./project.mjs";
 import { readReviewed, recordReviewed, reviewState, signatures } from "./reviewed.mjs";
 import { isOnlyStep, readTestSteps, rowsOf } from "./test-runs.mjs";
-import { foldAll, isCounted, isDismissable, isDismissed, isDoubt, isRed, isTestRun, stateOf, verdictOf } from "./test-record.mjs";
+import { foldAll, gateRunOf, isCounted, isDismissable, isDismissed, isDoubt, isRed, isTestRun, reasonsOf, stateOf, verdictOf } from "./test-record.mjs";
 // Other skills reach languages.mjs through this shared file (.dependency-cruiser.cjs, SHARED): doctor uses them.
 export { readCommands, repositories } from "./project.mjs";
 export { coveredLanguages, isSource, LANGS, mainLanguages, SECURITY_TOOLS, securityProgram, STARTER_RULES } from "./languages.mjs";
@@ -682,13 +683,17 @@ export function logEvent(project, entry) {
 /** True when the project has a row that reviews files. */
 export const hasReviewRow = (project) => Boolean(project.commands["analyze:file"] ?? project.commands["analyze:diff"]);
 
-/** Whether a review against an old base stands for `commit`: the same commit or an ancestor of it. */
+/**
+ * Whether a review against `old` stands for a file at `commit`: the same commit, an ancestor of it (that review saw
+ * more), or a commit where the file has the same content as at `commit` (no commit between the two changed it).
+ */
 function coversOf(project, commit) {
   const known = new Map();
-  return (old) => {
+  const isOlder = (old) => {
     if (!known.has(old)) known.set(old, old === commit || git(project.root, ["merge-base", "--is-ancestor", old, commit]) !== null);
     return known.get(old);
   };
+  return (old, file) => isOlder(old) || git(project.root, ["diff", "--quiet", commit, old, "--", file]) !== null;
 }
 
 /**
@@ -699,9 +704,43 @@ export function reviewStatus(project, base = "HEAD") {
   const commit = commitOf(project, base);
   if (!commit) return badBase(base);
   const files = changedFiles(project, commit);
-  const { stale, findings } = reviewState(readReviewed(reviewedFile(project)), signatures(project.root, files, reviewInputs(project)), coversOf(project, commit));
+  const inputs = reviewInputs(project);
+  const { stale, findings, reasons } = reviewState(readReviewed(reviewedFile(project)), signatures(project.root, files, inputs), coversOf(project, commit), inputs);
   const text = `code-health: ${stale.length} of ${files.length} changed files not reviewed since their last edit; ${findings.length} open findings.`;
-  return { code: findings.length ? EXIT.NEW : EXIT.CLEAN, findings, notVerified: [], files, review: { base: commit, stale }, text };
+  return { code: findings.length ? EXIT.NEW : EXIT.CLEAN, findings, notVerified: [], files, review: { base: commit, stale, reasons }, text };
+}
+
+/**
+ * The base of a review scope: `commit` is HEAD, `session` is the base that the Stop hook recorded, `push` is the
+ * merge-base with the upstream (else `pushFallback`). Any other word is a base itself.
+ */
+function scopeBase(scope, { sessionBase, pushFallback }, root) {
+  if (scope === "commit") return "HEAD";
+  if (scope === "session") return sessionBase ?? "HEAD";
+  if (scope === "push") return (git(root, ["merge-base", "HEAD", "@{upstream}"]) ?? "").trim() || pushFallback || "";
+  return scope;
+}
+
+/**
+ * The one answer about the review of a repository (the owner of the review state; the Stop notice and the commit and
+ * push gates only use it). A review counts at each base for a file with the same content and review inputs that no
+ * commit after that base changed.
+ *
+ * @param project - The project of the repository.
+ * @param scope - "session", "commit", "push" or a base (a commit or a ref).
+ * @param options - `sessionBase` (the base of the session), `pushFallback` (the base of a push without upstream) and
+ *   `files` (a function of the base that gives the Set of the files that count).
+ * @returns `base` (the commit used, or "" without one), `stale` (the files, with `reasons` by file: `edited` or
+ *   `configChanged`), `findings` (the open ones) and `files` (the count of the changed files that count). A base that is not a commit gives `isBadBase: true`.
+ */
+export function reviewAnswer(project, scope, options = {}) {
+  const base = scopeBase(scope, options, project.root);
+  const status = base ? reviewStatus(project, base) : null;
+  if (!status?.review) return { base: base || "", stale: [], reasons: {}, findings: [], files: 0, isBadBase: Boolean(base) };
+  const counted = options.files?.(status.review.base);
+  const isIn = (file) => !counted || counted.has(file);
+  const stale = status.review.stale.filter(isIn);
+  return { base: status.review.base, stale, reasons: Object.fromEntries(stale.map((f) => [f, status.review.reasons[f]])), findings: status.findings.filter((f) => isIn(f.file)), files: status.files.filter(isIn).length, isBadBase: false };
 }
 
 /**
@@ -746,7 +785,7 @@ function runReview(project, commit) {
   const before = signatures(project.root, changedFiles(project, commit), inputs);
   const r = cmdDiff(project, { base: commit });
   const isComplete = [EXIT.CLEAN, EXIT.NEW].includes(r.code) && r.notVerified.every((x) => x === ARCH_MISSING);
-  if (isComplete) recordReviewed(reviewedFile(project), { before, after: signatures(project.root, Object.keys(before), inputs), base: commit, findings: r.findings, covers: coversOf(project, commit) });
+  if (isComplete) recordReviewed(reviewedFile(project), { before, after: signatures(project.root, Object.keys(before), inputs), base: commit, findings: r.findings, covers: coversOf(project, commit), inputs });
   const kind = reviewKind(r, isComplete);
   logEvent(project, { event: "review", kind, files: Object.keys(before), ms: Date.now() - t0, ...(r.text ? { text: r.text } : {}) });
   const result = isComplete ? `no new findings in ${Object.keys(before).length} changed files` : `not verified: ${r.notVerified.join("; ")}`;
@@ -1067,15 +1106,10 @@ export const testState = (project) => testFacts(project).state;
 /** How much of the tests ran on the code as it is now: "whole" or "partial" when testState is "green", else null (D-20261201-dfbb). */
 export const testCoverage = (project) => testFacts(project).coverage;
 
-/**
- * The test state of the code as it is now, with its coverage: { state, coverage }; with `ranNoTest: true` when it is
- * stale and a run on this code ran no test (D-20261201-7580).
- */
+/** The test state of the code as it is now: the answer of testAnswer without its run and its verdict. */
 export function testFacts(project) {
-  const last = readRecord(project);
-  const hasRow = Object.keys(project.commands).some(isTestKey);
-  if (!last && !hasRow) return { state: "none", coverage: null };
-  return stateOf(currentRuns(project, last), gateKeysOf(project));
+  const { run: _run, verdict: _verdict, ...facts } = testAnswer(project, "working");
+  return facts;
 }
 
 const gateKeysOf = (project) => Object.keys(project.commands).filter((key) => key.startsWith("gate:"));
@@ -1116,7 +1150,7 @@ function stagedRuns(found, { dir, exit }) {
 function stagedEntry(project, runs, { command, at }) {
   const own = stateOf([...runs.values()], gateKeysOf(project));
   const state = own.state === "stale" ? "partial" : own.state;
-  const facts = state === "green" ? { coverage: own.coverage } : own.ranNoTest ? { ranNoTest: true } : {};
+  const facts = state === "green" ? { coverage: own.coverage } : reasonsOf(own);
   return { state, ...facts, command, at, runs: Object.fromEntries(runs) };
 }
 
@@ -1213,25 +1247,52 @@ export function cmdTestsDismiss(project, id, options = {}) {
   return { code: EXIT.CLEAN, dismissed: { id, command, dir, record, ...dismissed }, text: `code-health: dismissed ${id} (\`${command}\`): ${reason}` };
 }
 
-/**
- * The test state of the code that the next commit will hold: testState when the working folder has exactly that source
- * code (or green, when no run counts there and the staged part passed alone: D-20261201-86b1), else the state of a run on
- * the staged part alone ("none" in a project without tests). `coverage` is testCoverage of that run.
- */
-export function stagedTestState(project) {
-  const facts = testFacts(project);
-  const code = stagedFingerprint(project);
-  if (facts.state === "none") return { ...facts, isPart: false };
-  const own = ownFacts(readStagedRuns(project)[code]);
-  if (code !== sourceFingerprint(project)) return { ...own, isPart: true };
-  return { ...(facts.state === "stale" && own.state === "green" ? own : facts), isPart: false };
+/** The working answer of testAnswer: the state of the code as it is now, with the counted gate run and the reasons. */
+function workingAnswer(project) {
+  const last = readRecord(project);
+  const hasRow = Object.keys(project.commands).some(isTestKey);
+  if (!last && !hasRow) return { state: "none", coverage: null, run: null };
+  const runs = currentRuns(project, last);
+  const facts = stateOf(runs, gateKeysOf(project));
+  const run = facts.state === "red" ? runs.find(isRed) : gateRunOf(runs, gateKeysOf(project));
+  return { ...facts, run: run ? publicRun(run) : lastTestRun(project) };
 }
 
-/** The state and the coverage of a run on the staged part alone; an entry without coverage is partial. */
-function ownFacts(entry) {
+/** The answer on the staged part alone: the state and the coverage of its entry; an entry without coverage is partial. */
+function stagedAnswer(entry) {
   if (entry?.state === "green") return { state: "green", coverage: entry.coverage ?? "partial" };
   if (entry?.state === "red") return { state: "red", coverage: null };
-  return { state: "stale", coverage: null, ...(entry?.ranNoTest ? { ranNoTest: true } : {}) };
+  return { state: "stale", coverage: null, ...reasonsOf(entry ?? {}) };
+}
+
+/**
+ * The one answer about the tests of a repository (the owner of the test state; the grade and the commit gate only use it).
+ * "working": the code as it is now. "staged": the code that the next commit will hold: the working answer when the
+ * working folder has exactly that source code (or the staged one, when no run counts there and the staged part passed
+ * alone: D-20261201-86b1), else the answer of a run on the staged part alone.
+ *
+ * @param project - The project of the repository.
+ * @param question - "working" or "staged".
+ * @returns `state` ("green", "red", "stale", "none"), `coverage` ("whole", "partial" or null), `run` (the run that stands
+ * for the state, or null), `verdict` (what the pane shows), and the reasons of a stale state: `ranNoTest`, `notGate`
+ * (D-20261203-60a3), `unread`. A staged answer has `isPart`: true when the staged part is not the working code.
+ */
+export function testAnswer(project, question = "working") {
+  const working = workingAnswer(project);
+  const { state, coverage } = working;
+  const run = working.run ?? dismissedStagedRun(project);
+  const shown = { ...working, run, verdict: run ? verdictOf(run, state, coverage) : null };
+  if (question === "working" || state === "none") return question === "working" ? shown : { ...shown, isPart: false };
+  const code = stagedFingerprint(project);
+  const own = stagedAnswer(readStagedRuns(project)[code]);
+  if (code !== sourceFingerprint(project)) return { ...own, isPart: true };
+  return { ...(state === "stale" && own.state === "green" ? own : working), isPart: false };
+}
+
+/** The test state of the code that the next commit will hold: the "staged" answer of testAnswer without its run. */
+export function stagedTestState(project) {
+  const { run: _run, verdict: _verdict, ...facts } = testAnswer(project, "staged");
+  return facts;
 }
 
 /**
@@ -1245,7 +1306,7 @@ function ownFacts(entry) {
  */
 export function recordTestRun(cwd, command, output, { exit = null, ms } = {}) {
   const here = loadProject(cwd);
-  const read = (project) => readTestSteps(command, output, testRows(project), cwd, exit).map((run) => ({ ...run, root: rootOf(run.dir) }));
+  const read = (project) => readTestSteps(command, output, testRows(project), cwd, exit).map((run) => ({ ...run, root: rootOf(run.dir), ...(exit === null && !isCounted(run) ? { pending: true } : {}) }));
   let mine = null;
   for (const root of new Set(read(here).map((run) => run.root))) {
     if (root === null) continue;
@@ -1340,15 +1401,14 @@ function dismissedStagedRun(project) {
 }
 
 /**
- * lastTestRun with the test state of the code as it is now, the coverage of a green one, and the dismissed runs
- * (D-20261201-5f8a): what the grade and the pane show.
+ * What the grade and the pane show of the tests: the answer of testAnswer for the code as it is now, with the dismissed
+ * runs (D-20261201-5f8a); null when no run is known.
  */
 function shownTests(project) {
-  const run = lastTestRun(project) ?? dismissedStagedRun(project);
+  const { run, coverage, state, verdict, ...reasons } = testAnswer(project, "working");
   if (!run) return null;
-  const { state, coverage } = testFacts(project);
   const dismissed = dismissedRuns(project);
-  return { ...run, state, ...(coverage ? { coverage } : {}), verdict: verdictOf(run, state, coverage), ...(dismissed.length ? { dismissed } : {}) };
+  return { ...run, state, ...(coverage ? { coverage } : {}), verdict, ...reasons, ...(dismissed.length ? { dismissed } : {}) };
 }
 
 /** A grade result as the pane reads it: with the last test run, and with the names of the dimensions that limit the overall grade. */
@@ -1521,21 +1581,46 @@ function spawnGrade(project) {
 }
 
 /**
- * Grades in the background when the last grade is stale (D-20261130-ec07; hooks/health-review.mjs at the end of a turn).
- * None starts without a last grade (nobody asked for one here), with `hook.grade: off`, or during another run.
+ * The answer about the grade, for each reader (D-20261203-da20): the last grade, however old, and whether it is stale.
+ *
+ * @param project - The project of the repository.
+ * @returns `grade` (the last grade or null), `at` (its time), `stale` (null without a grade), `running` with `since`
+ *   (the start of the run that grades now), and `skip`: why no grade starts now (`off`, `no-git`, `never-graded`,
+ *   `running`, `current`), or null when one starts.
  */
-export function startGrade(project, start = spawnGrade) {
-  if (String(project.budgets["hook.grade"]).toLowerCase() === "off" || !project.gitDir) return false;
-  const last = lastGrade(join(cacheDir(project), "grade.json"), gradeKey(project));
-  if (!last?.stale || isGrading(project)) return false;
-  const pid = start(project);
-  if (pid === undefined) return false;
-  if (gradeRun(project)?.pid !== pid) recordGradeRun(project, pid);
-  return true;
+export function gradeAnswer(project) {
+  const last = project.gitDir ? lastGrade(join(cacheDir(project), "grade.json"), gradeKey(project)) : null;
+  const run = isGrading(project) ? gradeRun(project) : null;
+  const skip = gradeSkip(project, last, run);
+  return { grade: last, at: last?.at ?? null, stale: last ? last.stale : null, running: Boolean(run), since: run?.at ?? null, skip };
 }
 
-function lastGradeResult(project, last) {
-  const graded = last && shownGrade({ ...last, ...(isGrading(project) ? { running: true } : {}) }, shownTests(project));
+/** The reason that no background grade starts, or null (D-20261203-63f2: the same while work is pending). */
+function gradeSkip(project, last, run) {
+  if (String(project.budgets["hook.grade"]).toLowerCase() === "off") return "off";
+  if (!project.gitDir) return "no-git";
+  if (!last) return "never-graded";
+  if (run) return "running";
+  return last.stale ? null : "current";
+}
+
+/**
+ * Grades in the background when the last grade is stale (D-20261130-ec07, D-20261203-63f2; hooks/health-review.mjs at
+ * the end of a turn). None starts without a last grade (nobody asked for one here), with `hook.grade: off`, or during
+ * another run. Returns `{ started, reason }`: the reason is the `skip` of gradeAnswer, or `no-pid` when the start failed.
+ */
+export function startGrade(project, start = spawnGrade) {
+  const { skip } = gradeAnswer(project);
+  if (skip) return { started: false, reason: skip };
+  const pid = start(project);
+  if (pid === undefined) return { started: false, reason: "no-pid" };
+  if (gradeRun(project)?.pid !== pid) recordGradeRun(project, pid);
+  return { started: true, reason: "stale" };
+}
+
+function lastGradeResult(project) {
+  const { grade: last, running, since, skip } = gradeAnswer(project);
+  const graded = last && shownGrade({ ...last, running, runningSince: since, skip }, shownTests(project));
   return { code: EXIT.CLEAN, grade: graded, text: graded ? gradeText(graded) : "code-health: not graded yet." };
 }
 
@@ -1621,7 +1706,7 @@ function scanForGrade(project, notVerified, limitMs) {
 export function cmdGrade(project, { force = false, cachedOnly = false, limitMs = GRADE_LIMIT_MS } = {}) {
   const file = join(cacheDir(project), "grade.json");
   const key = gradeKey(project);
-  if (cachedOnly) return lastGradeResult(project, lastGrade(file, key));
+  if (cachedOnly) return lastGradeResult(project);
   const cached = force ? null : cachedGrade(file, key, Number(project.budgets["grade.max_age_min"]) * 60_000);
   const tests = shownTests(project);
   if (cached) {
@@ -1635,6 +1720,27 @@ export function cmdGrade(project, { force = false, cachedOnly = false, limitMs =
   else writeJson(file, result);
   const graded = shownGrade(result, tests);
   return { code: EXIT.CLEAN, grade: graded, notVerified, text: gradeText(graded) };
+}
+
+/** The one word of a review answer: `not-set-up` without a review row, `not-verified` for a base that is no commit, else `findings`, `stale` or `clean`. */
+function reviewWord(project, review) {
+  if (!hasReviewRow(project)) return "not-set-up";
+  if (review.isBadBase) return "not-verified";
+  return review.findings.length ? "findings" : review.stale.length ? "stale" : "clean";
+}
+
+/**
+ * `state`: the three owner answers of a repository in one call, for the pane (D-20261203-da20): `tests` (testAnswer,
+ * "working"), `review` (reviewAnswer for `scope`, with its one-word `status`) and `grade` (gradeAnswer, with the test
+ * facts that the grade shows).
+ */
+export function cmdState(project, { scope, sessionBase }) {
+  const review = reviewAnswer(project, scope === "live" ? "commit" : scope, { sessionBase });
+  const status = reviewWord(project, review);
+  const grade = gradeAnswer(project);
+  const tests = testAnswer(project, "working");
+  const state = { tests, review: { ...review, status }, grade: { ...grade, grade: grade.grade && shownGrade(grade.grade, shownTests(project)) } };
+  return { code: EXIT.CLEAN, state, text: `code-health: tests ${tests.state}; review ${status}; grade ${grade.stale === null ? "none" : grade.stale ? "stale" : "current"}${grade.running ? ", running" : ""}.` };
 }
 
 // ---------------------------------------------------------------- CLI
@@ -1668,6 +1774,7 @@ const USAGE = `usage:
   health.mjs tests dismiss <run> --reason <text> [--json]
   health.mjs handoff [--json]
   health.mjs project [--json]
+  health.mjs state [--scope session|live|<base>] [--base <session base>] [--json]
   health.mjs paths [--json]
   health.mjs tips [--json]
   health.mjs operator status --session <id> [--json]
@@ -1685,6 +1792,7 @@ function fileCommand(project, cwd, path, opt) {
 
 // The other commands, by "command sub" or "command".
 const COMMANDS = {
+  state: (p, opt) => cmdState(p, { scope: opt.scope ?? "live", sessionBase: opt.base }),
   diff: (p, opt) => cmdDiff(p, { base: opt.base ?? "HEAD" }),
   review: (p, opt) => cmdReview(p, { base: opt.base ?? "HEAD", status: opt.status === true }),
   arch: (p) => cmdArch(p),
@@ -1723,8 +1831,8 @@ export function main(argv, cwd = process.cwd()) {
 if (isMain(import.meta.url)) {
   const argv = process.argv.slice(2);
   const r = main(argv);
-  const { code, notVerified = [], findings = [], text = "", files, review, grade: graded, handoff, info, dismissed, status, paths, operator, tips } = r;
-  if (argv.includes("--json")) process.stdout.write(JSON.stringify({ code, notVerified, findings, text, files, review, grade: graded ?? undefined, handoff, info, dismissed, status, paths, operator, tips }) + "\n");
+  const { code, notVerified = [], findings = [], text = "", files, review, grade: graded, handoff, info, dismissed, status, paths, operator, tips, state } = r;
+  if (argv.includes("--json")) process.stdout.write(JSON.stringify({ code, notVerified, findings, text, files, review, grade: graded ?? undefined, handoff, info, dismissed, status, paths, operator, tips, state }) + "\n");
   else if (r.text) (r.code === EXIT.USAGE ? process.stderr : process.stdout).write(r.text + "\n");
   else if (r.code === EXIT.ANALYZER || r.code === EXIT.MISSING) process.stderr.write(`code-health: not verified: ${(r.notVerified ?? []).join("; ")}\n`);
   process.exit(r.code);

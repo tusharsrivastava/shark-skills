@@ -70,9 +70,15 @@ function afterOlder(run, old) {
   return failed;
 }
 
+/** Whether a run goes into the record in place of the run `old` of its key (or none): a pending run, and a run that says nothing, replace a counted or a red run. */
+function isKept(run, old) {
+  const isPending = run.pending === true && !isRed(run) && old && isCounted(old);
+  return !isPending && (isRed(run) || hasRun(run) || !old || !isRed(old));
+}
+
 /**
  * Folds a run into the runs of a record, a Map from the key of a run to the run. A green run removes the red runs that it
- * covers. A run is stored under its key, but a red run is not replaced by a run that says nothing, and a red run with a
+ * covers. A run is stored under its key, but a run that says nothing replaces no red run, and a pending run (a background start) replaces no counted run, and a red run with a
  * test result is not replaced by one that can be dismissed.
  * Returns the new runs and the keys that the run cleared; `runs` does not change.
  */
@@ -80,8 +86,8 @@ export function fold(runs, run) {
   const next = new Map(runs);
   const cleared = clearedBy(run, next);
   for (const key of cleared) next.delete(key);
-  const isKept = isRed(run) || hasRun(run) || !next.has(run.key) || !isRed(next.get(run.key));
-  if (isKept && isTestRun(run)) next.set(run.key, afterOlder(run, next.get(run.key)));
+  const old = next.get(run.key);
+  if (isKept(run, old) && isTestRun(run)) next.set(run.key, afterOlder(run, old));
   return { runs: next, cleared };
 }
 
@@ -115,14 +121,32 @@ export function verdictOf(run, state, coverage) {
   return state === "green" && coverage === "partial" ? "partial" : "green";
 }
 
-const coverageOf =(runs) => (runs.some((run) => run.scope === "whole") ? "whole" : "partial");
+/** Whether the counted runs hold every step of a row that has more than one: the steps ran on the same code (D-20261203-2bf2). */
+const holdsRow = (run, runs) => run.of?.every((command) => runs.some((other) => other.name === run.name && other.base === command));
+
+const coverageOf = (runs) => (runs.some((run) => run.scope === "whole" || holdsRow(run, runs)) ? "whole" : "partial");
 
 /** The runs of a `gate:*` row when the project has one, else all; never a part that is no test. */
 const ofGate = (runs, gateKeys) => runs.filter((run) => !isRowPart(run) && (!gateKeys.length || gateKeys.includes(run.name)));
 
+/** The counted run of the gate that stands for a green state: the latest one. */
+export const gateRunOf = (runs, gateKeys) => ofGate(runs, gateKeys).filter(hasRun).reduce((last, run) => (!last || run.at >= last.at ? run : last), undefined);
+
+/** The reason fields of a state that is not green: `ranNoTest`, `notGate`, `unread`. */
+export const reasonsOf = ({ ranNoTest, notGate, unread }) => ({ ...(ranNoTest ? { ranNoTest } : {}), ...(notGate ? { notGate } : {}), ...(unread ? { unread } : {}) });
+
+/** Why no run of the gate is counted: a counted gate run ran no test, a gate run has no result to read, or only runs that are not the gate ran. */
+function staleReasons(runs, gate) {
+  return reasonsOf({
+    ranNoTest: gate.some((run) => isCounted(run) && !hasRun(run)),
+    unread: gate.some((run) => !isCounted(run) && !isDismissed(run)),
+    notGate: runs.some((run) => !gate.includes(run) && !isRowPart(run) && hasRun(run)),
+  });
+}
+
 /**
  * The state of a list of runs on one source code: "red" when one failed, "green" (with its coverage "whole" or "partial")
- * when a test ran in a run of the gate, else "stale", with `ranNoTest: true` when a counted run of the gate ran no test.
+ * when a test ran in a run of the gate, else "stale" with the reasons of staleReasons.
  * `gateKeys` are the `gate:*` keys of the project.
  */
 export function stateOf(runs, gateKeys) {
@@ -130,5 +154,5 @@ export function stateOf(runs, gateKeys) {
   const gate = ofGate(runs, gateKeys);
   const counted = gate.filter(hasRun);
   if (counted.length) return { state: "green", coverage: coverageOf(counted) };
-  return { state: "stale", coverage: null, ...(gate.some((run) => isCounted(run) && !hasRun(run)) ? { ranNoTest: true } : {}) };
+  return { state: "stale", coverage: null, ...staleReasons(runs, gate) };
 }

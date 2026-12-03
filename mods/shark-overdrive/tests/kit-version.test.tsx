@@ -39,7 +39,7 @@ const session = (on: Use, root: string, paths: { stdout: string; exitCode: numbe
       if ('fails' in paths) throw new Error(paths.fails)
       return answer(paths.stdout, paths.exitCode)
     }
-    if (e.argv.includes('review')) return answer('{"code":0,"status":"clean","findings":[],"notVerified":[],"files":[]}')
+    if (e.argv.includes('review') || e.argv.includes('state')) return answer('{"code":0,"state":{"review":{"status":"clean","findings":[],"files":0,"stale":[]}},"status":"clean","findings":[],"notVerified":[],"files":[]}')
     return answer('', 1)
   })
 }

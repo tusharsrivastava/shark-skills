@@ -1,8 +1,9 @@
 import { describe, expect, test } from 'claude-code/testing'
 
 import type { Grades, RepoGrade, TestRun } from '../types'
-import { barCellsFor, healthModel, repoBody, testsColour, testsRow } from '../src/views/board/health'
+import { barCellsFor, healthModel, repoBody, testsColour, testsMark, testsRow } from '../src/views/board/health'
 import { iconSet } from '../src/ui/icons'
+import { gateMark } from '../src/views/board/session'
 import { AMBER, CORAL, GREEN, MUTED } from '../src/ui/palette'
 import { REVIEW_TIMEOUT_MS } from '../src/model/health'
 
@@ -21,7 +22,7 @@ describe('healthModel with the kit cap', () => {
   })
 
   test('failing tests are one more kit cause; the pane adds no cap of its own', async () => {
-    const red: RepoGrade = { ...capped, overall: { score: 77, grade: 'C', cappedBy: ['1 rule break', '2 failing tests'] }, tests: { command: 'node --test', passed: 4, failed: 2, at: 1 } }
+    const red: RepoGrade = { ...capped, overall: { score: 77, grade: 'C', cappedBy: ['1 rule break', '2 failing tests'] }, tests: { command: 'node --test', passed: 4, failed: 2, at: 1, state: 'red', verdict: 'red' } }
     const m = healthModel({ ...grades, byPath: { '/w/app': red } })
     expect([m.headline, m.cappedBy]).toEqual(['C', '1 rule break · 2 failing tests'])
     const clean: RepoGrade = { overall: { score: 99, grade: 'A+' }, dimensions: [], at: 1, notVerified: [] }
@@ -38,7 +39,7 @@ describe('the review timeout', () => {
 
 describe('the tests row of a cut run (D-20261129-29e5)', () => {
   test('a cut run with a visible failure caps like any kit cause; the grade shows it', async () => {
-    const red: RepoGrade = { overall: { score: 77, grade: 'C', cappedBy: ['failing tests (output cut)'] }, dimensions: [], at: 1, notVerified: [], tests: { command: 'npm test', passed: null, failed: null, cut: true, failing: true, at: 1 } }
+    const red: RepoGrade = { overall: { score: 77, grade: 'C', cappedBy: ['failing tests (output cut)'] }, dimensions: [], at: 1, notVerified: [], tests: { command: 'npm test', passed: null, failed: null, cut: true, failing: true, at: 1, state: 'red', verdict: 'red' } }
     const grades: Grades = { repos: [{ name: 'app', path: '/w/app' }], byPath: { '/w/app': red }, running: null, tab: '/w/app' }
     expect([healthModel(grades).headline, healthModel(grades).cappedBy]).toEqual(['C', 'failing tests (output cut)'])
   })
@@ -95,5 +96,19 @@ describe('the tests row and the state of the code', () => {
     const colour = (t: TestRun) => testsColour({ ...t, coverage: 'partial' })
     expect([colour({ ...run, state: 'green', verdict: 'partial' }), colour({ ...run, state: 'stale', verdict: 'old' }), colour({ ...run, failed: 1, state: 'red', verdict: 'red' })]).toEqual([AMBER, AMBER, CORAL])
     expect(testsColour({ ...run, state: 'green', coverage: 'whole', verdict: 'green' })).toBe(GREEN)
+  })
+})
+
+describe('the gate row and the tests row draw one test answer (D-20261203-da20)', () => {
+  const base = { command: 'node --test', passed: 4, failed: 0, at: 1 }
+  const answers: TestRun[] = [
+    { ...base, state: 'green', verdict: 'green' },
+    { ...base, state: 'green', coverage: 'partial', verdict: 'partial' },
+    { ...base, failed: 1, state: 'red', verdict: 'red' },
+    { ...base, state: 'stale', verdict: 'old' },
+  ]
+  test('each answer has the same mark in both rows', async () => {
+    const I = iconSet('plain')
+    for (const run of answers) expect(testsMark(run, I).startsWith(String(gateMark(run, I)))).toBe(true)
   })
 })

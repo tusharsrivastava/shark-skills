@@ -1096,7 +1096,7 @@ describe("startGrade", () => {
   };
   const started = [];
   const fake = (pid) => (project) => { started.push(project.root); return pid; };
-  const run = (dir, pid = process.pid) => startGrade(loadProject(dir), fake(pid));
+  const run = (dir, pid = process.pid) => startGrade(loadProject(dir), fake(pid)).started;
   const running = (dir) => main(["grade", "--cached"], dir).grade.running === true;
 
   test("a stale grade: one run, and the last grade says that it is running", () => {
@@ -1120,7 +1120,7 @@ describe("startGrade", () => {
     const off = graded({ "AGENTS.local.md": "## Quality budgets\n\n| Key | Default |\n| --- | --- |\n| `hook.grade` | `off` |\n" });
     assert.equal(run(off), false);
     const failed = graded();
-    assert.equal(startGrade(loadProject(failed), () => undefined), false, "the process did not start");
+    assert.equal(startGrade(loadProject(failed), () => undefined).started, false, "the process did not start");
     assert.equal(running(failed), false);
   });
   // Found 2026-12-01 (review F7, decision 4ab5): a second grade started after 10 minutes while the first one lived, and a
@@ -1162,7 +1162,7 @@ describe("startGrade", () => {
 
   test("the real run writes a grade of the code as it is now", async () => {
     const dir = graded();
-    assert.equal(startGrade(loadProject(dir)), true);
+    assert.equal(startGrade(loadProject(dir)).started, true);
     const end = Date.now() + 30000;
     while (main(["grade", "--cached"], dir).grade?.stale !== false && Date.now() < end) await new Promise((r) => setTimeout(r, 200));
     const g = main(["grade", "--cached"], dir).grade;

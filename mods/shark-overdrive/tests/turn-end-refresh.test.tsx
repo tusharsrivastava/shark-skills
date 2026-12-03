@@ -3,8 +3,8 @@ import { describe, expect, mock, test } from 'claude-code/testing'
 
 const STALE = { shape: 'health-1', value: { status: 'stale', findings: [], notVerified: [], files: 169, stale: 169, at: 1, tree: 'old', scope: 'session', base: 'abc1234' } }
 
-const REVIEW_STALE = '{"status":"stale","findings":[],"notVerified":[],"files":[],"review":{"stale":["a.ts"]}}'
-const REVIEW_CLEAN = '{"status":"clean","findings":[],"notVerified":[],"files":[],"review":{"stale":[]}}'
+const REVIEW_STALE = '{"state":{"review":{"status":"stale","findings":[],"files":1,"stale":["a.ts"]}}}'
+const REVIEW_CLEAN = '{"state":{"review":{"status":"clean","findings":[],"files":0,"stale":[]}}}'
 const ANSWERS: [(line: string) => boolean, string][] = [
   [line => line.includes(' paths '), '{"paths":{"reviewHook":"/kit/hooks/review.mjs","testsFile":"/w/tests.json"}}'],
   [line => line.includes(' base'), 'abc1234\n'],
@@ -36,7 +36,7 @@ const session = (on: On, gate?: { review: Promise<void> }) => {
   }
   on('process.run', (_, e) => {
     const line = e.argv.join(' ')
-    if (line.includes(' review ')) return review(line)
+    if (line.includes(' state --json --scope')) return review(line)
     return out(ANSWERS.find(([matches]) => matches(line))?.[1] ?? '{}')
   })
   return { state, reviews }

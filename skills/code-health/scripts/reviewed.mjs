@@ -31,30 +31,35 @@ export function readReviewed(path) {
 }
 
 /**
- * Splits files into stale files and the open findings of the reviewed ones. `covers(base)` says whether a review
- * against that commit stands for the base asked now (the same commit or an older one).
+ * Splits files into stale files and the open findings of the reviewed ones. `covers(base, file)` says whether a review
+ * against that commit stands for the file at the base asked now. `reasons` gives `edited` (no review of this content)
+ * or `configChanged` (the review inputs are not the ones of the review) for each stale file.
  */
-export function reviewState(reviewed, sigs, covers) {
+export function reviewState(reviewed, sigs, covers, inputs) {
   const stale = [];
   const findings = [];
+  const reasons = {};
   for (const [file, sig] of Object.entries(sigs)) {
     const last = reviewed[file];
-    if (last?.sig === sig && covers(last.base)) findings.push(...last.findings);
-    else stale.push(file);
+    if (last?.sig === sig && covers(last.base, file)) findings.push(...last.findings);
+    else {
+      stale.push(file);
+      reasons[file] = last?.inputs !== undefined && last.inputs !== inputs ? "configChanged" : "edited";
+    }
   }
-  return { stale, findings };
+  return { stale, findings, reasons };
 }
 
 /**
- * Records a finished review: the files whose content did not change while it ran. A record of the same content against
- * an older base (`covers`) is kept: it reviewed more.
+ * Records a finished review: the files whose content did not change while it ran. A record of the same content that
+ * covers the file (`covers`) is kept: it reviewed at least as much.
  */
-export function recordReviewed(path, { before, after, base, findings, covers }) {
+export function recordReviewed(path, { before, after, base, findings, covers, inputs }) {
   const reviewed = readReviewed(path);
   for (const [file, sig] of Object.entries(before)) {
     const last = reviewed[file];
-    const isStronger = last?.sig === sig && last.base !== base && covers(last.base);
-    if (after[file] === sig && !isStronger) reviewed[file] = { sig, base, findings: findings.filter((f) => f.file === file) };
+    const isStronger = last?.sig === sig && last.base !== base && covers(last.base, file);
+    if (after[file] === sig && !isStronger) reviewed[file] = { sig, base, inputs, findings: findings.filter((f) => f.file === file) };
   }
   mkdirSync(dirname(path), { recursive: true });
   writeFileSync(path, JSON.stringify(reviewed, null, 1) + "\n");

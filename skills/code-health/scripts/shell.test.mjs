@@ -264,41 +264,60 @@ describe("cost", () => {
 });
 
 const LONG = 100_000;
-const SHAPES = {
-  paren: "(".repeat(LONG),
-  substitutions: "x" + "$(a)".repeat(LONG / 4),
-  arithmetic: "((a;".repeat(LONG / 4),
-  steps: "a;".repeat(LONG / 2),
-  make: "make test-a;".repeat(LONG / 12),
-  words: "node --test " + "a ".repeat(LONG / 2),
-  cases: "while a;do case b in x) c;; esac;".repeat(LONG / 34),
-  cds: "cd nope;git add a;".repeat(LONG / 18),
-  commits: "git commit -m x;".repeat(LONG / 16),
-  heredocs: "cat <<A;".repeat(LONG / 8) + "\n" + "x\n".repeat(LONG / 2),
-  heads: "cat <<A\nA\n".repeat(LONG / 10),
-  braces: "${a}".repeat(LONG / 4),
-  quoted: '"$(a)"'.repeat(LONG / 6),
-  groups: "{ a; ".repeat(LONG / 5),
-  loops: "for x in a; do cd b; ".repeat(LONG / 20),
-  missing: "cd /nope && git add a;".repeat(LONG / 22),
-  made: "mkdir " + "a ".repeat(LONG / 4) + ";" + "cd /nope;".repeat(LONG / 18),
-  makers: "mkdir d;git worktree add -b x w;git clone u r;git init n;cd /nope;".repeat(LONG / 65),
-  deep: "mkdir -p " + "a/".repeat(LONG / 4) + ";cd /nope;" + "git -C " + "a/".repeat(LONG / 4) + " init n;cd n;",
-};
+const SHORT = 20_000;
+const shapesOf = (n) => ({
+  paren: "(".repeat(n),
+  substitutions: "x" + "$(a)".repeat(n / 4),
+  arithmetic: "((a;".repeat(n / 4),
+  steps: "a;".repeat(n / 2),
+  make: "make test-a;".repeat(n / 12),
+  words: "node --test " + "a ".repeat(n / 2),
+  cases: "while a;do case b in x) c;; esac;".repeat(n / 34),
+  cds: "cd nope;git add a;".repeat(n / 18),
+  commits: "git commit -m x;".repeat(n / 16),
+  heredocs: "cat <<A;".repeat(n / 8) + "\n" + "x\n".repeat(n / 2),
+  heads: "cat <<A\nA\n".repeat(n / 10),
+  braces: "${a}".repeat(n / 4),
+  quoted: '"$(a)"'.repeat(n / 6),
+  groups: "{ a; ".repeat(n / 5),
+  loops: "for x in a; do cd b; ".repeat(n / 20),
+  missing: "cd /nope && git add a;".repeat(n / 22),
+  made: "mkdir " + "a ".repeat(n / 4) + ";" + "cd /nope;".repeat(n / 18),
+  makers: "mkdir d;git worktree add -b x w;git clone u r;git init n;cd /nope;".repeat(n / 65),
+  deep: "mkdir -p " + "a/".repeat(n / 4) + ";cd /nope;" + "git -C " + "a/".repeat(n / 4) + " init n;cd n;",
+});
+const LONG_SHAPES = shapesOf(LONG);
+const SHORT_SHAPES = shapesOf(SHORT);
+
+/** The fastest of three runs in ms: the least load noise. */
+function fastest(run) {
+  let best = Infinity;
+  for (let i = 0; i < 3; i++) {
+    const start = performance.now();
+    run();
+    best = Math.min(best, performance.now() - start);
+  }
+  return best;
+}
+
+// A ratio, not a fixed time: a fixed 1 s limit failed under load (the timed tests in the task store). 5 times the
+// characters takes about 5 times as long when the reader is linear, and about 25 times when it is quadratic.
+const MAX_RATIO = 12;
+const FLOOR_MS = 2;
 
 describe("the reader takes linear time", () => {
-  for (const [name, command] of Object.entries(SHAPES)) {
-    const takes = (run) => {
-      const start = Date.now();
-      run();
-      assert.ok(Date.now() - start < 1000, `${name} took ${Date.now() - start} ms`);
+  for (const name of Object.keys(LONG_SHAPES)) {
+    const grows = (run) => {
+      const ratio = fastest(() => run(LONG_SHAPES[name])) / Math.max(fastest(() => run(SHORT_SHAPES[name])), FLOOR_MS);
+      assert.ok(ratio < MAX_RATIO, `${name}: ${LONG} characters took ${ratio.toFixed(1)} times as long as ${SHORT}`);
     };
-    test(`${name}: ${LONG} characters in under 1 s`, () =>
-      takes(() => {
+    test(`${name}: ${LONG} characters take at most ${MAX_RATIO} times as long as ${SHORT}`, () =>
+      grows((command) => {
         read(command);
         withoutHeredocs(command);
       }));
-    test(`${name}: ${LONG} characters in under 1 s, with folders that are not there`, () => takes(() => stepsOf(command, CWD, () => false)));
+    test(`${name}: ${LONG} characters take at most ${MAX_RATIO} times as long as ${SHORT}, with folders that are not there`, () =>
+      grows((command) => stepsOf(command, CWD, () => false)));
   }
 });
 

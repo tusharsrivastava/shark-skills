@@ -21,7 +21,7 @@ export type Board = {
 // passed and failed are null when the summary was cut (`cut`); `failing` says a failure marker was still there.
 // `coverage` is there only for the state green, and not from an older kit (D-20261201-dfbb).
 // `verdict` is the kit's one reading of the run (`red` over `old` over `partial`), none from an older kit.
-export type TestRun = { command: string; passed: number | null; failed: number | null; at: number; ms?: number; cut?: boolean; failing?: boolean; exit?: 'ok' | 'failed'; state?: 'green' | 'red' | 'stale' | 'none'; coverage?: 'whole' | 'partial'; verdict?: 'red' | 'old' | 'partial' | 'green' }
+export type TestRun = { command: string; passed: number | null; failed: number | null; at: number; ms?: number; cut?: boolean; failing?: boolean; exit?: 'ok' | 'failed'; state: 'green' | 'red' | 'stale' | 'none'; coverage?: 'whole' | 'partial'; verdict?: 'red' | 'old' | 'partial' | 'green' }
 
 // Tool calls per 10-second bucket: bucket number (epoch ms / 10 000) -> count.
 export type Activity = Record<string, number>
@@ -53,6 +53,8 @@ export type RepoGrade = {
   at: number
   stale?: boolean // something changed since this grade (`grade --cached`)
   running?: boolean // the kit grades this repository now (`grade --cached`)
+  runningSince?: number | null // the start of that run (epoch ms)
+  skip?: 'off' | 'no-git' | 'never-graded' | 'running' | 'current' | null // why the kit starts no grade now
   notVerified: string[]
   tests?: TestRun // the last recorded test run; failing tests are in overall.cappedBy
 }

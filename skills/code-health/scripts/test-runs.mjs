@@ -221,12 +221,20 @@ const readRows = (rows) =>
 
 /**
  * Whether a step is the command of a row, also with more words. A row with a placeholder stands for any value. A word
- * that the shell fills in is the same only in the same text.
+ * that the shell fills in is the same only in the same text. The words after the program of a closed row can come in any
+ * order, as the paths of `node --test a b` and `node --test b a` do.
  */
 function isRowOf({ words, raw }, row) {
   const isFilled = (w, i) => words[i] === null && (w === null || isValueAt(row, i)) && raw.includes(row.command);
   const isSame = (w, i) => (words[i] === w && w !== null) || isFilled(w, i) || (isValueAt(row, i) && words[i]?.startsWith(w));
-  return row.words.length > 0 && row.words.every(isSame);
+  return row.words.length > 0 && (row.words.every(isSame) || isReorderedRow(words, row));
+}
+
+/** Whether the first words of a step are the words of a closed row in another order. */
+function isReorderedRow(words, row) {
+  const own = words.slice(0, row.words.length);
+  const sorted = (list) => list.slice(1).sort().join("\u0000");
+  return !row.open && own[0] === row.words[0] && [...own, ...row.words].every((w) => w !== null) && sorted(own) === sorted(row.words);
 }
 
 /**
@@ -246,9 +254,8 @@ function wordsAfter(words, row) {
   return row.open ? [words[row.words.length - 1]?.slice(row.words.at(-1).length) ?? null, ...more] : more;
 }
 
-/** Whether a command has every command of the row of a key. A runner in the row stands for its tests alone (D-20261201-7580). */
-const isWholeRow = (steps, rows, key) =>
-  rows.filter((r) => r.key === key).every((r) => steps.some((s) => isCommandOf(s, r, rows)) && !isSureRunner(runnerOf(textOf(r.words)).runner));
+/** Whether a command has every command of the row of a key. One step of a row with more steps is not the whole row (D-20261203-2bf2). */
+const isWholeRow = (steps, rows, key) => rows.filter((r) => r.key === key).every((r) => steps.some((s) => isCommandOf(s, r, rows)));
 
 /** Whether a step is the command of a row, and no longer row is its row (the same command can be in two rows). */
 const isCommandOf = (step, row, rows) => isRowOf(step, row) && rowOf(step, rows).words.length === row.words.length;
@@ -256,10 +263,13 @@ const isCommandOf = (step, row, rows) => isRowOf(step, row) && rowOf(step, rows)
 /** Whether a runner is known to run tests; a name with a suffix, such as `make check-format`, is not (D-20261201-4efe). */
 const isSureRunner = (runner) => runner !== "" && !/^(npm|pnpm|yarn|make) \w+[:.-]/.test(runner);
 
+/** Whether a step that is no runner stands for its row: the command has the whole row, and no step of the row is a runner (the runner stands for its tests alone). */
+const isRowStep = (steps, rows, key) => isWholeRow(steps, rows, key) && !rows.some((r) => r.key === key && isSureRunner(runnerOf(textOf(r.words)).runner));
+
 /** The name of a run, and the command it starts with: the one of its row, else its runner. `part`: not the whole row. */
 function nameOf(row, runner, { steps, rows }) {
   if (!row) return { name: runner, base: runner, ...(isSureRunner(runner) ? {} : { part: true }) };
-  return { name: row.key, base: row.command, ...(isSureRunner(runner) || isWholeRow(steps, rows, row.key) ? {} : { part: true }) };
+  return { name: row.key, base: row.command, ...(isSureRunner(runner) || isRowStep(steps, rows, row.key) ? {} : { part: true }) };
 }
 
 const isGate = (row) => row.key.startsWith("gate:");
@@ -280,8 +290,8 @@ function scopeOf({ narrow, idle }, unknown, paths, canBeWhole) {
 }
 
 /** Whether a step sets what its row sets (a row with a placeholder has no whole run), or is a runner in a project without a gate row. */
-function canBeWhole(step, row, runner, rows) {
-  if (row) return !row.open && !hasUnknownEnv(row.env, step.env);
+function canBeWhole(step, row, runner, { rows, steps }) {
+  if (row) return !row.open && !hasUnknownEnv(row.env, step.env) && isWholeRow(steps, rows, row.key);
   return isSureRunner(runner) && !rows.some(isGate);
 }
 
@@ -299,8 +309,14 @@ function testOf(step, rows, steps) {
   const name = nameOf(row, runner, { steps, rows });
   const args = pathsOf(runner, isRunnerCall(runner, row) ? words.slice(size) : more);
   const paths = row ? pathsIn(more) : args;
-  const scope = scopeOf(flags, unknown, paths, canBeWhole(step, row, runner, rows));
-  return { ...name, kind, key: `${dir}|${raw}`, dir, args, ...flags, unknown, scope };
+  const scope = scopeOf(flags, unknown, paths, canBeWhole(step, row, runner, { rows, steps }));
+  return { ...name, kind, key: `${dir}|${raw}`, dir, args, ...flags, unknown, scope, ...rowSteps(row, rows) };
+}
+
+/** The commands of the steps of a row with more than one step (`of`), so that green runs of all of them make the row whole. */
+function rowSteps(row, rows) {
+  const of = row ? rows.filter((r) => r.key === row.key).map((r) => r.command) : [];
+  return of.length > 1 ? { of } : {};
 }
 
 /** Whether the paths of a step come after the call of its runner, and not after the command of its row. */
@@ -309,9 +325,27 @@ const isRunnerCall = (runner, row) => runner !== "" && !row?.open;
 /** An output without its colour and cursor codes (ANSI escape sequences), which are no text of a test. */
 const withoutColour = (output) => output.replace(/\u001b\[[0-?]*[ -/]*[@-~]/g, "");
 
+const IS_SCRIPT_RUNNER = /^(npm|pnpm|yarn|make)\b/;
+
+/**
+ * A step that runs in a folder below the folder of the command, with that folder as part of its paths: `cd sub && runner .`
+ * tests `sub`, and `cd sub && runner` tests `sub` alone, not the whole project.
+ */
+function inFolder(step, cwd) {
+  const below = step.dir !== null && step.dir !== cwd && step.dir.startsWith(`${cwd.replace(/\/$/, "")}/`);
+  const { size } = runnerOf(textOf(step.words));
+  if (!below || !size || IS_SCRIPT_RUNNER.test(textOf(step.words))) return step;
+  const folder = step.dir.slice(cwd.replace(/\/$/, "").length + 1);
+  const [call, args] = [step.words.slice(0, size), step.words.slice(size)];
+  const isPath = (w, i) => w !== null && !w.startsWith("-") && !TAKES_VALUE.test(args[i - 1]);
+  const named = args.some(isPath);
+  const own = args.map((w, i) => (isPath(w, i) ? (w === "." ? folder : `${folder}/${w}`) : w));
+  return { ...step, words: [...call, ...own, ...(named ? [] : [folder])] };
+}
+
 /** The steps of a command, and the test run of each step that is one. */
 function testsOf(command, rows, cwd) {
-  const steps = commandSteps(command, cwd);
+  const steps = commandSteps(command, cwd).map((step) => inFolder(step, cwd));
   const known = readRows(rows);
   const found = steps.map((step) => testOf(step, known, steps));
   return { steps, tests: found.filter(Boolean), isLast: found.at(-1) !== null };

@@ -21,7 +21,7 @@ const RUNNING = grade({ stale: true, running: true })
 
 type Use = Parameters<typeof mock.clock>[0]
 
-/** A session in /w with the kit in /kit: `answer` is what `grade --cached` prints, `state` is what the mod stored. */
+/** A session in /w with the kit in /kit: `answer` is what `state` prints as the grade, `state` is what the mod stored. */
 const session = (on: Use, answer: () => object, running: string | null) => {
   const state: Record<string, unknown> = {
     grades: { shape: 'grades-1', value: { repos: [{ name: 'w', path: '/w' }], byPath: { '/w': RUNNING }, running, tab: 'overview' } },
@@ -47,9 +47,12 @@ const session = (on: Use, answer: () => object, running: string | null) => {
   on('ui.log', () => ({ value: undefined }))
   on('ui.open', () => ({ value: { isPlaced: true } }))
   on('process.run', (_, e) => {
-    const isGrade = e.argv.includes('grade')
+    const isState = e.argv.includes('state')
+    const isGrade = isState || e.argv.includes('grade')
     if (isGrade) asked.push(e.argv.join(' '))
-    return { value: { exitCode: isGrade ? 0 : 1, stdout: isGrade ? JSON.stringify({ grade: answer() }) : '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
+    const last = answer() as { running?: boolean }
+    const stdout = isState ? JSON.stringify({ state: { grade: { grade: last, running: last.running === true, since: null, skip: null } } }) : isGrade ? JSON.stringify({ grade: last }) : ''
+    return { value: { exitCode: isGrade ? 0 : 1, stdout, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
   })
   return { asked }
 }
