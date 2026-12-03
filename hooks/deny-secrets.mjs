@@ -246,7 +246,8 @@ export function decide(input, projectDir) {
 
 const WAY_OUT =
   "If the command only names the file in text or a regex, write the name with a character class (for example " +
-  "`[.]env`), escape the star of a regex, or put the command in a script file and run the file.";
+  "`[.]env`), write a regex `.*` as `.{0,}` (the same match, no star), or put the command in a script file and run " +
+  "the file.";
 
 function main() {
   let raw = "";
