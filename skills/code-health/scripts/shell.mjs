@@ -432,6 +432,7 @@ class Walker {
     this.isFunction = false;
     this.isLost = false;
     this.isBlind = false;
+    this.blindFrom = 0;
     this.steps = [];
     this.made = new Map();
     this.namedSteps = 0;
@@ -492,10 +493,14 @@ class Walker {
     return true;
   }
 
-  /** Stops the reading of folders: for the steps after this one, and for each step of the loops around it. */
+  /**
+   * Stops the reading of folders: for the steps after this one, and for each step of the loops around it. A blind
+   * walker never closes a frame, so only the frames after the last call are new: one pass over each frame in total.
+   */
   blind() {
     this.isBlind = true;
-    for (const { kind, loop } of this.frames) if (kind === "loop") this.moving.add(loop);
+    for (let i = this.blindFrom; i < this.frames.length; i++) if (this.frames[i].kind === "loop") this.moving.add(this.frames[i].loop);
+    this.blindFrom = this.frames.length;
   }
 
   emit(tokens, after) {
