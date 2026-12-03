@@ -11,6 +11,9 @@
  *   reason (D-20261201-5f8a). An answer with another reason names the dismissed runs.
  *   A red run in a folder that shark does not know puts the record in doubt (a red run of this kind): refused in the same
  *   way, with the doubt in the text. A run of the whole suite here, a dismissal or a source edit ends it.
+ * - Open tasks (D-20261202-d19c): when a commit touches an open task of the task store (a path of the task covers a
+ *   committed file, or its decision id is in the added lines) and the store is not in the commit, the first try is
+ *   refused with the tasks; the same state again passes. It runs also with no code-health rows.
  * - A commit of a part: the tests must have passed on the staged source itself (skills/commit-blocks verify-staged.mjs),
  *   not only on the working folder, which still holds the rest.
  * - A folder that the command does not give (`cd "$WT"`): each repository that the command can mean is checked, and the
@@ -174,20 +177,45 @@ function isNewState(project, text) {
   return true;
 }
 
-/** The answer before a commit, or null. */
-function commitAnswer(h, project, steps, dir) {
-  const staging = stagingSteps(steps, { dir, root: project.root });
-  const files = commitFiles(staging, project.root).filter(h.isSource);
-  if (!files.length) return null;
+/** What review and tests say about the source files of a commit; nothing when the project has no code-health rows. */
+function codeParts(h, project, staging, files, isOptedIn) {
+  if (!isOptedIn || !files.length) return { todo: [], open: [] };
   const review = reviewParts(h, project, "HEAD", new Set(files));
   const tests = testParts(h, project, stagingOf(staging, project.root, h.isSource));
-  const open = [...tests.open, ...review.open];
-  const todo = [...review.todo, ...tests.todo];
-  if (!open.length && !todo.length) return null;
-  const reason = [...open, ...todo, ...dismissedNotes(h, project)].join("; ");
-  const code = git(project.root, ["hash-object", "--", ...files.slice(0, 200)]);
-  const isRefused = !open.length && isNewState(project, `${reason}\n${code}`);
-  return { decision: isRefused ? "deny" : "ask", reason };
+  return { open: [...tests.open, ...review.open], todo: [...review.todo, ...tests.todo] };
+}
+
+const TASKS = fileURLToPath(new URL("../skills/handoff/scripts/tasks.mjs", import.meta.url));
+
+/** The added lines of what the commit holds. */
+const addedText = (root, staging) =>
+  gitOutput(root, ["diff", "-U0", "--no-color", ...(staging.length ? ["HEAD"] : ["--cached"])])
+    .split("\n")
+    .filter((line) => line.startsWith("+") && !line.startsWith("+++"))
+    .join("\n");
+
+/** The open tasks that a commit touches, when the task store is not in it (D-20261202-d19c). */
+function taskParts(h, project, staging, all) {
+  const { tasks } = h.readTasks(project.root);
+  if (!tasks.length || all.includes(h.TASKS_STORE)) return [];
+  const touched = h.touchedTasks(tasks, all, addedText(project.root, staging));
+  if (!touched.length) return [];
+  const named = touched.map((t) => `${t.list} ${t.id} "${t.title}" (${t.why.slice(0, 3).join(", ")})`).join(", ");
+  return [`it touches open tasks: ${named}. If it finishes one, close it (node "${TASKS}" close <id> --reason <why>) and stage ${h.TASKS_STORE}; if not, run the commit again`];
+}
+
+/** The answer before a commit, or null. A refusal for tasks only lets the same state pass the second time. */
+function commitAnswer(h, project, steps, dir, isOptedIn) {
+  const staging = stagingSteps(steps, { dir, root: project.root });
+  const all = commitFiles(staging, project.root);
+  const { open, todo } = codeParts(h, project, staging, all.filter(h.isSource), isOptedIn);
+  const tasks = taskParts(h, project, staging, all);
+  if (!open.length && !todo.length && !tasks.length) return null;
+  const reason = [...open, ...todo, ...tasks, ...(isOptedIn ? dismissedNotes(h, project) : [])].join("; ");
+  const code = git(project.root, ["hash-object", "--", ...all.filter((f) => existsSync(join(project.root, f))).slice(0, 200)]);
+  const isNew = !open.length && isNewState(project, `${reason}\n${code}`);
+  if (isNew) return { decision: "deny", reason };
+  return open.length || todo.length ? { decision: "ask", reason } : null;
 }
 
 /** The answer before a push or a pull request, or null. */
@@ -205,9 +233,10 @@ const isChecked = (h, project) => isReviewed(h, project) && Boolean(project.gitD
 /** The answer for a checked step in a folder, or null. A step with a folder that is not known counts for this folder. */
 function answerIn({ h, steps }, kind, dir) {
   const project = h.loadProject(dir);
-  if (!isChecked(h, project)) return null;
+  if (!project.gitDir) return null;
   const here = steps.map((step) => (step.dir === null ? { ...step, dir } : step));
-  return kind === "commit" ? commitAnswer(h, project, here, dir) : pushAnswer(h, project, here, { dir, kind });
+  if (kind === "commit") return commitAnswer(h, project, here, dir, isChecked(h, project));
+  return isChecked(h, project) ? pushAnswer(h, project, here, { dir, kind }) : null;
 }
 
 const UNKNOWN_FOLDER =

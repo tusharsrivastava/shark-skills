@@ -637,3 +637,58 @@ describe("the commit gate", () => {
     assert.deepEqual([(await commit(dir)).decision, (await commit(dir)).decision], ["deny", "ask"]);
   });
 });
+
+// Owner decision D-20261202-d19c: before a commit, the gate names the open tasks that the commit touches, so the task
+// store changes in the same commit as the work. The first try is refused; the same state again passes.
+describe("the task check", () => {
+  const TASKS = fileURLToPath(new URL("../skills/handoff/scripts/tasks.mjs", import.meta.url));
+  const tasks = (dir, ...args) => execFileSync("node", [TASKS, ...args], { cwd: dir, encoding: "utf8" }).trim();
+  const NO_HEALTH = "## Commands\n\n| Key | Command | Note |\n| --- | --- | --- |\n";
+  /** A repository with no code-health rows, one open task for docs/guide.md, and a staged change of that file. */
+  const touched = () => {
+    const dir = branch(SAFE + "# x\n", NO_HEALTH);
+    const id = tasks(dir, "add", "--list", "next", "--title", "Write the guide", "--path", "docs/", "--ref", "D-20261201-aaaa");
+    git(dir, "add", "-A");
+    git(dir, "commit", "-qm", "tasks");
+    write(dir, { "docs/guide.md": "# Guide\n" });
+    git(dir, "add", "-A");
+    return { dir, id };
+  };
+  const commit = (dir) => decide(call(dir, "git commit -m x"));
+
+  test("a commit that touches an open task: refused one time with the task, then it passes", async () => {
+    const { dir, id } = touched();
+    const first = await commit(dir);
+    assert.equal(first?.decision, "deny");
+    assert.match(first.reason, new RegExp(`${id} "Write the guide" \\(docs/guide\\.md\\)`));
+    assert.match(first.reason, /tasks\.mjs" close/);
+    assert.equal(await commit(dir), null, "the same state again: the commit passes");
+  });
+
+  test("the task store in the commit (the task closed with the work): silent", async () => {
+    const { dir, id } = touched();
+    tasks(dir, "close", id, "--reason", "written");
+    git(dir, "add", "-A");
+    assert.equal(await commit(dir), null);
+  });
+
+  test("a decision id of an open task in the added lines: refused one time", async () => {
+    const { dir } = touched();
+    git(dir, "reset", "-q");
+    write(dir, { "notes.txt": "answered D-20261201-aaaa\n" });
+    git(dir, "add", "notes.txt");
+    assert.match((await commit(dir))?.reason ?? "", /\(D-20261201-aaaa\)/);
+  });
+
+  test("no open task touched, or no task store: silent", async () => {
+    const { dir } = touched();
+    git(dir, "reset", "-q");
+    write(dir, { "src/other.txt": "x\n" });
+    git(dir, "add", "src/other.txt");
+    assert.equal(await commit(dir), null);
+    const bare = branch(SAFE + "# x\n", NO_HEALTH);
+    write(bare, { "docs/guide.md": "# Guide\n" });
+    git(bare, "add", "-A");
+    assert.equal(await commit(bare), null);
+  });
+});

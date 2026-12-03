@@ -1,9 +1,9 @@
 {
-  "fingerprint": "sha256:6e50c50073ae52a155233030ccebd12e82975e19ab07705d7e6baa22521f9593",
-  "files": 326,
-  "ranAt": "2026-12-02T21:26:56.575Z",
+  "fingerprint": "sha256:95db14ff7559cabf65a1740d9a0acb9c86402be5d2a30e1f546e320424d1b0ff",
+  "files": 329,
+  "ranAt": "2026-12-02T22:48:56.081Z",
   "claudeVersion": "2.1.326",
-  "costUsd": 4.14,
+  "costUsd": 4.08,
   "casesPassed": 19,
   "casesTotal": 19,
   "cases": [
@@ -190,8 +190,8 @@
         "style"
       ],
       "runs": 3,
-      "runsPassed": 2,
-      "score": 0.933,
+      "runsPassed": 3,
+      "score": 1,
       "passed": true
     },
     {
@@ -201,8 +201,8 @@
         "style"
       ],
       "runs": 3,
-      "runsPassed": 2,
-      "score": 0.933,
+      "runsPassed": 3,
+      "score": 1,
       "passed": true
     },
     {
@@ -213,8 +213,8 @@
         "style"
       ],
       "runs": 3,
-      "runsPassed": 3,
-      "score": 1,
+      "runsPassed": 2,
+      "score": 0.944,
       "passed": true
     }
   ]

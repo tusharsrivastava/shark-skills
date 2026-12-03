@@ -410,6 +410,10 @@ commit gate. The setting `hook.grade: off` turns off the background grade.
   and names the command to run. The same state again asks you, so a check that cannot run never locks a commit.
   Failing tests and open findings ask you at once. A `git push` and a `gh pr create` ask you about files that are not
   reviewed and about open findings.
+- **The open tasks.** Before `git commit`, `stale-checks` also compares the commit with the open tasks of the task
+  store (`.shark/tasks.jsonl`): a path of a task that covers a committed file, or its decision id in the added lines.
+  When the commit touches one and the store is not in the commit, it refuses the first try and names the tasks, so a
+  finished task closes in the same commit. The same state again passes. This check runs also with no code-health rows.
 - **The test record.** The hook `test-results` records each test command in `.git/shark-health/tests.json`. The state
   of the code is red, green or stale (the code changed after the run). A green run of only some tests is partial
   (`◐ part` in the pane). It clears a red run only when it covers all the paths of that run.
@@ -436,7 +440,7 @@ commit gate. The setting `hook.grade: off` turns off the background grade.
 | ---------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
 | [`deny-secrets`](./hooks/deny-secrets.mjs)     | Before Read, Edit, MultiEdit, Write, NotebookEdit, Grep and Bash; before each `mcp-debugger` call and `show_document` | Refuses a call on a secret file of your `## Secrets` section.                                      |
 | [`wide-commits`](./hooks/wide-commits.mjs)     | Before Bash                                                                                                           | Asks you before `gh pr create` when a commit changes 6 files or more.                              |
-| [`stale-checks`](./hooks/stale-checks.mjs)     | Before Bash                                                                                                           | The commit gate: `git commit`, `git push` and `gh pr create`. |
+| [`stale-checks`](./hooks/stale-checks.mjs)     | Before Bash                                                                                                           | The commit gate: `git commit`, `git push` and `gh pr create`; before a commit, also the open tasks that it touches. |
 | [`health-review`](./hooks/health-review.mjs)   | Session start; end of a turn; end of `shark:code-writer` and `shark:lead-engineer`                                    | Records the review base, tells what is not reviewed, starts the background grade. It never blocks. |
 | [`operator-start`](./hooks/operator-start.mjs) | Session start                                                                                                         | Loads `/shark:operator` when the marker line says `on`.                                            |
 | [`test-results`](./hooks/test-results.mjs)     | After Bash, also when the command fails                                                                               | Records the last test run.                                                                         |

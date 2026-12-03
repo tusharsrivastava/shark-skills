@@ -69,6 +69,9 @@ node "$T" list --open                            node "$T" render               
 ```
 
 - **Paths:** give each item the files or folders whose change finishes it, and the decision ids that it waits on.
+  Before a commit, the shark hook `stale-checks` compares them with the committed files and the added lines. When the
+  commit touches an open item and the store is not in the commit, it refuses the first try and names the items: close
+  each one that the commit finishes and stage the store, or run the commit again when none is done.
 - **Close, never delete:** a `close` line keeps the reason and the commit. The code-health grade counts the open Queue
   items; the side pane shows the open Next items as Todo and the Backlog.
 - A project with no store keeps its items in the handoff file sections, as before.
