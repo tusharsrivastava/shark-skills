@@ -45,6 +45,9 @@ describe('the ship row', () => {
     expect(shipText({ ...SHIP, state: 'shipped', next: null, factors: [], firstFactor: null })).toEqual({ text: 'shipped 0.3.3', head: 'shipped 0.3.3', tail: '', colour: ACCENT })
     expect(shipText({ ...SHIP, state: 'shippable', factors: [], firstFactor: null })).toEqual({ text: 'next 0.4.0 · shippable', head: 'next 0.4.0', tail: ' · shippable', colour: ACCENT })
     expect(shipText(SHIP)).toEqual({ text: 'next 0.4.0 · not ready: not bench tested', head: 'next 0.4.0', tail: ' · not ready: not bench tested', colour: AMBER })
+    // Owner, 2026-12-04: a factor with a count shows it.
+    const missing = { id: 'missing', text: 'missing features', count: 2 }
+    expect(shipText({ ...SHIP, factors: [missing], firstFactor: missing }).tail).toBe(' · not ready: missing features (2)')
   })
 
   test('the SESSION block shows the ship row in place of next; without a ship answer the next row stays', async () => {

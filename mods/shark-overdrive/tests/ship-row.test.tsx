@@ -28,7 +28,7 @@ describe('the ship row', () => {
     const ui = await $.ui.mount(pane)
     expect((await ui.find({ key: 'ship' }))?.props.label).toBe('next 0.4.0')
     await ui.press({ key: 'ship' })
-    expect(calls).toEqual([['fill', expect.stringContaining('Explain the ship status (next 0.4.0 · not ready: missing features)')]])
+    expect(calls).toEqual([['fill', expect.stringContaining('Explain the ship status (next 0.4.0 · not ready: missing features (2))')]])
     expect(String(calls[0]?.[1])).toContain('how I can override a judgement')
     await ui.unmount()
   })

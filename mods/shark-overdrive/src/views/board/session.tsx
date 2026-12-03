@@ -103,7 +103,9 @@ export function shipText(s: Ship): { text: string; head: string; tail: string; c
   if (s.state === 'multi-repo') return parts('multi-repo', ' · click for status', MUTED)
   if (s.state === 'shipped') return parts(`shipped ${s.shipped}`, '', ACCENT)
   if (s.state === 'shippable') return parts(`next ${s.next ?? '?'}`, ' · shippable', ACCENT)
-  return parts(`next ${s.next ?? '?'}`, ` · not ready: ${s.firstFactor?.text ?? '?'}`, AMBER)
+  const factor = s.firstFactor
+  const count = factor?.count === undefined ? '' : ` (${factor.count})`
+  return parts(`next ${s.next ?? '?'}`, ` · not ready: ${factor?.text ?? '?'}${count}`, AMBER)
 }
 
 /**
