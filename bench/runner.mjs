@@ -16,6 +16,8 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const BENCH = dirname(fileURLToPath(import.meta.url));
+/** A git identity for the fresh home of a case, as a developer machine has one. */
+const IDENTITY = { GIT_AUTHOR_NAME: "bench", GIT_AUTHOR_EMAIL: "bench@example.com", GIT_COMMITTER_NAME: "bench", GIT_COMMITTER_EMAIL: "bench@example.com" };
 /** The files of a workspace that a result keeps: what the graders and a later reading need, not the repository. */
 const KEPT = ["AGENTS.md", "CLAUDE.md", ".claude", ".shark", ".git/shark-health", ".bench"];
 const KIT = resolve(BENCH, "..");
@@ -122,7 +124,7 @@ function run(caseName, outDir) {
   const home = mkdtempSync(join(tmpdir(), "bench-home-"));
   const workspace = join(home, "cwd");
   mkdirSync(workspace);
-  const env = { ...process.env, HOME: home, CLAUDE_CONFIG_DIR: join(home, ".claude") };
+  const env = { ...process.env, HOME: home, CLAUDE_CONFIG_DIR: join(home, ".claude"), ...IDENTITY };
   const setup = spawnSync("bash", [join(caseDir, "setup.sh")], { cwd: workspace, env, encoding: "utf8" });
   if (setup.status !== 0) return { code: 2, text: `runner: the setup of ${caseName} failed: ${setup.stderr}` };
   const started = Date.now();
