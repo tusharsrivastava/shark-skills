@@ -1,7 +1,8 @@
 # Record the demo GIFs
 
 The README has two GIFs: `assets/overdrive.gif` (See it in action) and `assets/demo.gif` (Setup). Each has one script
-that records it. Both scripts use `rec-lib.sh`.
+that records it. Both scripts use `rec-lib.sh`. The header image `assets/architecture.png` is a still frame (the last
+section).
 
 ## The shark-overdrive GIF
 
@@ -113,3 +114,17 @@ Render at speed 2:
 agg --quiet --font-family "JetBrainsMono Nerd Font Mono" --font-size 14 --speed 2 --idle-time-limit 2 \
   --last-frame-duration 6 --theme "$THEME" setup.cast assets/demo.gif
 ```
+
+## The header image
+
+`assets/architecture.png` is one frame of a session in this repository: the flowchart of `architecture-flow.md`
+drawn in the chat, and the side pane with the live state of the repository.
+
+1. Start Claude Code in tmux at 180 x 53, with the kit and the mod as `--plugin-dir`, without the `CLAUDE_*`
+   variables (see `launcher` in `rec-lib.sh`), and with
+   `--settings '{"tui":"fullscreen","pluginConfigs":{"shark-overdrive@inline":{"options":{"panesOnStartup":true}}}}'`.
+   At 180 columns the boxes show their full labels; a label has at most 21 characters.
+2. Record it with asciinema, and ask: "Print the mermaid block of `assets/demo/architecture-flow.md` as your whole
+   reply: the block only, with no other text."
+3. Render the last frame with agg at `--font-size 24`, then crop the first row (the reply bullet) and the rows from the
+   "done" line down (`ffmpeg -vf crop=2621:1460:0:46`).

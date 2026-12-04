@@ -30,7 +30,7 @@
 exists because breaking it cost me hours. Steal them. Change them. Make them stricter for your project.</p>
 
 <p align="center">
-  <img alt="Claude Code with shark: on the left, a flowchart drawn in the chat shows the life of one request (the operator picks the direct, orchestrated or debug path; agents write, debug and merge; invariant-guard and the reviewer check the diff; commit-blocks makes one commit for each reason; the commit gate checks that the code is tested and reviewed; the kit scripts write the repository state). On the right, the shark-overdrive side pane shows the session, a code-health grade of A+ and the project backlog" src="assets/architecture.png" width="100%">
+  <img alt="Claude Code with shark: on the left, a flowchart drawn in the chat shows the life of one request (the operator picks the direct, orchestrated or debug path; agents write, debug and merge; invariant-guard and the reviewer check the diff; commit-blocks makes one commit for each reason; the commit gate checks that the code is tested and reviewed; the kit scripts (the gate runner and the ship status) write the repository state). On the right, the shark-overdrive side pane shows the session with the ship row of the next release, a code-health grade of A+ and the project questions" src="assets/architecture.png" width="100%">
 </p>
 
 <p align="center"><b>Turn your Claude Code into a lean, mean coding machine.</b></p>
