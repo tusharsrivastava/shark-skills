@@ -1,1867 +1,1867 @@
 {
- "version": 1,
- "ref": "84821c4fb548a925fefb3d779b8d073eba411bb3",
- "files": {
-  "src/exec/command.rs": {
-   "findings": {},
-   "functions": {
-    "src/exec/command.rs::new#0": {
-     "ccn": 1,
-     "nloc": 6,
-     "params": 1
+  "version": 1,
+  "ref": "84821c4fb548a925fefb3d779b8d073eba411bb3",
+  "files": {
+    "src/exec/command.rs": {
+      "findings": {},
+      "functions": {
+        "src/exec/command.rs::new#0": {
+          "ccn": 1,
+          "nloc": 6,
+          "params": 1
+        },
+        "src/exec/command.rs::push#0": {
+          "ccn": 1,
+          "nloc": 3,
+          "params": 3
+        },
+        "src/exec/command.rs::write#0": {
+          "ccn": 5,
+          "nloc": 16,
+          "params": 1
+        },
+        "src/exec/command.rs::execute_commands#0": {
+          "ccn": 7,
+          "nloc": 34,
+          "params": 3
+        },
+        "src/exec/command.rs::handle_cmd_error#0": {
+          "ccn": 3,
+          "nloc": 15,
+          "params": 2
+        }
+      }
     },
-    "src/exec/command.rs::push#0": {
-     "ccn": 1,
-     "nloc": 3,
-     "params": 3
+    "src/exec/job.rs": {
+      "findings": {},
+      "functions": {
+        "src/exec/job.rs::job#0": {
+          "ccn": 4,
+          "nloc": 27,
+          "params": 3
+        },
+        "src/exec/job.rs::batch#0": {
+          "ccn": 3,
+          "nloc": 18,
+          "params": 3
+        }
+      }
     },
-    "src/exec/command.rs::write#0": {
-     "ccn": 5,
-     "nloc": 16,
-     "params": 1
+    "src/exec/mod.rs": {
+      "findings": {},
+      "functions": {
+        "src/exec/mod.rs::new#0": {
+          "ccn": 3,
+          "nloc": 14,
+          "params": 1
+        },
+        "src/exec/mod.rs::new_batch#0": {
+          "ccn": 5,
+          "nloc": 20,
+          "params": 1
+        },
+        "src/exec/mod.rs::in_batch_mode#0": {
+          "ccn": 1,
+          "nloc": 3,
+          "params": 1
+        },
+        "src/exec/mod.rs::execute#0": {
+          "ccn": 1,
+          "nloc": 13,
+          "params": 5
+        },
+        "src/exec/mod.rs::execute_batch#0": {
+          "ccn": 8,
+          "nloc": 28,
+          "params": 4
+        },
+        "src/exec/mod.rs::new#1": {
+          "ccn": 5,
+          "nloc": 24,
+          "params": 2
+        },
+        "src/exec/mod.rs::new_command#0": {
+          "ccn": 2,
+          "nloc": 8,
+          "params": 1
+        },
+        "src/exec/mod.rs::push#0": {
+          "ccn": 7,
+          "nloc": 15,
+          "params": 3
+        },
+        "src/exec/mod.rs::finish#0": {
+          "ccn": 6,
+          "nloc": 11,
+          "params": 1
+        },
+        "src/exec/mod.rs::exit_code#0": {
+          "ccn": 1,
+          "nloc": 3,
+          "params": 1
+        },
+        "src/exec/mod.rs::new#2": {
+          "ccn": 7,
+          "nloc": 24,
+          "params": 2
+        },
+        "src/exec/mod.rs::number_of_tokens#0": {
+          "ccn": 1,
+          "nloc": 3,
+          "params": 1
+        },
+        "src/exec/mod.rs::generate#0": {
+          "ccn": 3,
+          "nloc": 7,
+          "params": 3
+        },
+        "src/exec/mod.rs::generate_str#0": {
+          "ccn": 1,
+          "nloc": 7,
+          "params": 2
+        },
+        "src/exec/mod.rs::tokens_with_placeholder#0": {
+          "ccn": 1,
+          "nloc": 15,
+          "params": 0
+        },
+        "src/exec/mod.rs::tokens_with_no_extension#0": {
+          "ccn": 1,
+          "nloc": 14,
+          "params": 0
+        },
+        "src/exec/mod.rs::tokens_with_basename#0": {
+          "ccn": 1,
+          "nloc": 14,
+          "params": 0
+        },
+        "src/exec/mod.rs::tokens_with_parent#0": {
+          "ccn": 1,
+          "nloc": 14,
+          "params": 0
+        },
+        "src/exec/mod.rs::tokens_with_basename_no_extension#0": {
+          "ccn": 1,
+          "nloc": 14,
+          "params": 0
+        },
+        "src/exec/mod.rs::tokens_with_literal_braces#0": {
+          "ccn": 1,
+          "nloc": 8,
+          "params": 0
+        },
+        "src/exec/mod.rs::tokens_with_literal_braces_and_placeholder#0": {
+          "ccn": 1,
+          "nloc": 5,
+          "params": 0
+        },
+        "src/exec/mod.rs::tokens_multiple#0": {
+          "ccn": 1,
+          "nloc": 18,
+          "params": 0
+        },
+        "src/exec/mod.rs::tokens_single_batch#0": {
+          "ccn": 1,
+          "nloc": 14,
+          "params": 0
+        },
+        "src/exec/mod.rs::tokens_multiple_batch#0": {
+          "ccn": 1,
+          "nloc": 3,
+          "params": 0
+        },
+        "src/exec/mod.rs::template_no_args#0": {
+          "ccn": 1,
+          "nloc": 5,
+          "params": 0
+        },
+        "src/exec/mod.rs::command_set_no_args#0": {
+          "ccn": 1,
+          "nloc": 3,
+          "params": 0
+        },
+        "src/exec/mod.rs::placeholder_as_executable_rejected#0": {
+          "ccn": 1,
+          "nloc": 5,
+          "params": 0
+        },
+        "src/exec/mod.rs::generate_custom_path_separator#0": {
+          "ccn": 1,
+          "nloc": 11,
+          "params": 0
+        },
+        "src/exec/mod.rs::generate_custom_path_separator_windows#0": {
+          "ccn": 1,
+          "nloc": 13,
+          "params": 0
+        }
+      }
     },
-    "src/exec/command.rs::execute_commands#0": {
-     "ccn": 7,
-     "nloc": 34,
-     "params": 3
+    "src/filter/owner.rs": {
+      "findings": {},
+      "functions": {
+        "src/filter/owner.rs::from_string#0": {
+          "ccn": 10,
+          "nloc": 29,
+          "params": 1
+        },
+        "src/filter/owner.rs::filter_ignore#0": {
+          "ccn": 2,
+          "nloc": 7,
+          "params": 1
+        },
+        "src/filter/owner.rs::matches#0": {
+          "ccn": 2,
+          "nloc": 4,
+          "params": 2
+        },
+        "src/filter/owner.rs::check#0": {
+          "ccn": 3,
+          "nloc": 7,
+          "params": 2
+        },
+        "src/filter/owner.rs::parse#0": {
+          "ccn": 6,
+          "nloc": 17,
+          "params": 2
+        }
+      }
     },
-    "src/exec/command.rs::handle_cmd_error#0": {
-     "ccn": 3,
-     "nloc": 15,
-     "params": 2
+    "src/filter/size.rs": {
+      "findings": {},
+      "functions": {
+        "src/filter/size.rs::from_string#0": {
+          "ccn": 2,
+          "nloc": 4,
+          "params": 1
+        },
+        "src/filter/size.rs::parse_opt#0": {
+          "ccn": 14,
+          "nloc": 31,
+          "params": 1
+        },
+        "src/filter/size.rs::is_within#0": {
+          "ccn": 3,
+          "nloc": 7,
+          "params": 2
+        },
+        "src/filter/size.rs::is_within_less_than#0": {
+          "ccn": 1,
+          "nloc": 4,
+          "params": 0
+        },
+        "src/filter/size.rs::is_within_less_than_equal#0": {
+          "ccn": 1,
+          "nloc": 4,
+          "params": 0
+        },
+        "src/filter/size.rs::is_within_greater_than#0": {
+          "ccn": 1,
+          "nloc": 4,
+          "params": 0
+        },
+        "src/filter/size.rs::is_within_greater_than_equal#0": {
+          "ccn": 1,
+          "nloc": 4,
+          "params": 0
+        },
+        "src/filter/size.rs::ensure_size_multiplication_overflow_returns_error#0": {
+          "ccn": 2,
+          "nloc": 15,
+          "params": 0
+        },
+        "src/filter/size.rs::ensure_size_multiplication_boundary#0": {
+          "ccn": 1,
+          "nloc": 8,
+          "params": 0
+        },
+        "src/filter/size.rs::ensure_max_u64_does_not_overflow#0": {
+          "ccn": 1,
+          "nloc": 6,
+          "params": 0
+        }
+      }
+    },
+    "src/filter/time.rs": {
+      "findings": {},
+      "functions": {
+        "src/filter/time.rs::now#0": {
+          "ccn": 1,
+          "nloc": 3,
+          "params": 0
+        },
+        "src/filter/time.rs::now#1": {
+          "ccn": 1,
+          "nloc": 3,
+          "params": 0
+        }
+      }
+    },
+    "src/fmt/input.rs": {
+      "findings": {},
+      "functions": {
+        "src/fmt/input.rs::basename#0": {
+          "ccn": 1,
+          "nloc": 3,
+          "params": 1
+        },
+        "src/fmt/input.rs::remove_extension#0": {
+          "ccn": 2,
+          "nloc": 11,
+          "params": 1
+        },
+        "src/fmt/input.rs::dirname#0": {
+          "ccn": 3,
+          "nloc": 11,
+          "params": 1
+        },
+        "src/fmt/input.rs::correct#0": {
+          "ccn": 1,
+          "nloc": 3,
+          "params": 1
+        },
+        "src/fmt/input.rs::dirname_root#0": {
+          "ccn": 1,
+          "nloc": 4,
+          "params": 0
+        },
+        "src/fmt/input.rs::dirname_root#1": {
+          "ccn": 1,
+          "nloc": 3,
+          "params": 0
+        }
+      }
+    },
+    "src/fmt/mod.rs": {
+      "findings": {},
+      "functions": {
+        "src/fmt/mod.rs::fmt#0": {
+          "ccn": 12,
+          "nloc": 11,
+          "params": 2
+        },
+        "src/fmt/mod.rs::has_tokens#0": {
+          "ccn": 1,
+          "nloc": 3,
+          "params": 1
+        },
+        "src/fmt/mod.rs::parse#0": {
+          "ccn": 10,
+          "nloc": 40,
+          "params": 1
+        },
+        "src/fmt/mod.rs::generate#0": {
+          "ccn": 8,
+          "nloc": 29,
+          "params": 3
+        },
+        "src/fmt/mod.rs::replace_separator#0": {
+          "ccn": 7,
+          "nloc": 31,
+          "params": 2
+        },
+        "src/fmt/mod.rs::token_from_pattern_id#0": {
+          "ccn": 6,
+          "nloc": 11,
+          "params": 1
+        },
+        "src/fmt/mod.rs::parse_no_placeholders#0": {
+          "ccn": 1,
+          "nloc": 7,
+          "params": 0
+        },
+        "src/fmt/mod.rs::parse_only_brace_escapes#0": {
+          "ccn": 1,
+          "nloc": 7,
+          "params": 0
+        },
+        "src/fmt/mod.rs::all_placeholders#0": {
+          "ccn": 1,
+          "nloc": 40,
+          "params": 0
+        }
+      }
+    },
+    "src/cli.rs": {
+      "findings": {},
+      "functions": {
+        "src/cli.rs::from_arg_matches#0": {
+          "ccn": 3,
+          "nloc": 13,
+          "params": 1
+        },
+        "src/cli.rs::update_from_arg_matches#0": {
+          "ccn": 2,
+          "nloc": 4,
+          "params": 2
+        },
+        "src/cli.rs::augment_args_for_update#0": {
+          "ccn": 1,
+          "nloc": 3,
+          "params": 1
+        },
+        "src/cli.rs::parse_millis#0": {
+          "ccn": 2,
+          "nloc": 3,
+          "params": 1
+        },
+        "src/cli.rs::parse_threads#0": {
+          "ccn": 3,
+          "nloc": 9,
+          "params": 1
+        },
+        "src/cli.rs::ensure_current_directory_exists#0": {
+          "ccn": 2,
+          "nloc": 9,
+          "params": 1
+        },
+        "src/cli.rs::test_parse_threads#0": {
+          "ccn": 1,
+          "nloc": 18,
+          "params": 0
+        }
+      }
+    },
+    "src/config.rs": {
+      "findings": {},
+      "functions": {
+        "src/config.rs::is_printing#0": {
+          "ccn": 1,
+          "nloc": 3,
+          "params": 1
+        }
+      }
+    },
+    "src/dir_entry.rs": {
+      "findings": {},
+      "functions": {
+        "src/dir_entry.rs::normal#0": {
+          "ccn": 1,
+          "nloc": 7,
+          "params": 1
+        },
+        "src/dir_entry.rs::broken_symlink#0": {
+          "ccn": 1,
+          "nloc": 7,
+          "params": 2
+        },
+        "src/dir_entry.rs::path#0": {
+          "ccn": 2,
+          "nloc": 6,
+          "params": 1
+        },
+        "src/dir_entry.rs::into_path#0": {
+          "ccn": 2,
+          "nloc": 6,
+          "params": 1
+        },
+        "src/dir_entry.rs::stripped_path#0": {
+          "ccn": 3,
+          "nloc": 13,
+          "params": 2
+        },
+        "src/dir_entry.rs::into_stripped_path#0": {
+          "ccn": 2,
+          "nloc": 7,
+          "params": 2
+        },
+        "src/dir_entry.rs::file_type#0": {
+          "ccn": 2,
+          "nloc": 6,
+          "params": 1
+        },
+        "src/dir_entry.rs::metadata#0": {
+          "ccn": 3,
+          "nloc": 8,
+          "params": 1
+        },
+        "src/dir_entry.rs::depth#0": {
+          "ccn": 2,
+          "nloc": 6,
+          "params": 1
+        },
+        "src/dir_entry.rs::style#0": {
+          "ccn": 2,
+          "nloc": 5,
+          "params": 2
+        },
+        "src/dir_entry.rs::starts_with_dash#0": {
+          "ccn": 1,
+          "nloc": 3,
+          "params": 1
+        },
+        "src/dir_entry.rs::eq#0": {
+          "ccn": 1,
+          "nloc": 3,
+          "params": 2
+        },
+        "src/dir_entry.rs::partial_cmp#0": {
+          "ccn": 1,
+          "nloc": 3,
+          "params": 2
+        },
+        "src/dir_entry.rs::cmp#0": {
+          "ccn": 1,
+          "nloc": 3,
+          "params": 2
+        },
+        "src/dir_entry.rs::path#1": {
+          "ccn": 1,
+          "nloc": 3,
+          "params": 1
+        },
+        "src/dir_entry.rs::file_name#0": {
+          "ccn": 3,
+          "nloc": 12,
+          "params": 1
+        },
+        "src/dir_entry.rs::file_type#1": {
+          "ccn": 1,
+          "nloc": 3,
+          "params": 1
+        },
+        "src/dir_entry.rs::metadata#1": {
+          "ccn": 1,
+          "nloc": 3,
+          "params": 1
+        },
+        "src/dir_entry.rs::dash_prefixed_paths_detected#0": {
+          "ccn": 1,
+          "nloc": 5,
+          "params": 0
+        },
+        "src/dir_entry.rs::safe_paths_not_flagged#0": {
+          "ccn": 1,
+          "nloc": 7,
+          "params": 0
+        }
+      }
+    },
+    "src/error.rs": {
+      "findings": {},
+      "functions": {
+        "src/error.rs::sanitize#0": {
+          "ccn": 1,
+          "nloc": 3,
+          "params": 1
+        },
+        "src/error.rs::sanitize#1": {
+          "ccn": 2,
+          "nloc": 6,
+          "params": 1
+        },
+        "src/error.rs::sanitize#2": {
+          "ccn": 1,
+          "nloc": 3,
+          "params": 1
+        },
+        "src/error.rs::sanitize#3": {
+          "ccn": 1,
+          "nloc": 3,
+          "params": 1
+        },
+        "src/error.rs::fmt#0": {
+          "ccn": 1,
+          "nloc": 4,
+          "params": 2
+        }
+      }
+    },
+    "src/exit_codes.rs": {
+      "findings": {},
+      "functions": {
+        "src/exit_codes.rs::from#0": {
+          "ccn": 4,
+          "nloc": 8,
+          "params": 1
+        },
+        "src/exit_codes.rs::is_error#0": {
+          "ccn": 1,
+          "nloc": 3,
+          "params": 1
+        },
+        "src/exit_codes.rs::exit#0": {
+          "ccn": 3,
+          "nloc": 11,
+          "params": 1
+        },
+        "src/exit_codes.rs::merge_exitcodes#0": {
+          "ccn": 2,
+          "nloc": 6,
+          "params": 1
+        },
+        "src/exit_codes.rs::success_when_no_results#0": {
+          "ccn": 1,
+          "nloc": 3,
+          "params": 0
+        },
+        "src/exit_codes.rs::general_error_if_at_least_one_error#0": {
+          "ccn": 1,
+          "nloc": 22,
+          "params": 0
+        },
+        "src/exit_codes.rs::success_if_no_error#0": {
+          "ccn": 1,
+          "nloc": 7,
+          "params": 0
+        }
+      }
+    },
+    "src/filesystem.rs": {
+      "findings": {},
+      "functions": {
+        "src/filesystem.rs::path_absolute_form#0": {
+          "ccn": 2,
+          "nloc": 7,
+          "params": 1
+        },
+        "src/filesystem.rs::absolute_path#0": {
+          "ccn": 2,
+          "nloc": 6,
+          "params": 1
+        }
+      }
+    },
+    "src/filetypes.rs": {
+      "findings": {},
+      "functions": {
+        "src/filetypes.rs::from_types#0": {
+          "ccn": 13,
+          "nloc": 24,
+          "params": 1
+        },
+        "src/filetypes.rs::should_ignore#0": {
+          "ccn": 29,
+          "nloc": 26,
+          "params": 2
+        },
+        "src/filetypes.rs::empty_only_implies_files_and_directories#0": {
+          "ccn": 1,
+          "nloc": 6,
+          "params": 0
+        },
+        "src/filetypes.rs::empty_with_explicit_file_keeps_directories_off#0": {
+          "ccn": 1,
+          "nloc": 6,
+          "params": 0
+        },
+        "src/filetypes.rs::executable_implies_files#0": {
+          "ccn": 1,
+          "nloc": 6,
+          "params": 0
+        },
+        "src/filetypes.rs::union_of_multiple_types#0": {
+          "ccn": 1,
+          "nloc": 8,
+          "params": 0
+        }
+      }
+    },
+    "src/hyperlink.rs": {
+      "findings": {},
+      "functions": {
+        "src/hyperlink.rs::new#0": {
+          "ccn": 2,
+          "nloc": 3,
+          "params": 1
+        },
+        "src/hyperlink.rs::fmt#0": {
+          "ccn": 4,
+          "nloc": 8,
+          "params": 2
+        },
+        "src/hyperlink.rs::host#0": {
+          "ccn": 1,
+          "nloc": 3,
+          "params": 0
+        },
+        "src/hyperlink.rs::fmt#1": {
+          "ccn": 3,
+          "nloc": 6,
+          "params": 2
+        },
+        "src/hyperlink.rs::test_unicode_encoding#0": {
+          "ccn": 1,
+          "nloc": 6,
+          "params": 0
+        }
+      }
+    },
+    "src/main.rs": {
+      "findings": {},
+      "functions": {
+        "src/main.rs::main#0": {
+          "ccn": 2,
+          "nloc": 12,
+          "params": 0
+        },
+        "src/main.rs::run#0": {
+          "ccn": 13,
+          "nloc": 27,
+          "params": 0
+        },
+        "src/main.rs::print_completions#0": {
+          "ccn": 1,
+          "nloc": 13,
+          "params": 1
+        },
+        "src/main.rs::set_working_dir#0": {
+          "ccn": 5,
+          "nloc": 17,
+          "params": 1
+        },
+        "src/main.rs::ensure_search_pattern_is_not_a_path#0": {
+          "ccn": 5,
+          "nloc": 11,
+          "params": 1
+        },
+        "src/main.rs::ensure_single_search_pattern_is_not_a_path#0": {
+          "ccn": 4,
+          "nloc": 22,
+          "params": 1
+        },
+        "src/main.rs::determine_pattern_type#0": {
+          "ccn": 4,
+          "nloc": 11,
+          "params": 1
+        },
+        "src/main.rs::check_path_separator_length#0": {
+          "ccn": 3,
+          "nloc": 13,
+          "params": 1
+        },
+        "src/main.rs::construct_config#0": {
+          "ccn": 21,
+          "nloc": 104,
+          "params": 1
+        },
+        "src/main.rs::extract_command#0": {
+          "ccn": 3,
+          "nloc": 15,
+          "params": 2
+        },
+        "src/main.rs::determine_ls_command#0": {
+          "ccn": 9,
+          "nloc": 70,
+          "params": 1
+        },
+        "src/main.rs::extract_time_constraints#0": {
+          "ccn": 5,
+          "nloc": 12,
+          "params": 1
+        },
+        "src/main.rs::ensure_use_hidden_option_for_leading_dot_pattern#0": {
+          "ccn": 4,
+          "nloc": 18,
+          "params": 3
+        }
+      }
+    },
+    "src/output.rs": {
+      "findings": {},
+      "functions": {
+        "src/output.rs::replace_path_separator#0": {
+          "ccn": 1,
+          "nloc": 3,
+          "params": 2
+        },
+        "src/output.rs::print_entry#0": {
+          "ccn": 12,
+          "nloc": 24,
+          "params": 3
+        },
+        "src/output.rs::print_trailing_slash#0": {
+          "ccn": 3,
+          "nloc": 18,
+          "params": 4
+        },
+        "src/output.rs::print_entry_format#0": {
+          "ccn": 2,
+          "nloc": 22,
+          "params": 4
+        },
+        "src/output.rs::print_entry_format_base#0": {
+          "ccn": 1,
+          "nloc": 12,
+          "params": 3
+        },
+        "src/output.rs::print_entry_colorized#0": {
+          "ccn": 9,
+          "nloc": 57,
+          "params": 4
+        },
+        "src/output.rs::print_entry_uncolorized_base#0": {
+          "ccn": 3,
+          "nloc": 14,
+          "params": 3
+        },
+        "src/output.rs::print_entry_uncolorized#0": {
+          "ccn": 1,
+          "nloc": 7,
+          "params": 3
+        },
+        "src/output.rs::print_entry_uncolorized#1": {
+          "ccn": 4,
+          "nloc": 13,
+          "params": 3
+        }
+      }
+    },
+    "src/patterns.rs": {
+      "findings": {},
+      "functions": {
+        "src/patterns.rs::matches_path#0": {
+          "ccn": 1,
+          "nloc": 10,
+          "params": 2
+        },
+        "src/patterns.rs::matches_path#1": {
+          "ccn": 1,
+          "nloc": 5,
+          "params": 2
+        },
+        "src/patterns.rs::matches_path#2": {
+          "ccn": 1,
+          "nloc": 3,
+          "params": 2
+        },
+        "src/patterns.rs::matches_path#3": {
+          "ccn": 1,
+          "nloc": 3,
+          "params": 2
+        },
+        "src/patterns.rs::matches_path#4": {
+          "ccn": 1,
+          "nloc": 4,
+          "params": 2
+        },
+        "src/patterns.rs::matches_path#5": {
+          "ccn": 1,
+          "nloc": 3,
+          "params": 2
+        },
+        "src/patterns.rs::matches_path#6": {
+          "ccn": 1,
+          "nloc": 3,
+          "params": 2
+        },
+        "src/patterns.rs::build_patterns#0": {
+          "ccn": 13,
+          "nloc": 26,
+          "params": 3
+        },
+        "src/patterns.rs::patterns_match_strings_with_leading_dots#0": {
+          "ccn": 3,
+          "nloc": 11,
+          "params": 2
+        },
+        "src/patterns.rs::pattern_has_uppercase_char#0": {
+          "ccn": 2,
+          "nloc": 6,
+          "params": 2
+        },
+        "src/patterns.rs::build_glob_matcher#0": {
+          "ccn": 6,
+          "nloc": 11,
+          "params": 2
+        },
+        "src/patterns.rs::build_glob#0": {
+          "ccn": 2,
+          "nloc": 6,
+          "params": 2
+        },
+        "src/patterns.rs::build_regex_matcher#0": {
+          "ccn": 1,
+          "nloc": 14,
+          "params": 2
+        },
+        "src/patterns.rs::is_empty_pattern#0": {
+          "ccn": 3,
+          "nloc": 3,
+          "params": 2
+        },
+        "src/patterns.rs::bytes_contains#0": {
+          "ccn": 1,
+          "nloc": 3,
+          "params": 2
+        },
+        "src/patterns.rs::empty_matches_all#0": {
+          "ccn": 1,
+          "nloc": 7,
+          "params": 0
+        }
+      }
+    },
+    "src/regex_helper.rs": {
+      "findings": {},
+      "functions": {
+        "src/regex_helper.rs::pattern_has_uppercase_char#0": {
+          "ccn": 1,
+          "nloc": 6,
+          "params": 1
+        },
+        "src/regex_helper.rs::finish#0": {
+          "ccn": 1,
+          "nloc": 3,
+          "params": 1
+        },
+        "src/regex_helper.rs::visit_pre#0": {
+          "ccn": 2,
+          "nloc": 6,
+          "params": 2
+        },
+        "src/regex_helper.rs::visit_class_set_item_pre#0": {
+          "ccn": 4,
+          "nloc": 14,
+          "params": 2
+        },
+        "src/regex_helper.rs::pattern_matches_strings_with_leading_dot#0": {
+          "ccn": 1,
+          "nloc": 7,
+          "params": 1
+        },
+        "src/regex_helper.rs::hir_matches_strings_with_leading_dot#0": {
+          "ccn": 6,
+          "nloc": 24,
+          "params": 1
+        },
+        "src/regex_helper.rs::pattern_has_uppercase_char_simple#0": {
+          "ccn": 1,
+          "nloc": 6,
+          "params": 0
+        },
+        "src/regex_helper.rs::pattern_has_uppercase_char_advanced#0": {
+          "ccn": 1,
+          "nloc": 5,
+          "params": 0
+        },
+        "src/regex_helper.rs::matches_strings_with_leading_dot_simple#0": {
+          "ccn": 1,
+          "nloc": 6,
+          "params": 0
+        },
+        "src/regex_helper.rs::pattern_has_uppercase_char_inline_flags#0": {
+          "ccn": 3,
+          "nloc": 14,
+          "params": 0
+        }
+      }
+    },
+    "src/sanitize.rs": {
+      "findings": {},
+      "functions": {
+        "src/sanitize.rs::needs_escape#0": {
+          "ccn": 3,
+          "nloc": 17,
+          "params": 1
+        },
+        "src/sanitize.rs::write_sanitized#0": {
+          "ccn": 7,
+          "nloc": 15,
+          "params": 2
+        },
+        "src/sanitize.rs::fmt#0": {
+          "ccn": 2,
+          "nloc": 7,
+          "params": 2
+        },
+        "src/sanitize.rs::sanitize_for_term#0": {
+          "ccn": 1,
+          "nloc": 6,
+          "params": 2
+        },
+        "src/sanitize.rs::sanitize_string#0": {
+          "ccn": 1,
+          "nloc": 7,
+          "params": 1
+        },
+        "src/sanitize.rs::preserves_safe_content#0": {
+          "ccn": 2,
+          "nloc": 12,
+          "params": 0
+        },
+        "src/sanitize.rs::strips_osc52_clipboard_payload#0": {
+          "ccn": 1,
+          "nloc": 6,
+          "params": 0
+        },
+        "src/sanitize.rs::strips_cr_output_forgery#0": {
+          "ccn": 1,
+          "nloc": 3,
+          "params": 0
+        },
+        "src/sanitize.rs::strips_osc8_hyperlink_injection#0": {
+          "ccn": 1,
+          "nloc": 4,
+          "params": 0
+        },
+        "src/sanitize.rs::strips_del#0": {
+          "ccn": 1,
+          "nloc": 3,
+          "params": 0
+        },
+        "src/sanitize.rs::strips_bel_and_null#0": {
+          "ccn": 1,
+          "nloc": 4,
+          "params": 0
+        },
+        "src/sanitize.rs::escape_preserves_information#0": {
+          "ccn": 1,
+          "nloc": 4,
+          "params": 0
+        },
+        "src/sanitize.rs::strips_c1_csi_and_osc_initiators#0": {
+          "ccn": 1,
+          "nloc": 4,
+          "params": 0
+        },
+        "src/sanitize.rs::strips_bidi_overrides_and_zero_width#0": {
+          "ccn": 1,
+          "nloc": 8,
+          "params": 0
+        },
+        "src/sanitize.rs::strips_unicode_line_separators#0": {
+          "ccn": 1,
+          "nloc": 4,
+          "params": 0
+        },
+        "src/sanitize.rs::keeps_legitimate_unicode_features#0": {
+          "ccn": 2,
+          "nloc": 9,
+          "params": 0
+        },
+        "src/sanitize.rs::maybe_sanitize_passthrough_when_not_terminal#0": {
+          "ccn": 1,
+          "nloc": 6,
+          "params": 0
+        }
+      }
+    },
+    "src/walk.rs": {
+      "findings": {},
+      "functions": {
+        "src/walk.rs::new#0": {
+          "ccn": 1,
+          "nloc": 5,
+          "params": 0
+        },
+        "src/walk.rs::lock#0": {
+          "ccn": 1,
+          "nloc": 3,
+          "params": 1
+        },
+        "src/walk.rs::into_iter#0": {
+          "ccn": 1,
+          "nloc": 3,
+          "params": 1
+        },
+        "src/walk.rs::new#1": {
+          "ccn": 1,
+          "nloc": 7,
+          "params": 2
+        },
+        "src/walk.rs::needs_flush#0": {
+          "ccn": 2,
+          "nloc": 6,
+          "params": 2
+        },
+        "src/walk.rs::send#0": {
+          "ccn": 4,
+          "nloc": 16,
+          "params": 2
+        },
+        "src/walk.rs::new#2": {
+          "ccn": 1,
+          "nloc": 18,
+          "params": 3
+        },
+        "src/walk.rs::process#0": {
+          "ccn": 2,
+          "nloc": 8,
+          "params": 1
+        },
+        "src/walk.rs::recv#0": {
+          "ccn": 3,
+          "nloc": 10,
+          "params": 1
+        },
+        "src/walk.rs::poll#0": {
+          "ccn": 17,
+          "nloc": 47,
+          "params": 1
+        },
+        "src/walk.rs::print#0": {
+          "ccn": 4,
+          "nloc": 13,
+          "params": 2
+        },
+        "src/walk.rs::stream#0": {
+          "ccn": 3,
+          "nloc": 8,
+          "params": 1
+        },
+        "src/walk.rs::stop#0": {
+          "ccn": 4,
+          "nloc": 11,
+          "params": 1
+        },
+        "src/walk.rs::flush#0": {
+          "ccn": 2,
+          "nloc": 6,
+          "params": 1
+        },
+        "src/walk.rs::new#3": {
+          "ccn": 1,
+          "nloc": 10,
+          "params": 2
+        },
+        "src/walk.rs::build_overrides#0": {
+          "ccn": 3,
+          "nloc": 13,
+          "params": 2
+        },
+        "src/walk.rs::build_walker#0": {
+          "ccn": 14,
+          "nloc": 51,
+          "params": 2
+        },
+        "src/walk.rs::receive#0": {
+          "ccn": 5,
+          "nloc": 25,
+          "params": 2
+        },
+        "src/walk.rs::spawn_senders#0": {
+          "ccn": 36,
+          "nloc": 128,
+          "params": 3
+        },
+        "src/walk.rs::scan#0": {
+          "ccn": 8,
+          "nloc": 26,
+          "params": 2
+        },
+        "src/walk.rs::broken_symlink_from_err#0": {
+          "ccn": 7,
+          "nloc": 31,
+          "params": 1
+        },
+        "src/walk.rs::search_str_for_entry#0": {
+          "ccn": 4,
+          "nloc": 21,
+          "params": 2
+        },
+        "src/walk.rs::scan#1": {
+          "ccn": 1,
+          "nloc": 3,
+          "params": 3
+        },
+        "src/walk.rs::search_str_for_entry_with_relative_path#0": {
+          "ccn": 1,
+          "nloc": 7,
+          "params": 0
+        },
+        "src/walk.rs::search_str_for_entry_strips_dot_prefix#0": {
+          "ccn": 1,
+          "nloc": 7,
+          "params": 0
+        },
+        "src/walk.rs::search_str_for_entry_with_absolute_path#0": {
+          "ccn": 1,
+          "nloc": 7,
+          "params": 0
+        },
+        "src/walk.rs::search_str_no_base_dir#0": {
+          "ccn": 1,
+          "nloc": 6,
+          "params": 0
+        },
+        "src/walk.rs::search_str_no_base_dir_with_plain_relative_path#0": {
+          "ccn": 1,
+          "nloc": 6,
+          "params": 0
+        },
+        "src/walk.rs::search_str_no_base_dir_with_file_in_current_dir#0": {
+          "ccn": 1,
+          "nloc": 6,
+          "params": 0
+        }
+      }
+    },
+    "tests/testenv/mod.rs": {
+      "findings": {},
+      "functions": {
+        "tests/testenv/mod.rs::create_working_directory#0": {
+          "ccn": 13,
+          "nloc": 23,
+          "params": 2
+        },
+        "tests/testenv/mod.rs::create_config_directory_with_global_ignore#0": {
+          "ccn": 5,
+          "nloc": 8,
+          "params": 1
+        },
+        "tests/testenv/mod.rs::find_fd_exe#0": {
+          "ccn": 1,
+          "nloc": 3,
+          "params": 0
+        },
+        "tests/testenv/mod.rs::format_exit_error#0": {
+          "ccn": 1,
+          "nloc": 8,
+          "params": 2
+        },
+        "tests/testenv/mod.rs::format_output_error#0": {
+          "ccn": 3,
+          "nloc": 19,
+          "params": 3
+        },
+        "tests/testenv/mod.rs::normalize_output#0": {
+          "ccn": 3,
+          "nloc": 18,
+          "params": 3
+        },
+        "tests/testenv/mod.rs::trim_lines#0": {
+          "ccn": 1,
+          "nloc": 9,
+          "params": 1
+        },
+        "tests/testenv/mod.rs::new#0": {
+          "ccn": 1,
+          "nloc": 10,
+          "params": 2
+        },
+        "tests/testenv/mod.rs::normalize_line#0": {
+          "ccn": 1,
+          "nloc": 8,
+          "params": 2
+        },
+        "tests/testenv/mod.rs::global_ignore_file#0": {
+          "ccn": 1,
+          "nloc": 8,
+          "params": 2
+        },
+        "tests/testenv/mod.rs::create_broken_symlink#0": {
+          "ccn": 5,
+          "nloc": 19,
+          "params": 2
+        },
+        "tests/testenv/mod.rs::create_symlink#0": {
+          "ccn": 3,
+          "nloc": 14,
+          "params": 3
+        },
+        "tests/testenv/mod.rs::test_root#0": {
+          "ccn": 1,
+          "nloc": 3,
+          "params": 1
+        },
+        "tests/testenv/mod.rs::test_exe#0": {
+          "ccn": 1,
+          "nloc": 3,
+          "params": 1
+        },
+        "tests/testenv/mod.rs::system_root#0": {
+          "ccn": 1,
+          "nloc": 4,
+          "params": 1
+        },
+        "tests/testenv/mod.rs::assert_success_and_get_output#0": {
+          "ccn": 2,
+          "nloc": 11,
+          "params": 3
+        },
+        "tests/testenv/mod.rs::assert_success_and_get_normalized_output#0": {
+          "ccn": 1,
+          "nloc": 12,
+          "params": 3
+        },
+        "tests/testenv/mod.rs::assert_output#0": {
+          "ccn": 1,
+          "nloc": 3,
+          "params": 3
+        },
+        "tests/testenv/mod.rs::assert_output_raw#0": {
+          "ccn": 1,
+          "nloc": 4,
+          "params": 3
+        },
+        "tests/testenv/mod.rs::assert_output_subdirectory#0": {
+          "ccn": 2,
+          "nloc": 12,
+          "params": 4
+        },
+        "tests/testenv/mod.rs::assert_failure_with_error#0": {
+          "ccn": 2,
+          "nloc": 6,
+          "params": 3
+        },
+        "tests/testenv/mod.rs::assert_failure#0": {
+          "ccn": 2,
+          "nloc": 6,
+          "params": 2
+        },
+        "tests/testenv/mod.rs::assert_error#0": {
+          "ccn": 1,
+          "nloc": 3,
+          "params": 3
+        },
+        "tests/testenv/mod.rs::run_command#0": {
+          "ccn": 2,
+          "nloc": 12,
+          "params": 3
+        },
+        "tests/testenv/mod.rs::assert_error_subdirectory#0": {
+          "ccn": 3,
+          "nloc": 19,
+          "params": 4
+        }
+      }
+    },
+    "tests/tests.rs": {
+      "findings": {},
+      "functions": {
+        "tests/tests.rs::get_absolute_root_path#0": {
+          "ccn": 1,
+          "nloc": 339,
+          "params": 1
+        },
+        "tests/tests.rs::test_pattern_with_forward_slash_is_rejected#0": {
+          "ccn": 1,
+          "nloc": 11,
+          "params": 0
+        },
+        "tests/tests.rs::test_pattern_with_forward_slash_allowed_with_full_path#0": {
+          "ccn": 1,
+          "nloc": 8,
+          "params": 0
+        },
+        "tests/tests.rs::test_and_pattern_with_forward_slash_is_rejected#0": {
+          "ccn": 1,
+          "nloc": 13,
+          "params": 0
+        },
+        "tests/tests.rs::test_explicit_root_path#0": {
+          "ccn": 1,
+          "nloc": 35,
+          "params": 0
+        },
+        "tests/tests.rs::test_single_dash_root_path#0": {
+          "ccn": 1,
+          "nloc": 4,
+          "params": 0
+        },
+        "tests/tests.rs::test_regex_searches#0": {
+          "ccn": 1,
+          "nloc": 16,
+          "params": 0
+        },
+        "tests/tests.rs::test_smart_case#0": {
+          "ccn": 1,
+          "nloc": 16,
+          "params": 0
+        },
+        "tests/tests.rs::test_smart_case_inline_flags_and_patterns#0": {
+          "ccn": 1,
+          "nloc": 14,
+          "params": 0
+        },
+        "tests/tests.rs::test_case_sensitive#0": {
+          "ccn": 1,
+          "nloc": 9,
+          "params": 0
+        },
+        "tests/tests.rs::test_case_insensitive#0": {
+          "ccn": 1,
+          "nloc": 13,
+          "params": 0
+        },
+        "tests/tests.rs::test_glob_searches#0": {
+          "ccn": 1,
+          "nloc": 23,
+          "params": 0
+        },
+        "tests/tests.rs::test_full_path_glob_searches#0": {
+          "ccn": 1,
+          "nloc": 17,
+          "params": 0
+        },
+        "tests/tests.rs::test_smart_case_glob_searches#0": {
+          "ccn": 1,
+          "nloc": 10,
+          "params": 0
+        },
+        "tests/tests.rs::test_case_sensitive_glob_searches#0": {
+          "ccn": 1,
+          "nloc": 4,
+          "params": 0
+        },
+        "tests/tests.rs::test_glob_searches_with_extension#0": {
+          "ccn": 1,
+          "nloc": 7,
+          "params": 0
+        },
+        "tests/tests.rs::test_regex_overrides_glob#0": {
+          "ccn": 1,
+          "nloc": 4,
+          "params": 0
+        },
+        "tests/tests.rs::test_full_path#0": {
+          "ccn": 1,
+          "nloc": 10,
+          "params": 0
+        },
+        "tests/tests.rs::test_hidden#0": {
+          "ccn": 1,
+          "nloc": 13,
+          "params": 0
+        },
+        "tests/tests.rs::test_hidden_file_attribute#0": {
+          "ccn": 1,
+          "nloc": 13,
+          "params": 0
+        },
+        "tests/tests.rs::test_no_ignore#0": {
+          "ccn": 1,
+          "nloc": 26,
+          "params": 0
+        },
+        "tests/tests.rs::test_gitignore_and_fdignore#0": {
+          "ccn": 1,
+          "nloc": 30,
+          "params": 0
+        },
+        "tests/tests.rs::test_no_ignore_parent#0": {
+          "ccn": 1,
+          "nloc": 24,
+          "params": 0
+        },
+        "tests/tests.rs::test_no_ignore_parent_inner_git#0": {
+          "ccn": 1,
+          "nloc": 30,
+          "params": 0
+        },
+        "tests/tests.rs::test_custom_ignore_precedence#0": {
+          "ccn": 1,
+          "nloc": 16,
+          "params": 0
+        },
+        "tests/tests.rs::test_respect_ignore_files#0": {
+          "ccn": 1,
+          "nloc": 44,
+          "params": 0
+        },
+        "tests/tests.rs::test_no_ignore_vcs#0": {
+          "ccn": 1,
+          "nloc": 13,
+          "params": 0
+        },
+        "tests/tests.rs::test_no_ignore_vcs_child_dir#0": {
+          "ccn": 1,
+          "nloc": 12,
+          "params": 0
+        },
+        "tests/tests.rs::test_custom_ignore_files#0": {
+          "ccn": 1,
+          "nloc": 13,
+          "params": 0
+        },
+        "tests/tests.rs::test_no_ignore_aliases#0": {
+          "ccn": 1,
+          "nloc": 15,
+          "params": 0
+        },
+        "tests/tests.rs::test_global_ignore#0": {
+          "ccn": 1,
+          "nloc": 9,
+          "params": 0
+        },
+        "tests/tests.rs::test_no_global_ignore#0": {
+          "ccn": 1,
+          "nloc": 4,
+          "params": 2
+        },
+        "tests/tests.rs::test_follow#0": {
+          "ccn": 1,
+          "nloc": 10,
+          "params": 0
+        },
+        "tests/tests.rs::device_num#0": {
+          "ccn": 1,
+          "nloc": 4,
+          "params": 1
+        },
+        "tests/tests.rs::test_file_system_boundaries#0": {
+          "ccn": 3,
+          "nloc": 23,
+          "params": 0
+        },
+        "tests/tests.rs::test_follow_broken_symlink#0": {
+          "ccn": 1,
+          "nloc": 21,
+          "params": 0
+        },
+        "tests/tests.rs::test_print0#0": {
+          "ccn": 1,
+          "nloc": 12,
+          "params": 0
+        },
+        "tests/tests.rs::test_max_depth#0": {
+          "ccn": 1,
+          "nloc": 31,
+          "params": 0
+        },
+        "tests/tests.rs::test_min_depth#0": {
+          "ccn": 1,
+          "nloc": 16,
+          "params": 0
+        },
+        "tests/tests.rs::test_min_depth_broken_symlink#0": {
+          "ccn": 1,
+          "nloc": 27,
+          "params": 0
+        },
+        "tests/tests.rs::test_min_depth_broken_symlink_absolute_path#0": {
+          "ccn": 1,
+          "nloc": 29,
+          "params": 0
+        },
+        "tests/tests.rs::test_min_depth_broken_symlink_overlapping_roots#0": {
+          "ccn": 1,
+          "nloc": 32,
+          "params": 0
+        },
+        "tests/tests.rs::test_max_depth_broken_symlink#0": {
+          "ccn": 1,
+          "nloc": 28,
+          "params": 0
+        },
+        "tests/tests.rs::test_exact_depth_broken_symlink#0": {
+          "ccn": 1,
+          "nloc": 27,
+          "params": 0
+        },
+        "tests/tests.rs::test_exact_depth#0": {
+          "ccn": 1,
+          "nloc": 9,
+          "params": 0
+        },
+        "tests/tests.rs::test_prune#0": {
+          "ccn": 1,
+          "nloc": 28,
+          "params": 0
+        },
+        "tests/tests.rs::test_absolute_path#0": {
+          "ccn": 1,
+          "nloc": 32,
+          "params": 0
+        },
+        "tests/tests.rs::test_implicit_absolute_path#0": {
+          "ccn": 1,
+          "nloc": 15,
+          "params": 0
+        },
+        "tests/tests.rs::test_normalized_absolute_path#0": {
+          "ccn": 1,
+          "nloc": 16,
+          "params": 0
+        },
+        "tests/tests.rs::test_type#0": {
+          "ccn": 1,
+          "nloc": 29,
+          "params": 0
+        },
+        "tests/tests.rs::test_type_executable#0": {
+          "ccn": 2,
+          "nloc": 30,
+          "params": 0
+        },
+        "tests/tests.rs::test_type_empty#0": {
+          "ccn": 1,
+          "nloc": 18,
+          "params": 0
+        },
+        "tests/tests.rs::test_type_executable_combined_with_symlink#0": {
+          "ccn": 2,
+          "nloc": 22,
+          "params": 0
+        },
+        "tests/tests.rs::test_type_empty_combined_with_symlink#0": {
+          "ccn": 1,
+          "nloc": 18,
+          "params": 0
+        },
+        "tests/tests.rs::test_extension#0": {
+          "ccn": 1,
+          "nloc": 40,
+          "params": 0
+        },
+        "tests/tests.rs::test_no_extension#0": {
+          "ccn": 1,
+          "nloc": 23,
+          "params": 0
+        },
+        "tests/tests.rs::test_symlink_as_root#0": {
+          "ccn": 2,
+          "nloc": 25,
+          "params": 0
+        },
+        "tests/tests.rs::test_symlink_and_absolute_path#0": {
+          "ccn": 2,
+          "nloc": 17,
+          "params": 0
+        },
+        "tests/tests.rs::test_symlink_as_absolute_root#0": {
+          "ccn": 1,
+          "nloc": 14,
+          "params": 0
+        },
+        "tests/tests.rs::test_symlink_and_full_path#0": {
+          "ccn": 2,
+          "nloc": 21,
+          "params": 0
+        },
+        "tests/tests.rs::test_symlink_and_full_path_abs_path#0": {
+          "ccn": 1,
+          "nloc": 18,
+          "params": 0
+        },
+        "tests/tests.rs::test_excludes#0": {
+          "ccn": 1,
+          "nloc": 42,
+          "params": 0
+        },
+        "tests/tests.rs::format#0": {
+          "ccn": 1,
+          "nloc": 62,
+          "params": 0
+        },
+        "tests/tests.rs::test_exec#0": {
+          "ccn": 2,
+          "nloc": 72,
+          "params": 0
+        },
+        "tests/tests.rs::test_exec_no_extension_placeholder_keeps_dash_prefix#0": {
+          "ccn": 1,
+          "nloc": 7,
+          "params": 0
+        },
+        "tests/tests.rs::test_exec_multi#0": {
+          "ccn": 1,
+          "nloc": 52,
+          "params": 0
+        },
+        "tests/tests.rs::test_exec_nulls#0": {
+          "ccn": 1,
+          "nloc": 12,
+          "params": 0
+        },
+        "tests/tests.rs::test_exec_batch#0": {
+          "ccn": 2,
+          "nloc": 64,
+          "params": 0
+        },
+        "tests/tests.rs::test_exec_batch_multi#0": {
+          "ccn": 2,
+          "nloc": 62,
+          "params": 0
+        },
+        "tests/tests.rs::test_exec_batch_with_limit#0": {
+          "ccn": 3,
+          "nloc": 30,
+          "params": 0
+        },
+        "tests/tests.rs::test_exec_with_separator#0": {
+          "ccn": 3,
+          "nloc": 73,
+          "params": 0
+        },
+        "tests/tests.rs::test_quiet#0": {
+          "ccn": 1,
+          "nloc": 9,
+          "params": 0
+        },
+        "tests/tests.rs::test_fixed_strings#0": {
+          "ccn": 1,
+          "nloc": 21,
+          "params": 0
+        },
+        "tests/tests.rs::test_exact_literal_nonsubstring#0": {
+          "ccn": 1,
+          "nloc": 23,
+          "params": 0
+        },
+        "tests/tests.rs::test_invalid_utf8#0": {
+          "ccn": 1,
+          "nloc": 15,
+          "params": 0
+        },
+        "tests/tests.rs::test_size#0": {
+          "ccn": 1,
+          "nloc": 47,
+          "params": 0
+        },
+        "tests/tests.rs::create_file_with_modified#0": {
+          "ccn": 1,
+          "nloc": 6,
+          "params": 2
+        },
+        "tests/tests.rs::remove_symlink#0": {
+          "ccn": 1,
+          "nloc": 8,
+          "params": 1
+        },
+        "tests/tests.rs::test_modified_relative#0": {
+          "ccn": 1,
+          "nloc": 28,
+          "params": 0
+        },
+        "tests/tests.rs::change_file_modified#0": {
+          "ccn": 1,
+          "nloc": 8,
+          "params": 2
+        },
+        "tests/tests.rs::test_modified_absolute#0": {
+          "ccn": 1,
+          "nloc": 14,
+          "params": 0
+        },
+        "tests/tests.rs::test_owner_ignore_all#0": {
+          "ccn": 1,
+          "nloc": 5,
+          "params": 0
+        },
+        "tests/tests.rs::test_owner_current_user#0": {
+          "ccn": 2,
+          "nloc": 8,
+          "params": 0
+        },
+        "tests/tests.rs::test_owner_current_group#0": {
+          "ccn": 2,
+          "nloc": 8,
+          "params": 0
+        },
+        "tests/tests.rs::test_owner_root#0": {
+          "ccn": 3,
+          "nloc": 10,
+          "params": 0
+        },
+        "tests/tests.rs::test_custom_path_separator#0": {
+          "ccn": 1,
+          "nloc": 11,
+          "params": 0
+        },
+        "tests/tests.rs::test_base_directory#0": {
+          "ccn": 1,
+          "nloc": 41,
+          "params": 0
+        },
+        "tests/tests.rs::test_max_results#0": {
+          "ccn": 2,
+          "nloc": 25,
+          "params": 0
+        },
+        "tests/tests.rs::test_exec_invalid_utf8#0": {
+          "ccn": 1,
+          "nloc": 29,
+          "params": 0
+        },
+        "tests/tests.rs::test_format_invalid_utf8#0": {
+          "ccn": 1,
+          "nloc": 34,
+          "params": 0
+        },
+        "tests/tests.rs::test_list_details#0": {
+          "ccn": 3,
+          "nloc": 16,
+          "params": 0
+        },
+        "tests/tests.rs::test_single_and_multithreaded_execution#0": {
+          "ccn": 1,
+          "nloc": 5,
+          "params": 0
+        },
+        "tests/tests.rs::test_number_parsing_errors#0": {
+          "ccn": 1,
+          "nloc": 21,
+          "params": 0
+        },
+        "tests/tests.rs::test_opposing#0": {
+          "ccn": 1,
+          "nloc": 14,
+          "params": 2
+        },
+        "tests/tests.rs::test_unrestricted_partial_override#0": {
+          "ccn": 1,
+          "nloc": 7,
+          "params": 2
+        },
+        "tests/tests.rs::test_error_if_hidden_not_set_and_pattern_starts_with_dot#0": {
+          "ccn": 1,
+          "nloc": 8,
+          "params": 0
+        },
+        "tests/tests.rs::test_strip_cwd_prefix_search_paths#0": {
+          "ccn": 4,
+          "nloc": 46,
+          "params": 0
+        },
+        "tests/tests.rs::test_strip_cwd_prefix#0": {
+          "ccn": 1,
+          "nloc": 17,
+          "params": 0
+        },
+        "tests/tests.rs::test_invalid_cwd#0": {
+          "ccn": 2,
+          "nloc": 15,
+          "params": 0
+        },
+        "tests/tests.rs::test_git_dir#0": {
+          "ccn": 1,
+          "nloc": 37,
+          "params": 0
+        },
+        "tests/tests.rs::test_gitignore_parent#0": {
+          "ccn": 1,
+          "nloc": 9,
+          "params": 0
+        },
+        "tests/tests.rs::test_hyperlink#0": {
+          "ccn": 1,
+          "nloc": 13,
+          "params": 0
+        },
+        "tests/tests.rs::test_ignore_contain#0": {
+          "ccn": 1,
+          "nloc": 24,
+          "params": 0
+        },
+        "tests/tests.rs::test_ignore_contain_precedence_over_depth_check#0": {
+          "ccn": 1,
+          "nloc": 16,
+          "params": 0
+        },
+        "tests/tests.rs::test_ignore_contain_precedence_over_root_check#0": {
+          "ccn": 1,
+          "nloc": 5,
+          "params": 0
+        },
+        "tests/tests.rs::test_sanitize_exec_error_msg#0": {
+          "ccn": 1,
+          "nloc": 8,
+          "params": 0
+        },
+        "tests/tests.rs::test_sanitize_recursive_link_msg#0": {
+          "ccn": 1,
+          "nloc": 9,
+          "params": 0
+        },
+        "tests/tests.rs::test_size_symlinks#0": {
+          "ccn": 1,
+          "nloc": 20,
+          "params": 0
+        }
+      }
     }
-   }
   },
-  "src/exec/job.rs": {
-   "findings": {},
-   "functions": {
-    "src/exec/job.rs::job#0": {
-     "ccn": 4,
-     "nloc": 27,
-     "params": 3
-    },
-    "src/exec/job.rs::batch#0": {
-     "ccn": 3,
-     "nloc": 18,
-     "params": 3
-    }
-   }
-  },
-  "src/exec/mod.rs": {
-   "findings": {},
-   "functions": {
-    "src/exec/mod.rs::new#0": {
-     "ccn": 3,
-     "nloc": 14,
-     "params": 1
-    },
-    "src/exec/mod.rs::new_batch#0": {
-     "ccn": 5,
-     "nloc": 20,
-     "params": 1
-    },
-    "src/exec/mod.rs::in_batch_mode#0": {
-     "ccn": 1,
-     "nloc": 3,
-     "params": 1
-    },
-    "src/exec/mod.rs::execute#0": {
-     "ccn": 1,
-     "nloc": 13,
-     "params": 5
-    },
-    "src/exec/mod.rs::execute_batch#0": {
-     "ccn": 8,
-     "nloc": 28,
-     "params": 4
-    },
-    "src/exec/mod.rs::new#1": {
-     "ccn": 5,
-     "nloc": 24,
-     "params": 2
-    },
-    "src/exec/mod.rs::new_command#0": {
-     "ccn": 2,
-     "nloc": 8,
-     "params": 1
-    },
-    "src/exec/mod.rs::push#0": {
-     "ccn": 7,
-     "nloc": 15,
-     "params": 3
-    },
-    "src/exec/mod.rs::finish#0": {
-     "ccn": 6,
-     "nloc": 11,
-     "params": 1
-    },
-    "src/exec/mod.rs::exit_code#0": {
-     "ccn": 1,
-     "nloc": 3,
-     "params": 1
-    },
-    "src/exec/mod.rs::new#2": {
-     "ccn": 7,
-     "nloc": 24,
-     "params": 2
-    },
-    "src/exec/mod.rs::number_of_tokens#0": {
-     "ccn": 1,
-     "nloc": 3,
-     "params": 1
-    },
-    "src/exec/mod.rs::generate#0": {
-     "ccn": 3,
-     "nloc": 7,
-     "params": 3
-    },
-    "src/exec/mod.rs::generate_str#0": {
-     "ccn": 1,
-     "nloc": 7,
-     "params": 2
-    },
-    "src/exec/mod.rs::tokens_with_placeholder#0": {
-     "ccn": 1,
-     "nloc": 15,
-     "params": 0
-    },
-    "src/exec/mod.rs::tokens_with_no_extension#0": {
-     "ccn": 1,
-     "nloc": 14,
-     "params": 0
-    },
-    "src/exec/mod.rs::tokens_with_basename#0": {
-     "ccn": 1,
-     "nloc": 14,
-     "params": 0
-    },
-    "src/exec/mod.rs::tokens_with_parent#0": {
-     "ccn": 1,
-     "nloc": 14,
-     "params": 0
-    },
-    "src/exec/mod.rs::tokens_with_basename_no_extension#0": {
-     "ccn": 1,
-     "nloc": 14,
-     "params": 0
-    },
-    "src/exec/mod.rs::tokens_with_literal_braces#0": {
-     "ccn": 1,
-     "nloc": 8,
-     "params": 0
-    },
-    "src/exec/mod.rs::tokens_with_literal_braces_and_placeholder#0": {
-     "ccn": 1,
-     "nloc": 5,
-     "params": 0
-    },
-    "src/exec/mod.rs::tokens_multiple#0": {
-     "ccn": 1,
-     "nloc": 18,
-     "params": 0
-    },
-    "src/exec/mod.rs::tokens_single_batch#0": {
-     "ccn": 1,
-     "nloc": 14,
-     "params": 0
-    },
-    "src/exec/mod.rs::tokens_multiple_batch#0": {
-     "ccn": 1,
-     "nloc": 3,
-     "params": 0
-    },
-    "src/exec/mod.rs::template_no_args#0": {
-     "ccn": 1,
-     "nloc": 5,
-     "params": 0
-    },
-    "src/exec/mod.rs::command_set_no_args#0": {
-     "ccn": 1,
-     "nloc": 3,
-     "params": 0
-    },
-    "src/exec/mod.rs::placeholder_as_executable_rejected#0": {
-     "ccn": 1,
-     "nloc": 5,
-     "params": 0
-    },
-    "src/exec/mod.rs::generate_custom_path_separator#0": {
-     "ccn": 1,
-     "nloc": 11,
-     "params": 0
-    },
-    "src/exec/mod.rs::generate_custom_path_separator_windows#0": {
-     "ccn": 1,
-     "nloc": 13,
-     "params": 0
-    }
-   }
-  },
-  "src/filter/owner.rs": {
-   "findings": {},
-   "functions": {
-    "src/filter/owner.rs::from_string#0": {
-     "ccn": 10,
-     "nloc": 29,
-     "params": 1
-    },
-    "src/filter/owner.rs::filter_ignore#0": {
-     "ccn": 2,
-     "nloc": 7,
-     "params": 1
-    },
-    "src/filter/owner.rs::matches#0": {
-     "ccn": 2,
-     "nloc": 4,
-     "params": 2
-    },
-    "src/filter/owner.rs::check#0": {
-     "ccn": 3,
-     "nloc": 7,
-     "params": 2
-    },
-    "src/filter/owner.rs::parse#0": {
-     "ccn": 6,
-     "nloc": 17,
-     "params": 2
-    }
-   }
-  },
-  "src/filter/size.rs": {
-   "findings": {},
-   "functions": {
-    "src/filter/size.rs::from_string#0": {
-     "ccn": 2,
-     "nloc": 4,
-     "params": 1
-    },
-    "src/filter/size.rs::parse_opt#0": {
-     "ccn": 14,
-     "nloc": 31,
-     "params": 1
-    },
-    "src/filter/size.rs::is_within#0": {
-     "ccn": 3,
-     "nloc": 7,
-     "params": 2
-    },
-    "src/filter/size.rs::is_within_less_than#0": {
-     "ccn": 1,
-     "nloc": 4,
-     "params": 0
-    },
-    "src/filter/size.rs::is_within_less_than_equal#0": {
-     "ccn": 1,
-     "nloc": 4,
-     "params": 0
-    },
-    "src/filter/size.rs::is_within_greater_than#0": {
-     "ccn": 1,
-     "nloc": 4,
-     "params": 0
-    },
-    "src/filter/size.rs::is_within_greater_than_equal#0": {
-     "ccn": 1,
-     "nloc": 4,
-     "params": 0
-    },
-    "src/filter/size.rs::ensure_size_multiplication_overflow_returns_error#0": {
-     "ccn": 2,
-     "nloc": 15,
-     "params": 0
-    },
-    "src/filter/size.rs::ensure_size_multiplication_boundary#0": {
-     "ccn": 1,
-     "nloc": 8,
-     "params": 0
-    },
-    "src/filter/size.rs::ensure_max_u64_does_not_overflow#0": {
-     "ccn": 1,
-     "nloc": 6,
-     "params": 0
-    }
-   }
-  },
-  "src/filter/time.rs": {
-   "findings": {},
-   "functions": {
-    "src/filter/time.rs::now#0": {
-     "ccn": 1,
-     "nloc": 3,
-     "params": 0
-    },
-    "src/filter/time.rs::now#1": {
-     "ccn": 1,
-     "nloc": 3,
-     "params": 0
-    }
-   }
-  },
-  "src/fmt/input.rs": {
-   "findings": {},
-   "functions": {
-    "src/fmt/input.rs::basename#0": {
-     "ccn": 1,
-     "nloc": 3,
-     "params": 1
-    },
-    "src/fmt/input.rs::remove_extension#0": {
-     "ccn": 2,
-     "nloc": 11,
-     "params": 1
-    },
-    "src/fmt/input.rs::dirname#0": {
-     "ccn": 3,
-     "nloc": 11,
-     "params": 1
-    },
-    "src/fmt/input.rs::correct#0": {
-     "ccn": 1,
-     "nloc": 3,
-     "params": 1
-    },
-    "src/fmt/input.rs::dirname_root#0": {
-     "ccn": 1,
-     "nloc": 4,
-     "params": 0
-    },
-    "src/fmt/input.rs::dirname_root#1": {
-     "ccn": 1,
-     "nloc": 3,
-     "params": 0
-    }
-   }
-  },
-  "src/fmt/mod.rs": {
-   "findings": {},
-   "functions": {
-    "src/fmt/mod.rs::fmt#0": {
-     "ccn": 12,
-     "nloc": 11,
-     "params": 2
-    },
-    "src/fmt/mod.rs::has_tokens#0": {
-     "ccn": 1,
-     "nloc": 3,
-     "params": 1
-    },
-    "src/fmt/mod.rs::parse#0": {
-     "ccn": 10,
-     "nloc": 40,
-     "params": 1
-    },
-    "src/fmt/mod.rs::generate#0": {
-     "ccn": 8,
-     "nloc": 29,
-     "params": 3
-    },
-    "src/fmt/mod.rs::replace_separator#0": {
-     "ccn": 7,
-     "nloc": 31,
-     "params": 2
-    },
-    "src/fmt/mod.rs::token_from_pattern_id#0": {
-     "ccn": 6,
-     "nloc": 11,
-     "params": 1
-    },
-    "src/fmt/mod.rs::parse_no_placeholders#0": {
-     "ccn": 1,
-     "nloc": 7,
-     "params": 0
-    },
-    "src/fmt/mod.rs::parse_only_brace_escapes#0": {
-     "ccn": 1,
-     "nloc": 7,
-     "params": 0
-    },
-    "src/fmt/mod.rs::all_placeholders#0": {
-     "ccn": 1,
-     "nloc": 40,
-     "params": 0
-    }
-   }
-  },
-  "src/cli.rs": {
-   "findings": {},
-   "functions": {
-    "src/cli.rs::from_arg_matches#0": {
-     "ccn": 3,
-     "nloc": 13,
-     "params": 1
-    },
-    "src/cli.rs::update_from_arg_matches#0": {
-     "ccn": 2,
-     "nloc": 4,
-     "params": 2
-    },
-    "src/cli.rs::augment_args_for_update#0": {
-     "ccn": 1,
-     "nloc": 3,
-     "params": 1
-    },
-    "src/cli.rs::parse_millis#0": {
-     "ccn": 2,
-     "nloc": 3,
-     "params": 1
-    },
-    "src/cli.rs::parse_threads#0": {
-     "ccn": 3,
-     "nloc": 9,
-     "params": 1
-    },
-    "src/cli.rs::ensure_current_directory_exists#0": {
-     "ccn": 2,
-     "nloc": 9,
-     "params": 1
-    },
-    "src/cli.rs::test_parse_threads#0": {
-     "ccn": 1,
-     "nloc": 18,
-     "params": 0
-    }
-   }
-  },
-  "src/config.rs": {
-   "findings": {},
-   "functions": {
-    "src/config.rs::is_printing#0": {
-     "ccn": 1,
-     "nloc": 3,
-     "params": 1
-    }
-   }
-  },
-  "src/dir_entry.rs": {
-   "findings": {},
-   "functions": {
-    "src/dir_entry.rs::normal#0": {
-     "ccn": 1,
-     "nloc": 7,
-     "params": 1
-    },
-    "src/dir_entry.rs::broken_symlink#0": {
-     "ccn": 1,
-     "nloc": 7,
-     "params": 2
-    },
-    "src/dir_entry.rs::path#0": {
-     "ccn": 2,
-     "nloc": 6,
-     "params": 1
-    },
-    "src/dir_entry.rs::into_path#0": {
-     "ccn": 2,
-     "nloc": 6,
-     "params": 1
-    },
-    "src/dir_entry.rs::stripped_path#0": {
-     "ccn": 3,
-     "nloc": 13,
-     "params": 2
-    },
-    "src/dir_entry.rs::into_stripped_path#0": {
-     "ccn": 2,
-     "nloc": 7,
-     "params": 2
-    },
-    "src/dir_entry.rs::file_type#0": {
-     "ccn": 2,
-     "nloc": 6,
-     "params": 1
-    },
-    "src/dir_entry.rs::metadata#0": {
-     "ccn": 3,
-     "nloc": 8,
-     "params": 1
-    },
-    "src/dir_entry.rs::depth#0": {
-     "ccn": 2,
-     "nloc": 6,
-     "params": 1
-    },
-    "src/dir_entry.rs::style#0": {
-     "ccn": 2,
-     "nloc": 5,
-     "params": 2
-    },
-    "src/dir_entry.rs::starts_with_dash#0": {
-     "ccn": 1,
-     "nloc": 3,
-     "params": 1
-    },
-    "src/dir_entry.rs::eq#0": {
-     "ccn": 1,
-     "nloc": 3,
-     "params": 2
-    },
-    "src/dir_entry.rs::partial_cmp#0": {
-     "ccn": 1,
-     "nloc": 3,
-     "params": 2
-    },
-    "src/dir_entry.rs::cmp#0": {
-     "ccn": 1,
-     "nloc": 3,
-     "params": 2
-    },
-    "src/dir_entry.rs::path#1": {
-     "ccn": 1,
-     "nloc": 3,
-     "params": 1
-    },
-    "src/dir_entry.rs::file_name#0": {
-     "ccn": 3,
-     "nloc": 12,
-     "params": 1
-    },
-    "src/dir_entry.rs::file_type#1": {
-     "ccn": 1,
-     "nloc": 3,
-     "params": 1
-    },
-    "src/dir_entry.rs::metadata#1": {
-     "ccn": 1,
-     "nloc": 3,
-     "params": 1
-    },
-    "src/dir_entry.rs::dash_prefixed_paths_detected#0": {
-     "ccn": 1,
-     "nloc": 5,
-     "params": 0
-    },
-    "src/dir_entry.rs::safe_paths_not_flagged#0": {
-     "ccn": 1,
-     "nloc": 7,
-     "params": 0
-    }
-   }
-  },
-  "src/error.rs": {
-   "findings": {},
-   "functions": {
-    "src/error.rs::sanitize#0": {
-     "ccn": 1,
-     "nloc": 3,
-     "params": 1
-    },
-    "src/error.rs::sanitize#1": {
-     "ccn": 2,
-     "nloc": 6,
-     "params": 1
-    },
-    "src/error.rs::sanitize#2": {
-     "ccn": 1,
-     "nloc": 3,
-     "params": 1
-    },
-    "src/error.rs::sanitize#3": {
-     "ccn": 1,
-     "nloc": 3,
-     "params": 1
-    },
-    "src/error.rs::fmt#0": {
-     "ccn": 1,
-     "nloc": 4,
-     "params": 2
-    }
-   }
-  },
-  "src/exit_codes.rs": {
-   "findings": {},
-   "functions": {
-    "src/exit_codes.rs::from#0": {
-     "ccn": 4,
-     "nloc": 8,
-     "params": 1
-    },
-    "src/exit_codes.rs::is_error#0": {
-     "ccn": 1,
-     "nloc": 3,
-     "params": 1
-    },
-    "src/exit_codes.rs::exit#0": {
-     "ccn": 3,
-     "nloc": 11,
-     "params": 1
-    },
-    "src/exit_codes.rs::merge_exitcodes#0": {
-     "ccn": 2,
-     "nloc": 6,
-     "params": 1
-    },
-    "src/exit_codes.rs::success_when_no_results#0": {
-     "ccn": 1,
-     "nloc": 3,
-     "params": 0
-    },
-    "src/exit_codes.rs::general_error_if_at_least_one_error#0": {
-     "ccn": 1,
-     "nloc": 22,
-     "params": 0
-    },
-    "src/exit_codes.rs::success_if_no_error#0": {
-     "ccn": 1,
-     "nloc": 7,
-     "params": 0
-    }
-   }
-  },
-  "src/filesystem.rs": {
-   "findings": {},
-   "functions": {
-    "src/filesystem.rs::path_absolute_form#0": {
-     "ccn": 2,
-     "nloc": 7,
-     "params": 1
-    },
-    "src/filesystem.rs::absolute_path#0": {
-     "ccn": 2,
-     "nloc": 6,
-     "params": 1
-    }
-   }
-  },
-  "src/filetypes.rs": {
-   "findings": {},
-   "functions": {
-    "src/filetypes.rs::from_types#0": {
-     "ccn": 13,
-     "nloc": 24,
-     "params": 1
-    },
-    "src/filetypes.rs::should_ignore#0": {
-     "ccn": 29,
-     "nloc": 26,
-     "params": 2
-    },
-    "src/filetypes.rs::empty_only_implies_files_and_directories#0": {
-     "ccn": 1,
-     "nloc": 6,
-     "params": 0
-    },
-    "src/filetypes.rs::empty_with_explicit_file_keeps_directories_off#0": {
-     "ccn": 1,
-     "nloc": 6,
-     "params": 0
-    },
-    "src/filetypes.rs::executable_implies_files#0": {
-     "ccn": 1,
-     "nloc": 6,
-     "params": 0
-    },
-    "src/filetypes.rs::union_of_multiple_types#0": {
-     "ccn": 1,
-     "nloc": 8,
-     "params": 0
-    }
-   }
-  },
-  "src/hyperlink.rs": {
-   "findings": {},
-   "functions": {
-    "src/hyperlink.rs::new#0": {
-     "ccn": 2,
-     "nloc": 3,
-     "params": 1
-    },
-    "src/hyperlink.rs::fmt#0": {
-     "ccn": 4,
-     "nloc": 8,
-     "params": 2
-    },
-    "src/hyperlink.rs::host#0": {
-     "ccn": 1,
-     "nloc": 3,
-     "params": 0
-    },
-    "src/hyperlink.rs::fmt#1": {
-     "ccn": 3,
-     "nloc": 6,
-     "params": 2
-    },
-    "src/hyperlink.rs::test_unicode_encoding#0": {
-     "ccn": 1,
-     "nloc": 6,
-     "params": 0
-    }
-   }
-  },
-  "src/main.rs": {
-   "findings": {},
-   "functions": {
-    "src/main.rs::main#0": {
-     "ccn": 2,
-     "nloc": 12,
-     "params": 0
-    },
-    "src/main.rs::run#0": {
-     "ccn": 13,
-     "nloc": 27,
-     "params": 0
-    },
-    "src/main.rs::print_completions#0": {
-     "ccn": 1,
-     "nloc": 13,
-     "params": 1
-    },
-    "src/main.rs::set_working_dir#0": {
-     "ccn": 5,
-     "nloc": 17,
-     "params": 1
-    },
-    "src/main.rs::ensure_search_pattern_is_not_a_path#0": {
-     "ccn": 5,
-     "nloc": 11,
-     "params": 1
-    },
-    "src/main.rs::ensure_single_search_pattern_is_not_a_path#0": {
-     "ccn": 4,
-     "nloc": 22,
-     "params": 1
-    },
-    "src/main.rs::determine_pattern_type#0": {
-     "ccn": 4,
-     "nloc": 11,
-     "params": 1
-    },
-    "src/main.rs::check_path_separator_length#0": {
-     "ccn": 3,
-     "nloc": 13,
-     "params": 1
-    },
-    "src/main.rs::construct_config#0": {
-     "ccn": 21,
-     "nloc": 104,
-     "params": 1
-    },
-    "src/main.rs::extract_command#0": {
-     "ccn": 3,
-     "nloc": 15,
-     "params": 2
-    },
-    "src/main.rs::determine_ls_command#0": {
-     "ccn": 9,
-     "nloc": 70,
-     "params": 1
-    },
-    "src/main.rs::extract_time_constraints#0": {
-     "ccn": 5,
-     "nloc": 12,
-     "params": 1
-    },
-    "src/main.rs::ensure_use_hidden_option_for_leading_dot_pattern#0": {
-     "ccn": 4,
-     "nloc": 18,
-     "params": 3
-    }
-   }
-  },
-  "src/output.rs": {
-   "findings": {},
-   "functions": {
-    "src/output.rs::replace_path_separator#0": {
-     "ccn": 1,
-     "nloc": 3,
-     "params": 2
-    },
-    "src/output.rs::print_entry#0": {
-     "ccn": 12,
-     "nloc": 24,
-     "params": 3
-    },
-    "src/output.rs::print_trailing_slash#0": {
-     "ccn": 3,
-     "nloc": 18,
-     "params": 4
-    },
-    "src/output.rs::print_entry_format#0": {
-     "ccn": 2,
-     "nloc": 22,
-     "params": 4
-    },
-    "src/output.rs::print_entry_format_base#0": {
-     "ccn": 1,
-     "nloc": 12,
-     "params": 3
-    },
-    "src/output.rs::print_entry_colorized#0": {
-     "ccn": 9,
-     "nloc": 57,
-     "params": 4
-    },
-    "src/output.rs::print_entry_uncolorized_base#0": {
-     "ccn": 3,
-     "nloc": 14,
-     "params": 3
-    },
-    "src/output.rs::print_entry_uncolorized#0": {
-     "ccn": 1,
-     "nloc": 7,
-     "params": 3
-    },
-    "src/output.rs::print_entry_uncolorized#1": {
-     "ccn": 4,
-     "nloc": 13,
-     "params": 3
-    }
-   }
-  },
-  "src/patterns.rs": {
-   "findings": {},
-   "functions": {
-    "src/patterns.rs::matches_path#0": {
-     "ccn": 1,
-     "nloc": 10,
-     "params": 2
-    },
-    "src/patterns.rs::matches_path#1": {
-     "ccn": 1,
-     "nloc": 5,
-     "params": 2
-    },
-    "src/patterns.rs::matches_path#2": {
-     "ccn": 1,
-     "nloc": 3,
-     "params": 2
-    },
-    "src/patterns.rs::matches_path#3": {
-     "ccn": 1,
-     "nloc": 3,
-     "params": 2
-    },
-    "src/patterns.rs::matches_path#4": {
-     "ccn": 1,
-     "nloc": 4,
-     "params": 2
-    },
-    "src/patterns.rs::matches_path#5": {
-     "ccn": 1,
-     "nloc": 3,
-     "params": 2
-    },
-    "src/patterns.rs::matches_path#6": {
-     "ccn": 1,
-     "nloc": 3,
-     "params": 2
-    },
-    "src/patterns.rs::build_patterns#0": {
-     "ccn": 13,
-     "nloc": 26,
-     "params": 3
-    },
-    "src/patterns.rs::patterns_match_strings_with_leading_dots#0": {
-     "ccn": 3,
-     "nloc": 11,
-     "params": 2
-    },
-    "src/patterns.rs::pattern_has_uppercase_char#0": {
-     "ccn": 2,
-     "nloc": 6,
-     "params": 2
-    },
-    "src/patterns.rs::build_glob_matcher#0": {
-     "ccn": 6,
-     "nloc": 11,
-     "params": 2
-    },
-    "src/patterns.rs::build_glob#0": {
-     "ccn": 2,
-     "nloc": 6,
-     "params": 2
-    },
-    "src/patterns.rs::build_regex_matcher#0": {
-     "ccn": 1,
-     "nloc": 14,
-     "params": 2
-    },
-    "src/patterns.rs::is_empty_pattern#0": {
-     "ccn": 3,
-     "nloc": 3,
-     "params": 2
-    },
-    "src/patterns.rs::bytes_contains#0": {
-     "ccn": 1,
-     "nloc": 3,
-     "params": 2
-    },
-    "src/patterns.rs::empty_matches_all#0": {
-     "ccn": 1,
-     "nloc": 7,
-     "params": 0
-    }
-   }
-  },
-  "src/regex_helper.rs": {
-   "findings": {},
-   "functions": {
-    "src/regex_helper.rs::pattern_has_uppercase_char#0": {
-     "ccn": 1,
-     "nloc": 6,
-     "params": 1
-    },
-    "src/regex_helper.rs::finish#0": {
-     "ccn": 1,
-     "nloc": 3,
-     "params": 1
-    },
-    "src/regex_helper.rs::visit_pre#0": {
-     "ccn": 2,
-     "nloc": 6,
-     "params": 2
-    },
-    "src/regex_helper.rs::visit_class_set_item_pre#0": {
-     "ccn": 4,
-     "nloc": 14,
-     "params": 2
-    },
-    "src/regex_helper.rs::pattern_matches_strings_with_leading_dot#0": {
-     "ccn": 1,
-     "nloc": 7,
-     "params": 1
-    },
-    "src/regex_helper.rs::hir_matches_strings_with_leading_dot#0": {
-     "ccn": 6,
-     "nloc": 24,
-     "params": 1
-    },
-    "src/regex_helper.rs::pattern_has_uppercase_char_simple#0": {
-     "ccn": 1,
-     "nloc": 6,
-     "params": 0
-    },
-    "src/regex_helper.rs::pattern_has_uppercase_char_advanced#0": {
-     "ccn": 1,
-     "nloc": 5,
-     "params": 0
-    },
-    "src/regex_helper.rs::matches_strings_with_leading_dot_simple#0": {
-     "ccn": 1,
-     "nloc": 6,
-     "params": 0
-    },
-    "src/regex_helper.rs::pattern_has_uppercase_char_inline_flags#0": {
-     "ccn": 3,
-     "nloc": 14,
-     "params": 0
-    }
-   }
-  },
-  "src/sanitize.rs": {
-   "findings": {},
-   "functions": {
-    "src/sanitize.rs::needs_escape#0": {
-     "ccn": 3,
-     "nloc": 17,
-     "params": 1
-    },
-    "src/sanitize.rs::write_sanitized#0": {
-     "ccn": 7,
-     "nloc": 15,
-     "params": 2
-    },
-    "src/sanitize.rs::fmt#0": {
-     "ccn": 2,
-     "nloc": 7,
-     "params": 2
-    },
-    "src/sanitize.rs::sanitize_for_term#0": {
-     "ccn": 1,
-     "nloc": 6,
-     "params": 2
-    },
-    "src/sanitize.rs::sanitize_string#0": {
-     "ccn": 1,
-     "nloc": 7,
-     "params": 1
-    },
-    "src/sanitize.rs::preserves_safe_content#0": {
-     "ccn": 2,
-     "nloc": 12,
-     "params": 0
-    },
-    "src/sanitize.rs::strips_osc52_clipboard_payload#0": {
-     "ccn": 1,
-     "nloc": 6,
-     "params": 0
-    },
-    "src/sanitize.rs::strips_cr_output_forgery#0": {
-     "ccn": 1,
-     "nloc": 3,
-     "params": 0
-    },
-    "src/sanitize.rs::strips_osc8_hyperlink_injection#0": {
-     "ccn": 1,
-     "nloc": 4,
-     "params": 0
-    },
-    "src/sanitize.rs::strips_del#0": {
-     "ccn": 1,
-     "nloc": 3,
-     "params": 0
-    },
-    "src/sanitize.rs::strips_bel_and_null#0": {
-     "ccn": 1,
-     "nloc": 4,
-     "params": 0
-    },
-    "src/sanitize.rs::escape_preserves_information#0": {
-     "ccn": 1,
-     "nloc": 4,
-     "params": 0
-    },
-    "src/sanitize.rs::strips_c1_csi_and_osc_initiators#0": {
-     "ccn": 1,
-     "nloc": 4,
-     "params": 0
-    },
-    "src/sanitize.rs::strips_bidi_overrides_and_zero_width#0": {
-     "ccn": 1,
-     "nloc": 8,
-     "params": 0
-    },
-    "src/sanitize.rs::strips_unicode_line_separators#0": {
-     "ccn": 1,
-     "nloc": 4,
-     "params": 0
-    },
-    "src/sanitize.rs::keeps_legitimate_unicode_features#0": {
-     "ccn": 2,
-     "nloc": 9,
-     "params": 0
-    },
-    "src/sanitize.rs::maybe_sanitize_passthrough_when_not_terminal#0": {
-     "ccn": 1,
-     "nloc": 6,
-     "params": 0
-    }
-   }
-  },
-  "src/walk.rs": {
-   "findings": {},
-   "functions": {
-    "src/walk.rs::new#0": {
-     "ccn": 1,
-     "nloc": 5,
-     "params": 0
-    },
-    "src/walk.rs::lock#0": {
-     "ccn": 1,
-     "nloc": 3,
-     "params": 1
-    },
-    "src/walk.rs::into_iter#0": {
-     "ccn": 1,
-     "nloc": 3,
-     "params": 1
-    },
-    "src/walk.rs::new#1": {
-     "ccn": 1,
-     "nloc": 7,
-     "params": 2
-    },
-    "src/walk.rs::needs_flush#0": {
-     "ccn": 2,
-     "nloc": 6,
-     "params": 2
-    },
-    "src/walk.rs::send#0": {
-     "ccn": 4,
-     "nloc": 16,
-     "params": 2
-    },
-    "src/walk.rs::new#2": {
-     "ccn": 1,
-     "nloc": 18,
-     "params": 3
-    },
-    "src/walk.rs::process#0": {
-     "ccn": 2,
-     "nloc": 8,
-     "params": 1
-    },
-    "src/walk.rs::recv#0": {
-     "ccn": 3,
-     "nloc": 10,
-     "params": 1
-    },
-    "src/walk.rs::poll#0": {
-     "ccn": 17,
-     "nloc": 47,
-     "params": 1
-    },
-    "src/walk.rs::print#0": {
-     "ccn": 4,
-     "nloc": 13,
-     "params": 2
-    },
-    "src/walk.rs::stream#0": {
-     "ccn": 3,
-     "nloc": 8,
-     "params": 1
-    },
-    "src/walk.rs::stop#0": {
-     "ccn": 4,
-     "nloc": 11,
-     "params": 1
-    },
-    "src/walk.rs::flush#0": {
-     "ccn": 2,
-     "nloc": 6,
-     "params": 1
-    },
-    "src/walk.rs::new#3": {
-     "ccn": 1,
-     "nloc": 10,
-     "params": 2
-    },
-    "src/walk.rs::build_overrides#0": {
-     "ccn": 3,
-     "nloc": 13,
-     "params": 2
-    },
-    "src/walk.rs::build_walker#0": {
-     "ccn": 14,
-     "nloc": 51,
-     "params": 2
-    },
-    "src/walk.rs::receive#0": {
-     "ccn": 5,
-     "nloc": 25,
-     "params": 2
-    },
-    "src/walk.rs::spawn_senders#0": {
-     "ccn": 36,
-     "nloc": 128,
-     "params": 3
-    },
-    "src/walk.rs::scan#0": {
-     "ccn": 8,
-     "nloc": 26,
-     "params": 2
-    },
-    "src/walk.rs::broken_symlink_from_err#0": {
-     "ccn": 7,
-     "nloc": 31,
-     "params": 1
-    },
-    "src/walk.rs::search_str_for_entry#0": {
-     "ccn": 4,
-     "nloc": 21,
-     "params": 2
-    },
-    "src/walk.rs::scan#1": {
-     "ccn": 1,
-     "nloc": 3,
-     "params": 3
-    },
-    "src/walk.rs::search_str_for_entry_with_relative_path#0": {
-     "ccn": 1,
-     "nloc": 7,
-     "params": 0
-    },
-    "src/walk.rs::search_str_for_entry_strips_dot_prefix#0": {
-     "ccn": 1,
-     "nloc": 7,
-     "params": 0
-    },
-    "src/walk.rs::search_str_for_entry_with_absolute_path#0": {
-     "ccn": 1,
-     "nloc": 7,
-     "params": 0
-    },
-    "src/walk.rs::search_str_no_base_dir#0": {
-     "ccn": 1,
-     "nloc": 6,
-     "params": 0
-    },
-    "src/walk.rs::search_str_no_base_dir_with_plain_relative_path#0": {
-     "ccn": 1,
-     "nloc": 6,
-     "params": 0
-    },
-    "src/walk.rs::search_str_no_base_dir_with_file_in_current_dir#0": {
-     "ccn": 1,
-     "nloc": 6,
-     "params": 0
-    }
-   }
-  },
-  "tests/testenv/mod.rs": {
-   "findings": {},
-   "functions": {
-    "tests/testenv/mod.rs::create_working_directory#0": {
-     "ccn": 13,
-     "nloc": 23,
-     "params": 2
-    },
-    "tests/testenv/mod.rs::create_config_directory_with_global_ignore#0": {
-     "ccn": 5,
-     "nloc": 8,
-     "params": 1
-    },
-    "tests/testenv/mod.rs::find_fd_exe#0": {
-     "ccn": 1,
-     "nloc": 3,
-     "params": 0
-    },
-    "tests/testenv/mod.rs::format_exit_error#0": {
-     "ccn": 1,
-     "nloc": 8,
-     "params": 2
-    },
-    "tests/testenv/mod.rs::format_output_error#0": {
-     "ccn": 3,
-     "nloc": 19,
-     "params": 3
-    },
-    "tests/testenv/mod.rs::normalize_output#0": {
-     "ccn": 3,
-     "nloc": 18,
-     "params": 3
-    },
-    "tests/testenv/mod.rs::trim_lines#0": {
-     "ccn": 1,
-     "nloc": 9,
-     "params": 1
-    },
-    "tests/testenv/mod.rs::new#0": {
-     "ccn": 1,
-     "nloc": 10,
-     "params": 2
-    },
-    "tests/testenv/mod.rs::normalize_line#0": {
-     "ccn": 1,
-     "nloc": 8,
-     "params": 2
-    },
-    "tests/testenv/mod.rs::global_ignore_file#0": {
-     "ccn": 1,
-     "nloc": 8,
-     "params": 2
-    },
-    "tests/testenv/mod.rs::create_broken_symlink#0": {
-     "ccn": 5,
-     "nloc": 19,
-     "params": 2
-    },
-    "tests/testenv/mod.rs::create_symlink#0": {
-     "ccn": 3,
-     "nloc": 14,
-     "params": 3
-    },
-    "tests/testenv/mod.rs::test_root#0": {
-     "ccn": 1,
-     "nloc": 3,
-     "params": 1
-    },
-    "tests/testenv/mod.rs::test_exe#0": {
-     "ccn": 1,
-     "nloc": 3,
-     "params": 1
-    },
-    "tests/testenv/mod.rs::system_root#0": {
-     "ccn": 1,
-     "nloc": 4,
-     "params": 1
-    },
-    "tests/testenv/mod.rs::assert_success_and_get_output#0": {
-     "ccn": 2,
-     "nloc": 11,
-     "params": 3
-    },
-    "tests/testenv/mod.rs::assert_success_and_get_normalized_output#0": {
-     "ccn": 1,
-     "nloc": 12,
-     "params": 3
-    },
-    "tests/testenv/mod.rs::assert_output#0": {
-     "ccn": 1,
-     "nloc": 3,
-     "params": 3
-    },
-    "tests/testenv/mod.rs::assert_output_raw#0": {
-     "ccn": 1,
-     "nloc": 4,
-     "params": 3
-    },
-    "tests/testenv/mod.rs::assert_output_subdirectory#0": {
-     "ccn": 2,
-     "nloc": 12,
-     "params": 4
-    },
-    "tests/testenv/mod.rs::assert_failure_with_error#0": {
-     "ccn": 2,
-     "nloc": 6,
-     "params": 3
-    },
-    "tests/testenv/mod.rs::assert_failure#0": {
-     "ccn": 2,
-     "nloc": 6,
-     "params": 2
-    },
-    "tests/testenv/mod.rs::assert_error#0": {
-     "ccn": 1,
-     "nloc": 3,
-     "params": 3
-    },
-    "tests/testenv/mod.rs::run_command#0": {
-     "ccn": 2,
-     "nloc": 12,
-     "params": 3
-    },
-    "tests/testenv/mod.rs::assert_error_subdirectory#0": {
-     "ccn": 3,
-     "nloc": 19,
-     "params": 4
-    }
-   }
-  },
-  "tests/tests.rs": {
-   "findings": {},
-   "functions": {
-    "tests/tests.rs::get_absolute_root_path#0": {
-     "ccn": 1,
-     "nloc": 339,
-     "params": 1
-    },
-    "tests/tests.rs::test_pattern_with_forward_slash_is_rejected#0": {
-     "ccn": 1,
-     "nloc": 11,
-     "params": 0
-    },
-    "tests/tests.rs::test_pattern_with_forward_slash_allowed_with_full_path#0": {
-     "ccn": 1,
-     "nloc": 8,
-     "params": 0
-    },
-    "tests/tests.rs::test_and_pattern_with_forward_slash_is_rejected#0": {
-     "ccn": 1,
-     "nloc": 13,
-     "params": 0
-    },
-    "tests/tests.rs::test_explicit_root_path#0": {
-     "ccn": 1,
-     "nloc": 35,
-     "params": 0
-    },
-    "tests/tests.rs::test_single_dash_root_path#0": {
-     "ccn": 1,
-     "nloc": 4,
-     "params": 0
-    },
-    "tests/tests.rs::test_regex_searches#0": {
-     "ccn": 1,
-     "nloc": 16,
-     "params": 0
-    },
-    "tests/tests.rs::test_smart_case#0": {
-     "ccn": 1,
-     "nloc": 16,
-     "params": 0
-    },
-    "tests/tests.rs::test_smart_case_inline_flags_and_patterns#0": {
-     "ccn": 1,
-     "nloc": 14,
-     "params": 0
-    },
-    "tests/tests.rs::test_case_sensitive#0": {
-     "ccn": 1,
-     "nloc": 9,
-     "params": 0
-    },
-    "tests/tests.rs::test_case_insensitive#0": {
-     "ccn": 1,
-     "nloc": 13,
-     "params": 0
-    },
-    "tests/tests.rs::test_glob_searches#0": {
-     "ccn": 1,
-     "nloc": 23,
-     "params": 0
-    },
-    "tests/tests.rs::test_full_path_glob_searches#0": {
-     "ccn": 1,
-     "nloc": 17,
-     "params": 0
-    },
-    "tests/tests.rs::test_smart_case_glob_searches#0": {
-     "ccn": 1,
-     "nloc": 10,
-     "params": 0
-    },
-    "tests/tests.rs::test_case_sensitive_glob_searches#0": {
-     "ccn": 1,
-     "nloc": 4,
-     "params": 0
-    },
-    "tests/tests.rs::test_glob_searches_with_extension#0": {
-     "ccn": 1,
-     "nloc": 7,
-     "params": 0
-    },
-    "tests/tests.rs::test_regex_overrides_glob#0": {
-     "ccn": 1,
-     "nloc": 4,
-     "params": 0
-    },
-    "tests/tests.rs::test_full_path#0": {
-     "ccn": 1,
-     "nloc": 10,
-     "params": 0
-    },
-    "tests/tests.rs::test_hidden#0": {
-     "ccn": 1,
-     "nloc": 13,
-     "params": 0
-    },
-    "tests/tests.rs::test_hidden_file_attribute#0": {
-     "ccn": 1,
-     "nloc": 13,
-     "params": 0
-    },
-    "tests/tests.rs::test_no_ignore#0": {
-     "ccn": 1,
-     "nloc": 26,
-     "params": 0
-    },
-    "tests/tests.rs::test_gitignore_and_fdignore#0": {
-     "ccn": 1,
-     "nloc": 30,
-     "params": 0
-    },
-    "tests/tests.rs::test_no_ignore_parent#0": {
-     "ccn": 1,
-     "nloc": 24,
-     "params": 0
-    },
-    "tests/tests.rs::test_no_ignore_parent_inner_git#0": {
-     "ccn": 1,
-     "nloc": 30,
-     "params": 0
-    },
-    "tests/tests.rs::test_custom_ignore_precedence#0": {
-     "ccn": 1,
-     "nloc": 16,
-     "params": 0
-    },
-    "tests/tests.rs::test_respect_ignore_files#0": {
-     "ccn": 1,
-     "nloc": 44,
-     "params": 0
-    },
-    "tests/tests.rs::test_no_ignore_vcs#0": {
-     "ccn": 1,
-     "nloc": 13,
-     "params": 0
-    },
-    "tests/tests.rs::test_no_ignore_vcs_child_dir#0": {
-     "ccn": 1,
-     "nloc": 12,
-     "params": 0
-    },
-    "tests/tests.rs::test_custom_ignore_files#0": {
-     "ccn": 1,
-     "nloc": 13,
-     "params": 0
-    },
-    "tests/tests.rs::test_no_ignore_aliases#0": {
-     "ccn": 1,
-     "nloc": 15,
-     "params": 0
-    },
-    "tests/tests.rs::test_global_ignore#0": {
-     "ccn": 1,
-     "nloc": 9,
-     "params": 0
-    },
-    "tests/tests.rs::test_no_global_ignore#0": {
-     "ccn": 1,
-     "nloc": 4,
-     "params": 2
-    },
-    "tests/tests.rs::test_follow#0": {
-     "ccn": 1,
-     "nloc": 10,
-     "params": 0
-    },
-    "tests/tests.rs::device_num#0": {
-     "ccn": 1,
-     "nloc": 4,
-     "params": 1
-    },
-    "tests/tests.rs::test_file_system_boundaries#0": {
-     "ccn": 3,
-     "nloc": 23,
-     "params": 0
-    },
-    "tests/tests.rs::test_follow_broken_symlink#0": {
-     "ccn": 1,
-     "nloc": 21,
-     "params": 0
-    },
-    "tests/tests.rs::test_print0#0": {
-     "ccn": 1,
-     "nloc": 12,
-     "params": 0
-    },
-    "tests/tests.rs::test_max_depth#0": {
-     "ccn": 1,
-     "nloc": 31,
-     "params": 0
-    },
-    "tests/tests.rs::test_min_depth#0": {
-     "ccn": 1,
-     "nloc": 16,
-     "params": 0
-    },
-    "tests/tests.rs::test_min_depth_broken_symlink#0": {
-     "ccn": 1,
-     "nloc": 27,
-     "params": 0
-    },
-    "tests/tests.rs::test_min_depth_broken_symlink_absolute_path#0": {
-     "ccn": 1,
-     "nloc": 29,
-     "params": 0
-    },
-    "tests/tests.rs::test_min_depth_broken_symlink_overlapping_roots#0": {
-     "ccn": 1,
-     "nloc": 32,
-     "params": 0
-    },
-    "tests/tests.rs::test_max_depth_broken_symlink#0": {
-     "ccn": 1,
-     "nloc": 28,
-     "params": 0
-    },
-    "tests/tests.rs::test_exact_depth_broken_symlink#0": {
-     "ccn": 1,
-     "nloc": 27,
-     "params": 0
-    },
-    "tests/tests.rs::test_exact_depth#0": {
-     "ccn": 1,
-     "nloc": 9,
-     "params": 0
-    },
-    "tests/tests.rs::test_prune#0": {
-     "ccn": 1,
-     "nloc": 28,
-     "params": 0
-    },
-    "tests/tests.rs::test_absolute_path#0": {
-     "ccn": 1,
-     "nloc": 32,
-     "params": 0
-    },
-    "tests/tests.rs::test_implicit_absolute_path#0": {
-     "ccn": 1,
-     "nloc": 15,
-     "params": 0
-    },
-    "tests/tests.rs::test_normalized_absolute_path#0": {
-     "ccn": 1,
-     "nloc": 16,
-     "params": 0
-    },
-    "tests/tests.rs::test_type#0": {
-     "ccn": 1,
-     "nloc": 29,
-     "params": 0
-    },
-    "tests/tests.rs::test_type_executable#0": {
-     "ccn": 2,
-     "nloc": 30,
-     "params": 0
-    },
-    "tests/tests.rs::test_type_empty#0": {
-     "ccn": 1,
-     "nloc": 18,
-     "params": 0
-    },
-    "tests/tests.rs::test_type_executable_combined_with_symlink#0": {
-     "ccn": 2,
-     "nloc": 22,
-     "params": 0
-    },
-    "tests/tests.rs::test_type_empty_combined_with_symlink#0": {
-     "ccn": 1,
-     "nloc": 18,
-     "params": 0
-    },
-    "tests/tests.rs::test_extension#0": {
-     "ccn": 1,
-     "nloc": 40,
-     "params": 0
-    },
-    "tests/tests.rs::test_no_extension#0": {
-     "ccn": 1,
-     "nloc": 23,
-     "params": 0
-    },
-    "tests/tests.rs::test_symlink_as_root#0": {
-     "ccn": 2,
-     "nloc": 25,
-     "params": 0
-    },
-    "tests/tests.rs::test_symlink_and_absolute_path#0": {
-     "ccn": 2,
-     "nloc": 17,
-     "params": 0
-    },
-    "tests/tests.rs::test_symlink_as_absolute_root#0": {
-     "ccn": 1,
-     "nloc": 14,
-     "params": 0
-    },
-    "tests/tests.rs::test_symlink_and_full_path#0": {
-     "ccn": 2,
-     "nloc": 21,
-     "params": 0
-    },
-    "tests/tests.rs::test_symlink_and_full_path_abs_path#0": {
-     "ccn": 1,
-     "nloc": 18,
-     "params": 0
-    },
-    "tests/tests.rs::test_excludes#0": {
-     "ccn": 1,
-     "nloc": 42,
-     "params": 0
-    },
-    "tests/tests.rs::format#0": {
-     "ccn": 1,
-     "nloc": 62,
-     "params": 0
-    },
-    "tests/tests.rs::test_exec#0": {
-     "ccn": 2,
-     "nloc": 72,
-     "params": 0
-    },
-    "tests/tests.rs::test_exec_no_extension_placeholder_keeps_dash_prefix#0": {
-     "ccn": 1,
-     "nloc": 7,
-     "params": 0
-    },
-    "tests/tests.rs::test_exec_multi#0": {
-     "ccn": 1,
-     "nloc": 52,
-     "params": 0
-    },
-    "tests/tests.rs::test_exec_nulls#0": {
-     "ccn": 1,
-     "nloc": 12,
-     "params": 0
-    },
-    "tests/tests.rs::test_exec_batch#0": {
-     "ccn": 2,
-     "nloc": 64,
-     "params": 0
-    },
-    "tests/tests.rs::test_exec_batch_multi#0": {
-     "ccn": 2,
-     "nloc": 62,
-     "params": 0
-    },
-    "tests/tests.rs::test_exec_batch_with_limit#0": {
-     "ccn": 3,
-     "nloc": 30,
-     "params": 0
-    },
-    "tests/tests.rs::test_exec_with_separator#0": {
-     "ccn": 3,
-     "nloc": 73,
-     "params": 0
-    },
-    "tests/tests.rs::test_quiet#0": {
-     "ccn": 1,
-     "nloc": 9,
-     "params": 0
-    },
-    "tests/tests.rs::test_fixed_strings#0": {
-     "ccn": 1,
-     "nloc": 21,
-     "params": 0
-    },
-    "tests/tests.rs::test_exact_literal_nonsubstring#0": {
-     "ccn": 1,
-     "nloc": 23,
-     "params": 0
-    },
-    "tests/tests.rs::test_invalid_utf8#0": {
-     "ccn": 1,
-     "nloc": 15,
-     "params": 0
-    },
-    "tests/tests.rs::test_size#0": {
-     "ccn": 1,
-     "nloc": 47,
-     "params": 0
-    },
-    "tests/tests.rs::create_file_with_modified#0": {
-     "ccn": 1,
-     "nloc": 6,
-     "params": 2
-    },
-    "tests/tests.rs::remove_symlink#0": {
-     "ccn": 1,
-     "nloc": 8,
-     "params": 1
-    },
-    "tests/tests.rs::test_modified_relative#0": {
-     "ccn": 1,
-     "nloc": 28,
-     "params": 0
-    },
-    "tests/tests.rs::change_file_modified#0": {
-     "ccn": 1,
-     "nloc": 8,
-     "params": 2
-    },
-    "tests/tests.rs::test_modified_absolute#0": {
-     "ccn": 1,
-     "nloc": 14,
-     "params": 0
-    },
-    "tests/tests.rs::test_owner_ignore_all#0": {
-     "ccn": 1,
-     "nloc": 5,
-     "params": 0
-    },
-    "tests/tests.rs::test_owner_current_user#0": {
-     "ccn": 2,
-     "nloc": 8,
-     "params": 0
-    },
-    "tests/tests.rs::test_owner_current_group#0": {
-     "ccn": 2,
-     "nloc": 8,
-     "params": 0
-    },
-    "tests/tests.rs::test_owner_root#0": {
-     "ccn": 3,
-     "nloc": 10,
-     "params": 0
-    },
-    "tests/tests.rs::test_custom_path_separator#0": {
-     "ccn": 1,
-     "nloc": 11,
-     "params": 0
-    },
-    "tests/tests.rs::test_base_directory#0": {
-     "ccn": 1,
-     "nloc": 41,
-     "params": 0
-    },
-    "tests/tests.rs::test_max_results#0": {
-     "ccn": 2,
-     "nloc": 25,
-     "params": 0
-    },
-    "tests/tests.rs::test_exec_invalid_utf8#0": {
-     "ccn": 1,
-     "nloc": 29,
-     "params": 0
-    },
-    "tests/tests.rs::test_format_invalid_utf8#0": {
-     "ccn": 1,
-     "nloc": 34,
-     "params": 0
-    },
-    "tests/tests.rs::test_list_details#0": {
-     "ccn": 3,
-     "nloc": 16,
-     "params": 0
-    },
-    "tests/tests.rs::test_single_and_multithreaded_execution#0": {
-     "ccn": 1,
-     "nloc": 5,
-     "params": 0
-    },
-    "tests/tests.rs::test_number_parsing_errors#0": {
-     "ccn": 1,
-     "nloc": 21,
-     "params": 0
-    },
-    "tests/tests.rs::test_opposing#0": {
-     "ccn": 1,
-     "nloc": 14,
-     "params": 2
-    },
-    "tests/tests.rs::test_unrestricted_partial_override#0": {
-     "ccn": 1,
-     "nloc": 7,
-     "params": 2
-    },
-    "tests/tests.rs::test_error_if_hidden_not_set_and_pattern_starts_with_dot#0": {
-     "ccn": 1,
-     "nloc": 8,
-     "params": 0
-    },
-    "tests/tests.rs::test_strip_cwd_prefix_search_paths#0": {
-     "ccn": 4,
-     "nloc": 46,
-     "params": 0
-    },
-    "tests/tests.rs::test_strip_cwd_prefix#0": {
-     "ccn": 1,
-     "nloc": 17,
-     "params": 0
-    },
-    "tests/tests.rs::test_invalid_cwd#0": {
-     "ccn": 2,
-     "nloc": 15,
-     "params": 0
-    },
-    "tests/tests.rs::test_git_dir#0": {
-     "ccn": 1,
-     "nloc": 37,
-     "params": 0
-    },
-    "tests/tests.rs::test_gitignore_parent#0": {
-     "ccn": 1,
-     "nloc": 9,
-     "params": 0
-    },
-    "tests/tests.rs::test_hyperlink#0": {
-     "ccn": 1,
-     "nloc": 13,
-     "params": 0
-    },
-    "tests/tests.rs::test_ignore_contain#0": {
-     "ccn": 1,
-     "nloc": 24,
-     "params": 0
-    },
-    "tests/tests.rs::test_ignore_contain_precedence_over_depth_check#0": {
-     "ccn": 1,
-     "nloc": 16,
-     "params": 0
-    },
-    "tests/tests.rs::test_ignore_contain_precedence_over_root_check#0": {
-     "ccn": 1,
-     "nloc": 5,
-     "params": 0
-    },
-    "tests/tests.rs::test_sanitize_exec_error_msg#0": {
-     "ccn": 1,
-     "nloc": 8,
-     "params": 0
-    },
-    "tests/tests.rs::test_sanitize_recursive_link_msg#0": {
-     "ccn": 1,
-     "nloc": 9,
-     "params": 0
-    },
-    "tests/tests.rs::test_size_symlinks#0": {
-     "ccn": 1,
-     "nloc": 20,
-     "params": 0
-    }
-   }
-  }
- },
- "allow": []
+  "allow": []
 }
