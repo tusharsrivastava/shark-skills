@@ -323,6 +323,12 @@ describe("the scope of a run", () => {
     assert.deepEqual(readTestRuns('node -e "run(1); x --test"', ""), []);
     assert.deepEqual(readTestRuns('node "$KIT/verify-staged.mjs" "node --test"', ""), []);
   });
+  // Bench py-click-p3, 2026-12-04: a cut raw run before the gate runner hid the green gate that the runner recorded.
+  test("a step before a gate runner call is no run: the runner recorded newer runs", () => {
+    const steps = (command) => readTestRuns(command, "6 passed in 0.01s\nshark gate gate:fast: passed.").map((r) => r.base ?? r.command ?? r.key);
+    assert.deepEqual(steps('pytest -q tests/a.py 2>&1 | tail -3; node "$KIT/health.mjs" gate fast'), []);
+    assert.equal(steps('node "$KIT/health.mjs" gate fast && pytest -q tests/a.py').length, 1);
+  });
   test("the exit code belongs to the test only in a plain chain of &&", () => {
     const exit = (command) => runOf(command, [], "").exit ?? null;
     for (const command of ["pytest", "cd . && pytest", "pytest  -q", "pytest -k 'a; b|c'", 'pytest -k "a \\" ; b"', "pytest >log 2>&1", "time pytest"]) assert.equal(exit(command), "ok", command);

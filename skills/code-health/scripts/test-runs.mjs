@@ -351,7 +351,8 @@ function testsOf(command, rows, cwd, context) {
   const steps = commandSteps(command, cwd).map((step) => inFolder(step, cwd));
   const others = context.flatMap((c) => commandSteps(c.command, c.dir).map((step) => inFolder(step, c.dir)));
   const known = readRows(rows);
-  const found = steps.map((step) => testOf(step, known, [...steps, ...others]));
+  const lastGate = steps.findLastIndex((step) => isGateRunner(step.raw));
+  const found = steps.map((step, i) => (i < lastGate ? null : testOf(step, known, [...steps, ...others])));
   return { steps, tests: found.filter(Boolean), isLast: found.at(-1) !== null };
 }
 
