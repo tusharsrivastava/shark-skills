@@ -1,0 +1,12 @@
+
+---------
+Contracts
+---------
+
+Analyzed 7 files, 0 dependencies.
+---------------------------------
+
+Web over domain over db KEPT
+Web does not touch db KEPT
+
+Contracts: 2 kept, 0 broken.

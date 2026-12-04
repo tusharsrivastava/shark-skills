@@ -12,33 +12,38 @@
  * Exit codes: 0 converted; 2 usage error or input that is not Lizard output.
  */
 import { readFileSync } from "node:fs";
+import { COMPLEXITY_DEFAULTS, isBlocking, overLimits } from "./limits.mjs";
+import { isMain } from "./main.mjs";
 
-export const DEFAULT_BUDGETS = { ccnWarn: 10, ccnBlock: 20, nlocWarn: 60, paramsWarn: 5 };
 
+/** The rows of a CSV text. A quoted cell can hold a comma, a doubled quote and a line break. Blank lines are skipped. */
 function csvRows(text) {
   const rows = [];
-  for (const line of text.split(/\r?\n/)) {
-    if (!line.trim()) continue;
-    const cells = [];
-    let cur = "";
-    let q = false;
-    for (let i = 0; i < line.length; i++) {
-      const c = line[i];
-      if (q) {
-        if (c === '"' && line[i + 1] === '"') {
-          cur += '"';
-          i++;
-        } else if (c === '"') q = false;
-        else cur += c;
-      } else if (c === '"') q = true;
-      else if (c === ",") {
-        cells.push(cur);
-        cur = "";
-      } else cur += c;
-    }
+  let cells = [];
+  let cur = "";
+  let q = false;
+  const endRow = () => {
     cells.push(cur);
-    rows.push(cells);
+    if (cells.length > 1 || cur.trim()) rows.push(cells);
+    cells = [];
+    cur = "";
+  };
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (q) {
+      if (c === '"' && text[i + 1] === '"') {
+        cur += '"';
+        i++;
+      } else if (c === '"') q = false;
+      else cur += c;
+    } else if (c === '"') q = true;
+    else if (c === ",") {
+      cells.push(cur);
+      cur = "";
+    } else if (c === "\n") endRow();
+    else if (c !== "\r") cur += c;
   }
+  endRow();
   return rows;
 }
 
@@ -51,6 +56,71 @@ const paramsOf = (sig) => {
 const xmlUnescape = (s) =>
   s.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, "&");
 
+/** The XML format (`--xml`): no end line and no parameter count. */
+function parseXml(t) {
+  const fnBlock = t.match(/<measure type="Function">([\s\S]*?)<\/measure>/);
+  if (!fnBlock) return [];
+  const labels = [...fnBlock[1].matchAll(/<label>([^<]*)<\/label>/g)].map((m) => m[1].toLowerCase());
+  const out = [];
+  for (const m of fnBlock[1].matchAll(/<item name="([^"]*)">([\s\S]*?)<\/item>/g)) {
+    const at = xmlUnescape(m[1]).match(/^(.*) at (.*):(\d+)$/);
+    if (!at) continue;
+    const values = [...m[2].matchAll(/<value>([^<]*)<\/value>/g)].map((v) => Number(v[1]));
+    out.push({
+      file: clean(at[2]),
+      name: at[1].replace(/\s*\((?:\.\.\.|[^()]*)\)\s*$/, "").trim() || at[1],
+      start: Number(at[3]),
+      end: Number(at[3]),
+      ccn: values[labels.indexOf("ccn")] ?? 0,
+      nloc: values[labels.indexOf("ncss")] ?? 0,
+      // the XML format writes each signature as "(...)": the parameter count is not in it
+      params: /\(\.\.\.\)\s*$/.test(at[1]) ? 0 : paramsOf(at[1]),
+    });
+  }
+  return out;
+}
+
+/** The warnings format (`-w`). */
+const parseWarnings = (t) =>
+  [...t.matchAll(/^(.+?):(\d+): warning: (.+?) has (\d+) NLOC, (\d+) CCN, \d+ token, (\d+) PARAM, (\d+) length/gm)].map((m) => ({
+    file: clean(m[1]),
+    name: m[3].replace(/@.*$/, ""),
+    start: Number(m[2]),
+    end: Number(m[2]) + Number(m[7]) - 1,
+    ccn: Number(m[5]),
+    nloc: Number(m[4]),
+    params: Number(m[6]),
+  }));
+
+/** The default table format. */
+const parseTable = (t) =>
+  [...t.matchAll(/^\s*(\d+)\s+(\d+)\s+\d+\s+(\d+)\s+\d+\s+(.+)@(\d+)-(\d+)@(.+?)\s*$/gm)].map((m) => ({
+    file: clean(m[7]),
+    name: m[4].trim(),
+    start: Number(m[5]),
+    end: Number(m[6]),
+    ccn: Number(m[2]),
+    nloc: Number(m[1]),
+    params: Number(m[3]),
+  }));
+
+/** The CSV format (`--csv`); null when a row is not one. */
+function parseCsv(t) {
+  const rows = csvRows(t);
+  if (!rows.length) return /no function|^\s*$/i.test(t) ? [] : null;
+  const body = /^nloc$/i.test(rows[0][0]?.trim()) ? rows.slice(1) : rows;
+  if (body.some((r) => r.length < 11 || !/^\d+$/.test(r[0].trim()))) return null;
+  return body.map((r) => ({
+    file: clean(r[6]),
+    name: r[7],
+    start: Number(r[9]),
+    end: Number(r[10]),
+    ccn: Number(r[1]),
+    nloc: Number(r[0]),
+    params: Number(r[3]),
+  }));
+}
+
 /**
  * Parses Lizard output.
  *
@@ -58,73 +128,10 @@ const xmlUnescape = (s) =>
  *   The functions, or null when the text is not Lizard output.
  */
 export function parseLizard(text) {
-  const t = String(text ?? "");
-  if (/<cppncss/.test(t)) {
-    const out = [];
-    const fnBlock = t.match(/<measure type="Function">([\s\S]*?)<\/measure>/);
-    if (!fnBlock) return out;
-    const labels = [...fnBlock[1].matchAll(/<label>([^<]*)<\/label>/g)].map((m) => m[1].toLowerCase());
-    const iN = labels.indexOf("ncss");
-    const iC = labels.indexOf("ccn");
-    for (const m of fnBlock[1].matchAll(/<item name="([^"]*)">([\s\S]*?)<\/item>/g)) {
-      const name = xmlUnescape(m[1]);
-      const at = name.match(/^(.*) at (.*):(\d+)$/);
-      if (!at) continue;
-      const values = [...m[2].matchAll(/<value>([^<]*)<\/value>/g)].map((v) => Number(v[1]));
-      out.push({
-        file: clean(at[2]),
-        name: at[1].replace(/\s*\((?:\.\.\.|[^()]*)\)\s*$/, "").trim() || at[1],
-        start: Number(at[3]),
-        end: Number(at[3]),
-        ccn: values[iC] ?? 0,
-        nloc: values[iN] ?? 0,
-        // the XML format writes each signature as "(...)": the parameter count is not in it
-        params: /\(\.\.\.\)\s*$/.test(at[1]) ? 0 : paramsOf(at[1]),
-      });
-    }
-    return out;
-  }
-  const warn = [...t.matchAll(/^(.+?):(\d+): warning: (.+?) has (\d+) NLOC, (\d+) CCN, \d+ token, (\d+) PARAM, (\d+) length/gm)];
-  if (warn.length) {
-    return warn.map((m) => ({
-      file: clean(m[1]),
-      name: m[3].replace(/@.*$/, ""),
-      start: Number(m[2]),
-      end: Number(m[2]) + Number(m[7]) - 1,
-      ccn: Number(m[5]),
-      nloc: Number(m[4]),
-      params: Number(m[6]),
-    }));
-  }
-  const table = [...t.matchAll(/^\s*(\d+)\s+(\d+)\s+\d+\s+(\d+)\s+\d+\s+(.+)@(\d+)-(\d+)@(.+?)\s*$/gm)];
-  if (table.length) {
-    return table.map((m) => ({
-      file: clean(m[7]),
-      name: m[4].trim(),
-      start: Number(m[5]),
-      end: Number(m[6]),
-      ccn: Number(m[2]),
-      nloc: Number(m[1]),
-      params: Number(m[3]),
-    }));
-  }
-  const rows = csvRows(t);
-  if (!rows.length) return /no function|^\s*$/i.test(t) ? [] : null;
-  const body = /^nloc$/i.test(rows[0][0]?.trim()) ? rows.slice(1) : rows;
-  const out = [];
-  for (const r of body) {
-    if (r.length < 11 || !/^\d+$/.test(r[0].trim())) return null;
-    out.push({
-      file: clean(r[6]),
-      name: r[7],
-      start: Number(r[9]),
-      end: Number(r[10]),
-      ccn: Number(r[1]),
-      nloc: Number(r[0]),
-      params: Number(r[3]),
-    });
-  }
-  return out;
+  // `-Eduplicate` prints its blocks after the functions: they are not functions.
+  const t = String(text ?? "").split(/^Duplicates\s*$/m)[0];
+  if (/<cppncss/.test(t)) return parseXml(t);
+  return [parseWarnings(t), parseTable(t)].find((found) => found.length) ?? parseCsv(t);
 }
 
 /** Whether `text` looks like any Lizard output format. */
@@ -137,22 +144,16 @@ export function isLizard(text) {
 }
 
 /** The over-budget results for one function, as absolute checks (no baseline). */
-export function overBudget(fn, budgets = DEFAULT_BUDGETS) {
-  const out = [];
-  if (fn.ccn > budgets.ccnWarn) {
-    out.push({
-      ruleId: "cx-ccn",
-      level: fn.ccn > budgets.ccnBlock ? "error" : "warning",
-      text: `\`${fn.name}\` ccn ${fn.ccn} (budget ${budgets.ccnWarn}).`,
-    });
-  }
-  if (fn.nloc > budgets.nlocWarn) out.push({ ruleId: "cx-nloc", level: "warning", text: `\`${fn.name}\` nloc ${fn.nloc} (budget ${budgets.nlocWarn}).` });
-  if (fn.params > budgets.paramsWarn) out.push({ ruleId: "cx-params", level: "warning", text: `\`${fn.name}\` has ${fn.params} parameters (budget ${budgets.paramsWarn}).` });
-  return out;
+export function overBudget(fn, budgets = COMPLEXITY_DEFAULTS) {
+  return overLimits(fn, budgets).map(({ rule, field, value, budget }) => ({
+    ruleId: rule,
+    level: rule === "cx-ccn" && isBlocking(fn, budgets) ? "error" : "warning",
+    text: field === "params" ? `\`${fn.name}\` has ${value} parameters (budget ${budget}).` : `\`${fn.name}\` ${field} ${value} (budget ${budget}).`,
+  }));
 }
 
 /** Lizard functions to one SARIF log. */
-export function lizardToSarif(functions, budgets = DEFAULT_BUDGETS) {
+export function lizardToSarif(functions, budgets = COMPLEXITY_DEFAULTS) {
   const results = [];
   for (const fn of functions) {
     for (const r of overBudget(fn, budgets)) {
@@ -186,8 +187,8 @@ export function lizardToSarif(functions, budgets = DEFAULT_BUDGETS) {
 }
 
 function main(argv) {
-  const budgets = { ...DEFAULT_BUDGETS };
-  const flags = { "--ccn": "ccnWarn", "--ccn-block": "ccnBlock", "--nloc": "nlocWarn", "--params": "paramsWarn" };
+  const budgets = { ...COMPLEXITY_DEFAULTS };
+  const flags = { "--ccn": "ccn.warn", "--ccn-block": "ccn.block", "--nloc": "nloc.warn", "--params": "params.warn" };
   let file = null;
   for (let i = 0; i < argv.length; i++) {
     if (flags[argv[i]]) {
@@ -218,4 +219,4 @@ function usage() {
   return 2;
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) process.exit(main(process.argv.slice(2)));
+if (isMain(import.meta.url)) process.exit(main(process.argv.slice(2)));

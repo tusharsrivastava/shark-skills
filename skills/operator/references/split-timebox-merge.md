@@ -67,7 +67,7 @@ the contract.
 
 1. One merge for each round, or for each batch of patches, by `shark:lead-engineer` with `shark:lead-merge`.
    Put `shark:merge-audit` next to it when each merge needs an independent check.
-2. The lead runs the fast path once: `gate:fast` (lint, types, import contracts, unit tests, wiring smoke tests),
+2. The lead runs the fast path once, with the gate runner: `gate:fast` (lint, types, import contracts, unit tests, wiring smoke tests),
    5 minutes at most. It must pass before any costly run.
 3. The lead runs the test folders and the architecture tests once for each batch.
 4. The merge writes one blocker table: blocker, `file:line`, cause, lane for the next round. The next round

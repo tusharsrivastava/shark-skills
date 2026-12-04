@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: ts-jotai-p5
+context:
+  scaffold_script: setup.sh

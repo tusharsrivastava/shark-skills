@@ -1,12 +1,16 @@
 #!/bin/sh
 # Installs the tools of shark into the shark tool folder (the plugin data folder), the same on each machine.
 #
-#   sh install-tools.sh --dir <tool folder> <tool>...      tools: opengrep, lizard, debugpy
+#   sh install-tools.sh --dir <tool folder> <tool>...      tools: opengrep, lizard, debugpy, bandit, typst
 #
 # opengrep  <dir>/bin/opengrep: the release binary, SHA-256 checked (install-opengrep.sh). Never the PyPI name.
 # lizard    <dir>/venv: a virtual environment with the pinned Lizard, hash checked (requirements/lizard.txt).
 # debugpy   <dir>/debugpy: the pinned pure-Python debugpy, hash checked (requirements/debugpy.txt). Each project
 #           interpreter loads it through PYTHONPATH, so it never goes into the project environment.
+# bandit    <dir>/venv: the pinned bandit with its SARIF writer and each dependency, hash checked
+#           (requirements/bandit.txt). It needs Python 3.10 or later in that venv.
+# typst     <dir>/bin/typst: the release binary, SHA-256 checked (install-typst.sh). Only the shark-overdrive
+#           reader (Claude Code) uses it, to typeset documents.
 #
 # It needs only python3 (3.9 or later) with the venv module, and never uses sudo or the system site-packages. A
 # Python that is "externally managed" (PEP 668) is not a problem: nothing installs into it.
@@ -18,12 +22,12 @@ tools=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --dir) dir="${2:-}"; shift 2 ;;
-    opengrep|lizard|debugpy) tools="$tools $1"; shift ;;
-    *) echo "install-tools: unknown argument $1. Usage: install-tools.sh --dir <tool folder> opengrep|lizard|debugpy..." >&2; exit 2 ;;
+    opengrep|lizard|debugpy|bandit|typst) tools="$tools $1"; shift ;;
+    *) echo "install-tools: unknown argument $1. Usage: install-tools.sh --dir <tool folder> opengrep|lizard|debugpy|bandit|typst..." >&2; exit 2 ;;
   esac
 done
 if [ -z "$dir" ] || [ -z "$tools" ]; then
-  echo "install-tools: usage: install-tools.sh --dir <tool folder> opengrep|lizard|debugpy..." >&2
+  echo "install-tools: usage: install-tools.sh --dir <tool folder> opengrep|lizard|debugpy|bandit|typst..." >&2
   exit 2
 fi
 mkdir -p "$dir"
@@ -56,6 +60,19 @@ for tool in $tools; do
     opengrep)
       # The tool folder needs no PATH entry: shark puts it first on PATH when it runs an analyzer.
       out="$(sh "$here/../../code-health/scripts/install-opengrep.sh" "$dir/bin")" || exit 1
+      printf '%s\n' "$out" | grep -v " to PATH$" || true
+      ;;
+    bandit)
+      venv
+      if ! "$dir/venv/bin/python" -c 'import sys; sys.exit(0 if sys.version_info >= (3, 10) else 1)'; then
+        echo "install-tools: bandit needs Python 3.10 or later, but $("$dir/venv/bin/python" --version 2>&1) made the shark virtual environment. Remove $dir/venv and run again with a newer python3." >&2
+        exit 1
+      fi
+      pip_install "$here/requirements/bandit.txt"
+      echo "install-tools: installed $("$dir/venv/bin/bandit" --version | head -n 1) at $dir/venv/bin/bandit"
+      ;;
+    typst)
+      out="$(sh "$here/install-typst.sh" "$dir/bin")" || exit 1
       printf '%s\n' "$out" | grep -v " to PATH$" || true
       ;;
     lizard)

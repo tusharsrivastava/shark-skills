@@ -31,6 +31,16 @@ describe("read and flatten", () => {
   test("one finding for each rule and line", () => {
     assert.equal(flatten(log([result("r", "a.py", 3), result("r", "a.py", 3), result("r", "a.py", 4)])).length, 2);
   });
+  test("fills the record from the rule: ruleIndex lookup, help, message fallback, shark data, bad level", () => {
+    const rules = [{ id: "r0", shortDescription: { text: " short " }, help: { text: " h " } }, { id: "r1", fullDescription: { text: "full" } }];
+    const run = { tool: { driver: { name: "OpenGrep", rules } }, results: [{ ruleIndex: 1, level: "bogus", properties: { shark: { a: 1 } } }, { ruleId: "r0" }] };
+    assert.deepEqual(flatten({ runs: [run] }), [
+      { tool: "opengrep", ruleId: "r1", level: "warning", file: "", line: 0, message: "", help: "full", shark: { a: 1 } },
+      { tool: "opengrep", ruleId: "r0", level: "warning", file: "", line: 0, message: "short", help: "h" },
+    ]);
+    assert.deepEqual(flatten({ runs: [{ results: [{}] }] }).map((f) => [f.tool, f.ruleId]), [["unknown", "unknown"]]);
+    assert.deepEqual(flatten(null), []);
+  });
   test("rule display names and categories", () => {
     assert.equal(displayRule("shark.rules.sec-sql-string-concat"), "sec/sql-string-concat");
     assert.equal(displayRule("cx-ccn"), "cx/ccn");

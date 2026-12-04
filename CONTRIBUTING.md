@@ -59,7 +59,8 @@ plugin. An MCP server goes in `.mcp.json`.
 1. Write the file in `agents/` or `skills/`.
 2. Add one line to the Reference section of `README.md`.
 3. Test it with `claude --plugin-dir <kit folder>` in a project that has a filled `AGENTS.md`.
-4. Raise the `version` in `.claude-plugin/plugin.json`.
+4. Raise the `version` in `.claude-plugin/plugin.json` and in `mods/shark-overdrive/.claude-plugin/plugin.json` to the
+   same number. The release tag (`v<version>`) is that number too. A test in `hooks/agreement.test.mjs` compares them.
 
 ## Commits and pull requests
 

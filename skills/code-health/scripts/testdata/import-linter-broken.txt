@@ -1,0 +1,57 @@
+
+╔══╗─────────▶╔╗ ╔╗      ╔╗◀───┐
+╚╣╠╝◀─────┐  ╔╝╚╗║║────▶╔╝╚╗   │
+ ║║   ╔══╦══╦╩╗╔╝║║  ╔╦═╩╗╔╝╔═╦══╗
+ ║║╔══╣╔╗║╔╗║╔╣║ ║║ ╔╬╣╔╗║║ ║│║╔═╝
+╔╣╠╣║║║╚╝║╚╝║║║╚╗║╚═╝║║║║║╚╗║═╣║
+╚══╩╩╩╣╔═╩══╩╝╚═╝╚═══╩╩╝╚╩═╩╩═╩╝
+  └──▶║║                    ▲ 
+      ╚╝────────────────────┘
+
+
+---------
+Contracts
+---------
+
+Analyzed 7 files, 3 dependencies.
+---------------------------------
+
+Web over domain over db BROKEN
+Web does not touch db BROKEN
+
+Contracts: 0 kept, 2 broken.
+
+
+----------------
+Broken contracts
+----------------
+
+Web over domain over db
+-----------------------
+
+app.db is not allowed to import app.web:
+
+- app.db.repo -> app.web.views (l.1)
+
+
+app.domain is not allowed to import app.web:
+
+- app.domain.model -> app.web.views (l.1)
+
+
+app.db is not allowed to import app.domain:
+
+- app.db.repo -> app.domain.model (l.2)
+
+
+Web does not touch db
+---------------------
+
+app.db is not allowed to import app.web:
+
+-   app.db.repo -> app.domain.model (l.2)
+    app.domain.model -> app.web.views (l.1)
+
+-   app.db.repo -> app.web.views (l.1)
+
+

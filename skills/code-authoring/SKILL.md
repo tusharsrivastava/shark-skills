@@ -1,6 +1,6 @@
 ---
 name: code-authoring
-description: The rules for writing production code and tests that shark:code-writer and shark:lead-engineer share - regression safety with a test baseline, scope, test first, introspectability, logging and comments. Use before you write or correct code.
+description: The rules for writing production code and tests that shark:code-writer and shark:lead-engineer share - regression safety with a test baseline, scope, test first, introspectability, logging, comments, and existing code as input. Use before you write or correct code.
 ---
 
 # Code authoring
@@ -134,7 +134,9 @@ the item works. Write these parts, in this order, and nothing more:
   conditions of an `unsafe` item. One sentence each.
 - A private helper gets no doc comment, unless its name and signature do not give its purpose. Then write only the
   description sentence.
-- Use the doc-comment syntax of the language and of the project (for example Google or NumPy sections).
+- Use the doc-comment syntax of the language and of the project (for example Google or NumPy sections). When the
+  project has no doc comments yet, use the shape of the reference sample of the language below (Google sections for
+  Python): `Args:`, `Returns:`, `Raises:` and `Example:` with a doctest, in that order.
 - Every sentence follows ASD-STE100 (the output style `shark:asd-ste100`): 20 words or fewer, the active voice, the
   approved words, one idea in each sentence, no semicolons. A parameter line can start with a noun phrase ("The
   amount in major units, as a decimal string."); each sentence after it is a full sentence.
@@ -238,3 +240,17 @@ def convert_to_cents(amount, currency):
   `// eslint-disable-next-line ...`, a shebang) and a license header that the project needs.
 - Do not delete a comment that exists. If your change makes a comment wrong, correct it.
 - If AGENTS.md has a different comment rule, AGENTS.md wins.
+
+## 7. Existing code is input
+
+The code in the repository is the input of each new change. Bad input gives bad output: new code that builds on code
+with design defects copies them, and each generation adds to the pile.
+
+1. **Know the defects first.** Before you plan, find the design and architecture defects of the code that you touch
+   (code-health findings, the Queue, review notes, your own read). Plan the change so that this code is better after
+   it. Never copy a defect into new code. A fix outside the scope goes to the Backlog or the Queue, and into the
+   report.
+2. **Lines are a cost, not an asset.** Each line must be read, tested and kept. When the same logic fits in fewer
+   lines, use fewer, but only when the complexity (`ccn`) does not go up and a reader understands it as fast.
+3. **Improve in small steps, all the time.** Each change leaves the code it touches a little better, so that the next
+   change gets better input.

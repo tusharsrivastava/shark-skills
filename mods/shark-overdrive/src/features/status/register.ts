@@ -1,0 +1,133 @@
+import { refreshBoardIfOpen } from '../board/open'
+import { facts } from '../session-facts'
+import { operatorMarked } from './operator'
+import { prettyModel } from '../../model/format'
+import { readTips } from '../../kit/tips'
+import { pastFor, verbFor } from '../../model/words'
+import { RESET, sgr } from '../../ui/ansi'
+import { ACCENT, AMBER, CORAL, MUTED, STEEL, TRACK } from '../../ui/palette'
+import type { EngineInterface, On } from 'claude-code'
+export type StatusLineMode = 'shark' | 'shark+command' | 'command'
+type StatusOptions = { statusLine: StatusLineMode; spinnerVerbs: boolean; tips: boolean }
+
+let contextPercent: number | undefined
+const COMPACT_REDRAW_MS = 500
+
+const modeText = () => {
+  if (!facts.operatorOn) return `${sgr(MUTED)}operator off${RESET}`
+  if (facts.sharkAgents > 0) return `${sgr(AMBER)}mode:orchestrated · ${facts.sharkAgents} lane${facts.sharkAgents === 1 ? '' : 's'}${RESET}`
+  return `${sgr(STEEL)}mode:direct${RESET}`
+}
+
+const contextBar = () => {
+  const label = `${sgr(MUTED)}ctx${RESET}`
+  if (contextPercent === undefined) return `${label} ${sgr(TRACK)}${'─'.repeat(10)}${RESET}`
+  const minCellsOnceUsed = contextPercent > 0 ? 1 : 0
+  const filled = Math.min(10, Math.max(minCellsOnceUsed, Math.round(contextPercent / 10)))
+  const colour = contextPercent >= 80 ? CORAL : contextPercent >= 50 ? AMBER : ACCENT
+  return `${label} ${sgr(colour)}${'━'.repeat(filled)}${sgr(TRACK)}${'─'.repeat(10 - filled)}${RESET} ${sgr(colour)}${contextPercent}%${RESET}`
+}
+
+const VERB_MS = 4000
+let verbStep = 0
+let verbTimer: { cancel: () => void } | undefined
+
+let modelName: string | undefined
+let costUsd: number | undefined
+
+const modelText = () => (modelName === undefined ? '' : `  ${sgr(STEEL)}${prettyModel(modelName)}${RESET}`)
+const costText = () => (costUsd === undefined ? '' : `  ${sgr(MUTED)}$${costUsd.toFixed(2)}${RESET}`)
+
+const markText = () =>
+  `${sgr(ACCENT)}▲ shark${RESET}  ${modeText()}  ${contextBar()}${modelText()}${costText()}`
+
+let tips: string[] = []
+let tipIndex = 0
+
+/** Reads the tips from the kit for the session. */
+export async function startTips($: EngineInterface) {
+  tips = await readTips($)
+}
+
+/** Registers the status line, the spinner words, the tips and the session facts that the status line shows. */
+export const registerStatus = (on: On, cfg: StatusOptions) => {
+  if (cfg.statusLine !== 'command') on('ui.render', { component: 'StatusLine' }, async ($, e, next) => {
+    try {
+      const { context, cost } = await $.session.usage()
+      contextPercent = context.percent
+      if (cost !== undefined) costUsd = cost.usd
+      modelName = await $.session.model()
+    } catch {}
+    const mark = markText()
+    const text = cfg.statusLine === 'shark+command' && e.props.text !== null ? `${mark}  ${e.props.text}` : mark
+    return next({ ...e, props: { ...e.props, text } })
+  })
+
+  on('session.compact', async ($, e, next) => {
+    const done = await next(e)
+    $.clock.after(COMPACT_REDRAW_MS, () => $.ui.invalidate('ui.render'))
+    return done
+  })
+
+  on('turn.start', ($, e, next) => {
+    if (e.agentId === undefined) {
+      facts.working = true
+      $.ui.invalidate('ui.render')
+    }
+    if (cfg.spinnerVerbs && e.agentId === undefined) {
+      verbTimer?.cancel()
+      verbTimer = $.clock.every(VERB_MS, () => {
+        verbStep += 1
+        $.ui.invalidate('ui.render')
+      })
+    }
+    return next(e)
+  })
+
+  on('turn.complete', async ($, e, next) => {
+    const done = await next(e)
+    if (e.agentId === undefined) {
+      if (!facts.operatorOn) facts.operatorOn = await operatorMarked($)
+      facts.working = false
+      verbTimer?.cancel()
+      verbTimer = undefined
+      await refreshBoardIfOpen($)
+    }
+    $.ui.invalidate('ui.render')
+    return done
+  })
+
+  on('session.state', ($, e, next) => {
+    facts.needsYou = e.status === 'waiting' ? (e.waitingFor ?? 'input needed') : null
+    $.ui.invalidate('ui.render')
+    return next(e)
+  }).catch(($, e, next) => next(e))
+
+  on('skill.prompt', async ($, e, next) => {
+    if (e.skill === 'shark:operator' || (e.pluginName === 'shark' && e.skill.endsWith('operator'))) {
+      facts.operatorOn = true
+      facts.manualOperator = await $.session.id()
+      $.ui.invalidate('ui.render')
+    }
+    return next(e)
+  })
+
+  if (cfg.spinnerVerbs) on('ui.render', { component: 'Spinner' }, ($, e, next) =>
+    next({ ...e, props: { ...e.props, word: verbFor(e.props.word, verbStep) } }),
+  )
+
+  if (cfg.spinnerVerbs) on('ui.render', { component: 'TurnDuration' }, ($, e, next) =>
+    next({ ...e, props: { ...e.props, word: pastFor(e.props.word) } }),
+  )
+
+  on('ui.render', { component: 'PromptHint' }, ($, e, next) =>
+    next({ ...e, props: { ...e.props, tail: '▲ shark' } }),
+  )
+
+  if (cfg.tips) on('ui.tip', () => {
+    if (tips.length === 0) return { id: null }
+    const at = tipIndex % tips.length
+    tipIndex += 1
+    return { id: `shark-rule-${at}`, text: tips[at] ?? tips[0]! }
+  })
+}

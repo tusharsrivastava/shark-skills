@@ -215,5 +215,10 @@ pyrightconfig.json
 # Claude Code local state: session data, history, credentials, debugger log
 .claude/
 .config/
+# Rows and budgets of this machine (shark:code-health reads them over AGENTS.md)
+AGENTS.local.md
+CLAUDE.local.md
+# This machine's code-health rows (shark:code-health). The rest of .shark/ (rules, baseline) is committed.
+.shark/local/
 *.log
 evals/results/

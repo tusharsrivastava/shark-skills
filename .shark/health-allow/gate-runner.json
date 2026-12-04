@@ -1,0 +1,10 @@
+{
+ "allow": [
+  {
+   "id": "767ea49e5880",
+   "reason": "readTestSteps takes context as its sixth positional argument: the signature is fixed by the closed spec of the gate runner",
+   "at": "2026-12-04T09:03:43.241Z",
+   "lane": "gate-runner"
+  }
+ ]
+}

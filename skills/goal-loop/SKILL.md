@@ -122,9 +122,9 @@ defect that fits none of the five goes to the owner as a question.
    differences that it may cause. Start the lanes with the lane header (`references/lane-header-template.md`).
    Timebox 20 minutes for a lane (AGENTS.md › Working rules §2), hard, with the automatic grace of 20 % and the
    rule to ask the operator for more.
-   A lane never runs the `bench` command: it checks only its files (`gate:scoped <paths>`).
+   A lane never runs the `bench` command: it checks only its files (`gate:scoped <paths>`, through the gate runner).
 3. **Merge.** One lead merges the round (`shark:lead-engineer` agent; for many branches, the `shark:lead-merge`
-   skill). It runs the fast path (`gate:fast`) once and writes one blocker table.
+   skill). It runs the fast path (`gate:fast`, through the gate runner) once and writes one blocker table.
 4. **Re-run.** Run Step 2 again on the merged head. Compare each scenario with the round before.
 
 ## Stop rules

@@ -45,6 +45,16 @@ current() {
   ' "$target"
 }
 
+# The block as a formatter cannot change it: no blank lines, table cells without padding, separator cells as ---. A
+# project formatter (Prettier) pads tables; the rules stay the same (T-20261204-708a).
+normalized() {
+  printf '%s\n' "$1" | awk '
+    /^[[:space:]]*$/ { next }
+    /^\|/ { gsub(/[[:space:]]*\|[[:space:]]*/, "|"); gsub(/\|:?-+:?/, "|---") }
+    { print }
+  '
+}
+
 mode="${1:-}"
 case "$mode" in
   -h | --help) usage; exit 0 ;;
@@ -58,7 +68,7 @@ case "$mode" in
     have="$(current "$target")"
     [ -n "$have" ] || { echo "working-rules: no block in $target"; exit 3; }
     want="$(block "$tmpl")"
-    if [ "$have" = "$want" ]; then
+    if [ "$(normalized "$have")" = "$(normalized "$want")" ]; then
       echo "working-rules: $target matches the template"
       exit 0
     fi
@@ -78,7 +88,7 @@ case "$mode" in
     want="$(block "$tmpl")"
     have="$(current "$target")"
     if [ -n "$have" ]; then
-      if [ "$have" = "$want" ]; then
+      if [ "$(normalized "$have")" = "$(normalized "$want")" ]; then
         echo "working-rules: $target has the block already"
         exit 0
       fi

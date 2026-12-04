@@ -1,12 +1,12 @@
 #!/usr/bin/env node
 // Before `gh pr create`: when a commit of the branch changes many files, ask the user before the pull request opens.
 // One reason can touch many files (a rename), so the hook asks; it does not refuse. Lock files and pure renames do
-// not count. SHARK_WIDE_COMMIT_FILES sets the limit (default 6; 0 turns the hook off).
+// not count. SHARK_WIDE_COMMIT_FILES sets the limit (default 6; 0 turns the hook off). In a folder that the command does
+// not give (`cd "$WT"`), the branch of the session folder is checked. Not seen: the forms that hooks/stale-checks.mjs lists.
 import { execFileSync } from "node:child_process";
-import { isAbsolute, resolve } from "node:path";
 import { DEFAULT_MAX, wideCommits } from "../skills/commit-blocks/scripts/split-check.mjs";
-
-const PR_CREATE = /(^|[\s;&|(])gh\s+pr\s+create(\s|$)/;
+import { isMain } from "../skills/code-health/scripts/main.mjs";
+import { gitStepsOf, namedBase, shellStepsOf } from "./git-steps.mjs";
 
 function git(args, cwd) {
   return execFileSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
@@ -20,8 +20,16 @@ function tryGit(args, cwd) {
   }
 }
 
-export function baseOf(command, cwd) {
-  const named = command.match(/--base(?:=|\s+)["']?([^\s"']+)/)?.[1];
+/**
+ * Gives the commit where a branch starts.
+ *
+ * @param {ReturnType<typeof gitStepsOf>} steps The steps whose `gh pr create --base` names the base branch.
+ * @param {string} cwd The folder of the repository.
+ * @returns {string} The commit, empty when there is none.
+ */
+export function baseOf(steps, cwd) {
+  const named = namedBase(steps);
+  if (named === null) return "";
   const candidates = named
     ? [`origin/${named}`, named]
     : [tryGit(["symbolic-ref", "--short", "refs/remotes/origin/HEAD"], cwd), "origin/main", "origin/master", "main", "master"];
@@ -32,36 +40,40 @@ export function baseOf(command, cwd) {
   return "";
 }
 
-/**
- * The folder where `gh pr create` runs: the last `cd <dir>` before it in the command, else the session folder. In a
- * multi-repo workspace the session folder is the workspace, and the agent changes into a repository first.
- */
-export function dirOf(command, cwd) {
-  const head = command.slice(0, command.search(PR_CREATE) + 1);
-  let dir = cwd;
-  for (const m of head.matchAll(/(?:^|[;&|(]\s*)cd\s+(?:"([^"]+)"|'([^']+)'|([^\s;&|)]+))/g)) {
-    const target = m[1] ?? m[2] ?? m[3];
-    if (target.startsWith("$") || target.startsWith("~") || target === "-") continue;
-    dir = isAbsolute(target) ? target : resolve(dir, target);
-  }
-  return dir;
+/** Added to the reason when the folder of the command is not known: the branch of the session folder was checked. */
+const UNKNOWN_FOLDER = " The folder of this command is not known, so this is the branch of the session folder: run it with a literal path, or approve.";
+
+/** The limit of files of a commit, or null when the hook is off. */
+function maxFiles(env) {
+  const max = Number(env.SHARK_WIDE_COMMIT_FILES ?? DEFAULT_MAX);
+  return Number.isFinite(max) && max > 0 ? max : null;
 }
 
-export function decide(input, env = process.env) {
-  const command = input?.tool_input?.command;
-  if (input?.tool_name !== "Bash" || typeof command !== "string" || !PR_CREATE.test(command)) return null;
-  const max = Number(env.SHARK_WIDE_COMMIT_FILES ?? DEFAULT_MAX);
-  if (!Number.isFinite(max) || max <= 0) return null;
-  const cwd = dirOf(command, input.cwd || process.cwd());
-  const base = baseOf(command, cwd);
-  if (!base) return null;
-  const wide = wideCommits(cwd, base, max);
+/** The question for one `gh pr create` step, or null. */
+function wideReason(step, session, max) {
+  const cwd = step.dir ?? session;
+  const base = baseOf([step], cwd);
+  const wide = base ? wideCommits(cwd, base, max) : [];
   if (!wide.length) return null;
   const list = wide.map((w) => `${w.sha} (${w.files} files) ${w.subject}`).join("; ");
   return (
     `shark: ${wide.length} commit(s) of this branch change ${max} or more files: ${list}. A wide commit often holds ` +
-    `more than one reason. Split it with shark:commit-blocks (split after the fact), or approve if it has one reason.`
+    `more than one reason. Split it with shark:commit-blocks (split after the fact), or approve if it has one reason.` +
+    (step.dir === null ? UNKNOWN_FOLDER : "")
   );
+}
+
+export function decide(input, env = process.env) {
+  const command = input?.tool_input?.command;
+  if (input?.tool_name !== "Bash" || typeof command !== "string") return null;
+  const max = maxFiles(env);
+  if (max === null) return null;
+  const session = input.cwd || process.cwd();
+  for (const step of gitStepsOf(shellStepsOf(command, session)).filter(({ kind }) => kind === "pr")) {
+    const reason = wideReason(step, session, max);
+    if (reason) return reason;
+  }
+  return null;
 }
 
 function main() {
@@ -85,4 +97,4 @@ function main() {
   });
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) main();
+if (isMain(import.meta.url)) main();

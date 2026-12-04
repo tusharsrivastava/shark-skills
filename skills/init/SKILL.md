@@ -9,7 +9,7 @@ This skill makes the project file of a repository follow the shark template, and
 shark hooks, guards and debugger need in this project. Run it one time for each project. Run it again after a kit
 update: a second run on an unchanged template changes nothing.
 
-The plugin loads its hooks (`deny-secrets`, `wide-commits`, `health-review`) and its MCP server (`mcp-debugger`) by
+The plugin loads its hooks (`deny-secrets`, `wide-commits`, `health-review`, `stale-checks`) and its MCP server (`mcp-debugger`) by
 itself. They work only when the project gives them what they read: the `## Secrets` lists, the `analyze:*` rows,
 the rules in `.shark/rules/`, a debug adapter for each language. The check script `doctor.mjs` (step 6) finds what is
 missing and gives the pinned fix for each item.
@@ -39,9 +39,10 @@ The template is `${CLAUDE_PLUGIN_ROOT}/AGENTS.md`. Read it first. It has three p
 4. **Show the change before you write it.** Show a short summary and the new sections. Write only after the user
    says yes.
 5. **Do not commit.** Tell the user which files changed. The commit is a decision of the user.
-6. **Install only after a yes, and only the commands that `doctor.mjs` prints.** They are pinned and hash checked,
-   and `install-tools.sh` puts Opengrep, Lizard and debugpy in the shark tool folder (the plugin data folder), the
-   same on each machine. Never install Opengrep from PyPI (a malicious package uses the name), never use `sudo`,
+6. **Install only after a yes, and only the commands that `doctor.mjs` prints.** Each command of the shark tool
+   folder is one command with no `&&`, pinned and hash checked: `install-tools.sh` puts Opengrep, Lizard, debugpy and
+   bandit in the plugin data folder, the same on each machine. A fix with another scope is pinned by version, not by
+   hash, and names its scope: `go install` of gosec writes to the user's GOPATH/bin. Never install Opengrep from PyPI (a malicious package uses the name), never use `sudo`,
    never use `--break-system-packages`, and never install a shark tool into the system Python or the project
    environment. A `machine` fix (for example the `python3-venv` package) is for the user to do. When the user says
    "do not install", list the commands and install nothing.
@@ -98,10 +99,10 @@ Read only the build and configuration files. Each value that you find is a sugge
 | Value | Where to look (examples for more than one stack) |
 | --- | --- |
 | Commands | `package.json` scripts, `Makefile`, `justfile`, `Taskfile.yml`, `pyproject.toml`, `tox.ini`, `noxfile.py`, `go.mod` with `go test`, `Cargo.toml`, the CI workflow files |
-| `gate:fast` | The fast checks of CI: lint, type check, unit tests. Not the integration tests. |
+| `gate:fast` | The fast checks of CI: lint, type check, unit tests. Not the integration tests. Take each step from a CI job; a `Makefile` or script target that no CI job runs is not a step (it can drift and fail on a clean tree). For `node --test`, suggest `--test-reporter=tap`: TAP prints the pass and fail counts last, so the side pane still counts a run that a `| tail` cut (doctor's "test summary" item). The kit runs the row with `node "${CLAUDE_PLUGIN_ROOT}/skills/code-health/scripts/health.mjs" gate fast`, which keeps the full output and decides by the exit code of each step (D-20261204-69da), so `go test ./...` needs no `-v`. **Run the row one time on the clean tree before you suggest it**, with the gate runner and its output visible (the 10-minute rule of `## Owner rules` applies: for a longer gate, ask first). If a step fails on the clean tree, leave it out of the row and name it in the summary with its error: a gate that fails before any change blocks every commit. |
 | `gate:full` | All the CI jobs, with the integration tests |
 | Architecture rules | An import-linter, dependency-cruiser, ESLint `no-restricted-imports` or depguard configuration; the top-level source folders |
-| Secrets | `.env.example`, `.gitignore` rules for env files, the loader (docker compose `env_file`, direnv, a settings module). Write "Enforced by: the shark hook `deny-secrets`", unless the project has its own hook. The hook always allows example files (`*.example`, `*.sample`, `*.template`), so agents can read the setting names. |
+| Secrets | `.env.example`, `.gitignore` rules for env files, the loader (docker compose `env_file`, direnv, a settings module). Write "Enforced by: the shark hook `deny-secrets`", unless the project has its own hook. The hook always allows example files (`*.example`, `*.sample`, `*.template`), so agents can read the setting names. To see which env files exist, list the names with `ls -a | grep -E '^[.]env'`: the hook refuses a wildcard on an env file name in any command, also in `ls`, and then the whole command does not run. |
 | Docs layout | The `docs/` tree, a decisions log, a handoff file |
 | Invariants | Do not guess. Suggest the template examples that fit the code (for example "Money" when the code has prices), and ask. |
 | Owner rules | Do not guess. Suggest the template defaults ("Push only when the owner asks", the 10-minute rule for long checks). |
@@ -126,16 +127,19 @@ starts each session. Look for:
 | A skill or agent whose job is to run the session (names such as `orchestrat*`, `conductor`, `loop`, `operator`, `workflow`) | `.claude/skills/`, `.claude/agents/`. Read its description. |
 
 If you find none, the `## Session harness` section gets the template default: "Invoke `/shark:operator` first,
-before the first answer."
+before the first answer.", with the marker line `shark-operator-start: on`.
 
 If you find one, ask the user which one leads. Put the question in the message of step 7. Name the orchestrator and
 quote the rule or file where you found it. Give these choices:
 
-| Choice | `## Session harness` text | The existing start rule |
-| --- | --- | --- |
-| **Theirs leads, shark on call** (recommended: it keeps the workflow that the team has) | "This project's session harness is `/x`. Use `/shark:operator` only when the user asks, or when `/x` hands work to it. The shark agents and skills stay available. Working rules §1 (How a session runs) apply only while `/shark:operator` runs; the other Working rules apply to all work." | Stays as it is. |
-| **shark leads** | "Invoke `/shark:operator` first, before the first answer. The operator may hand a task to `/x` when the task fits it." | Must change, so that there is one start rule. Show the exact old line and the new line, and change it only after a yes. |
-| **Split by mode** | "Use `/x` for <the work the user names>. Use `/shark:operator` for <the rest>. Ask the user when a request fits both." | Stays, if it does not say "always first". If it does, handle it as in "shark leads". |
+| Choice | `## Session harness` text | Marker line | The existing start rule |
+| --- | --- | --- | --- |
+| **Theirs leads, shark on call** (recommended: it keeps the workflow that the team has) | "This project's session harness is `/x`. Use `/shark:operator` only when the user asks, or when `/x` hands work to it. The shark agents and skills stay available. Working rules §1 (How a session runs) apply only while `/shark:operator` runs; the other Working rules apply to all work." | `shark-operator-start: off` | Stays as it is. |
+| **shark leads** | "Invoke `/shark:operator` first, before the first answer. The operator may hand a task to `/x` when the task fits it." | `shark-operator-start: on` | Must change, so that there is one start rule. Show the exact old line and the new line, and change it only after a yes. |
+| **Split by mode** | "Use `/x` for <the work the user names>. Use `/shark:operator` for <the rest>. Ask the user when a request fits both." | `shark-operator-start: off` | Stays, if it does not say "always first". If it does, handle it as in "shark leads". |
+
+Write the marker line on its own line, after the text, in the `## Session harness` section. The hook reads only this
+line: `on` loads the operator at each session start, `off` does not.
 
 When an existing `## Session harness` section names a harness, keep it. Do not ask again.
 
@@ -176,14 +180,16 @@ node "${CLAUDE_PLUGIN_ROOT:-<directory of this skill>/../..}/skills/init/scripts
 ```
 
 It finds the languages of the repository and checks each part. It installs and writes nothing. `/shark:doctor` runs
-the same script at any time.
+the same script at any time. Add `--overdrive` when this session has the shark-overdrive add-on (a tool
+`mcp__shark-overdrive__show_document`, also as a deferred tool): the script cannot see a mod that `--plugin-dir` loads.
 
 | Area | Items |
 | --- | --- |
 | debugger | The `mcp-debugger` server in the npm cache; `.claude/mcp-debugger.log` in `.gitignore`; the debug adapter of each language (Python: `debugpy` from the shark tool folder or the project environment; JS/TS: Node 18 or later; Go: Delve) |
-| tools | `python3` 3.9 or later with `venv`, only when Lizard or debugpy must be installed |
-| code-health | Opengrep (the fixed version or later) and Lizard; the starter rules for each language in `.shark/rules/`; the `analyze:file` and `analyze:full` rows; the baseline |
-| guards | The `## Secrets` lists (`deny-secrets`), the `## Invariants` rules (`shark:invariant-guard`), the `arch:check` row |
+| tools | `python3` 3.9 or later with `venv`, only when Lizard, debugpy or bandit must be installed (bandit needs 3.10 or later) |
+| code-health | Opengrep (the fixed version or later) and Lizard; the starter rules for each language in `.shark/rules/`; the `analyze:file` and `analyze:full` rows; the security analyzer of each main language (`security: <language>`: gosec for Go, bandit for Python, or "not checked" when shark has tested none); the baseline |
+| overdrive | In Claude Code, when the shark-overdrive add-on is not there: the offer to install it. When it is there: Typst for the reader, the fullscreen TUI (flicker-free mode, `"tui": "fullscreen"`) that the side pane and the reader are made for, and the settings of the add-on (Claude Code reads them from the user settings only) |
+| guards | The `## Secrets` lists (`deny-secrets`), the `## Invariants` rules (`shark:invariant-guard`), the `arch:check` row, the `.gitignore` line for `.shark/local/` (this machine's rows) |
 
 Each row has a status (`ok`, `warn`, `missing`, `fail`) and, when it is not ok, the fix and its scope. Exit code `0`:
 nothing missing. Exit code `1`: one or more items are missing or failed. Put the fixes in the message of step 7, in
@@ -191,7 +197,8 @@ three groups:
 
 1. **Installs** (each with its scope: the shark tool folder, the npm cache, the machine). The report of the script
    names the tool folder.
-2. **Files** that init adds: the starter rules in `.shark/rules/`, the `.gitignore` line.
+2. **Files** that init adds: the starter rules in `.shark/rules/`, the `.gitignore` lines (`.claude/mcp-debugger.log`,
+   `.shark/local/`). Never ignore all of `.shark/`: the rules and the baseline in it are committed.
 3. **Rows** that init adds to `## Commands`.
 
 A `warn` is not a blocker. Name it in the report (for example "no starter rules for Go: Lizard checks complexity
@@ -204,6 +211,17 @@ start a debug session in init.
 
 Send one message with every value that is still unknown, and the fixes of step 6. Use a table: section, item,
 suggested value, why. Recommend each fix. Use the answer for the rest of the run.
+
+When the `fullscreen TUI` row is a warn with a fix, add this question to the same message: "The shark-overdrive side
+pane and reader work best in Claude Code's fullscreen TUI (flicker-free mode, a research preview). Turn it on for this
+project on this machine?" Name the limits: the mouse selects text in Claude Code and not in the terminal, and iTerm2's
+`tmux -CC` mode stays classic unless `CLAUDE_CODE_NO_FLICKER=1` is set. A warn without a fix names an environment
+variable that the user set: name it in the report, and change nothing.
+
+When the script prints a `shark-overdrive` row (only in Claude Code, when the add-on is not there), offer it in the same
+message: "Install the optional shark-overdrive add-on (a side pane, a document reader, diagrams)?" It is optional, it goes
+to the user's plugins for every project, and it loads from the next session. With the offer, also ask the fullscreen
+question. In another agent there is no row, and you do not name the add-on.
 
 ### 8. Plan the Working rules block
 
@@ -222,7 +240,10 @@ Do not write the block in this step. Check the target with the script, and choos
 If the target already has a `## Working rules` section with no markers, do not add a second one. Show the
 difference against `working-rules.sh print`, and ask the user how to merge.
 
-The first Working rule says that the session harness runs first. The `## Session harness` section names it.
+The first Working rule says that the session harness runs first. The `## Session harness` section names it. When it
+has the line `shark-operator-start: on`, the kit hook `hooks/operator-start.mjs` loads the operator at each session start.
+The line `shark-operator-start: off` stops it. A section with no marker line starts it only when it holds the sentence
+"Invoke `/shark:operator` first" of the kit template.
 
 ### 9. Write, set up the tools, and check
 
@@ -240,9 +261,28 @@ The first Working rule says that the session harness runs first. The `## Session
    4. Change `.claude/settings.json` with the Edit tool (or the Write tool for a new file), not with a script, so
       that its other keys and its format stay the same.
    5. Add the starter rules with the command that step 6 named (`health.mjs rules add`: it copies the rules for the
-      languages of the project to `.shark/rules/` and keeps a rule file that exists). Add the `.gitignore` line
-      with the Edit tool (or the Write tool when there is no `.gitignore`).
-   6. Run the install commands that the user approved, one at a time, exactly as `doctor.mjs` printed them.
+      languages of the project to `.shark/rules/` and keeps a rule file that exists). Add the `.gitignore` lines that
+      step 6 named (`.claude/mcp-debugger.log`, `.shark/local/`) with the Edit tool (or the Write tool when there is no
+      `.gitignore`).
+   6. Run the install commands that the user approved, one at a time, exactly as `doctor.mjs` printed them. An
+      analyzer of a `security: <language>` item is optional: step 1 writes the rows without it. Add its command to the
+      rows with the Edit tool only after its install succeeded. When the install fails, leave the rows as they are and
+      name the language as not checked by that analyzer: a row with a tool that is not installed fails the smoke check,
+      and then there is no baseline.
+   7. When the user said yes to the shark-overdrive offer, its command is one of the installs of step 6; a failed install
+      changes nothing else. When the user said yes to the fullscreen question, set `"tui": "fullscreen"` in
+      `.claude/settings.local.json` with the Edit tool (the Write tool when the file does not exist; keep its other
+      keys), and tell the user: it applies from the next session; `/tui fullscreen` turns it on for every project;
+      `/tui default` turns it off. Never write it to `.claude/settings.json`: that would turn it on for the whole team.
+      Do not write the settings of the add-on itself (for example the board at start): they are in the user settings,
+      and the user sets them with `/shark-settings`.
+
+   8. When the project checks the format of Markdown or YAML (for example a Prettier, dprint or mdformat step in the
+      `gate:fast` row), run that formatter's write mode on the files that init wrote, and only on them: the target,
+      `.shark/rules/*.yaml`, `.gitignore` when the formatter covers it. Example: `npx prettier --write AGENTS.md
+      .shark/rules/*.yaml`. Never format the whole repository. Otherwise the project's format check fails on the
+      files of init, and the gate is red before the first change. `working-rules.sh check` ignores the table padding
+      that a formatter adds.
 
    Run one action in each Bash command; do not chain writes with `&&`. When a write or a command fails or is
    refused, stop only that item: keep its error for the report, and continue with the next item and with the
@@ -285,7 +325,11 @@ Report in ASD-STE100: outcome first. Name:
   - start a new session, so that Claude Code reads the new project file and the output style;
   - check the two lists in `## Secrets`: the `deny-secrets` hook of the kit reads them and refuses tool calls on those
     files;
-  - run `/shark:doctor` again after a new language or a new machine.
+  - run `/shark:doctor` again after a new language or a new machine;
+  - with shark-overdrive: `/shark-pane` opens the board, and `/shark-settings` can open it at each start (fullscreen,
+    144 columns or more) and change the icons to `plain` for a terminal without a Nerd Font;
+  - after an install of shark-overdrive: start a new session, then run `/shark:doctor` (it then checks Typst and the
+    settings of the add-on).
 
 Do not commit the files.
 

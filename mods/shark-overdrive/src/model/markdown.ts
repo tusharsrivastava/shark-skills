@@ -1,0 +1,224 @@
+/**
+ * Parses the Markdown subset that the reader draws: headings, paragraphs, lists, task lists, quotes, fenced code,
+ * pipe tables, rules, images on their own line, and inline bold, italic, code and links.
+ *
+ * @module
+ */
+
+export type Span = { text: string; style: 'plain' | 'bold' | 'italic' | 'code' | 'link' }
+export type ListItem = { text: string; depth: number; task: boolean | null }
+export type Block =
+  | { kind: 'heading'; level: number; text: string; num: string }
+  | { kind: 'para'; text: string }
+  | { kind: 'list'; ordered: boolean; items: ListItem[] }
+  | { kind: 'quote'; text: string }
+  | { kind: 'code'; lang: string; source: string }
+  | { kind: 'table'; header: string[]; rows: string[][] }
+  | { kind: 'image'; alt: string; src: string }
+  | { kind: 'rule' }
+
+export type Section = { num: string; title: string; level: number }
+
+const FENCE = /^(`{3,}|~{3,})\s*([\w-]*)/
+const HEADING = /^(#{1,6})\s+(.+?)\s*#*\s*$/
+const BULLET = /^(\s*)([-*+]|\d+[.)])\s+(.+)$/
+const TABLE_ROW = /^\s*\|.*\|\s*$/
+const TABLE_RULE = /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/
+const RULE = /^\s*(-{3,}|\*{3,}|_{3,})\s*$/
+const IMAGE = /^\s*!\[([^\]]*)\]\(([^)\s]+)(?:\s+"[^"]*")?\)\s*$/
+const TASK = /^\[([ xX])\]\s+/
+
+const cellsOf = (line: string) =>
+  line
+    .trim()
+    .replace(/^\|/, '')
+    .replace(/\|$/, '')
+    .split('|')
+    .map(c => c.trim())
+
+/** Splits text into inline spans: `**bold**`, `*italic*`, `_italic_`, `` `code` `` and `[text](url)`. */
+export function spansOf(text: string): Span[] {
+  const spans: Span[] = []
+  const re = /\*\*([^*]+)\*\*|`([^`]+)`|\[([^\]]+)\]\([^)]*\)|\*([^*]+)\*|_([^_]+)_/g
+  let at = 0
+  for (let m = re.exec(text); m !== null; m = re.exec(text)) {
+    if (m.index > at) spans.push({ text: text.slice(at, m.index), style: 'plain' })
+    if (m[1] !== undefined) spans.push({ text: m[1], style: 'bold' })
+    else if (m[2] !== undefined) spans.push({ text: m[2], style: 'code' })
+    else if (m[3] !== undefined) spans.push({ text: m[3], style: 'link' })
+    else spans.push({ text: m[4] ?? m[5] ?? '', style: 'italic' })
+    at = m.index + m[0].length
+  }
+  if (at < text.length) spans.push({ text: text.slice(at), style: 'plain' })
+  return spans
+}
+
+type Reader = { lines: string[]; i: number }
+
+const lineAt = (r: Reader, ahead = 0) => r.lines[r.i + ahead] ?? ''
+const atEnd = (r: Reader) => r.i >= r.lines.length
+
+function readFence(r: Reader, lang: string, mark: string): Block {
+  const body: string[] = []
+  r.i += 1
+  const closes = (line: string) => new RegExp(`^${mark[0] === '~' ? '~' : '`'}{${mark.length},}\\s*$`).test(line.trim())
+  while (r.i < r.lines.length && !closes(r.lines[r.i] ?? '')) body.push(r.lines[r.i++] ?? '')
+  r.i += 1
+  return { kind: 'code', lang: lang.toLowerCase(), source: body.join('\n') }
+}
+
+function readTable(r: Reader): Block {
+  const header = cellsOf(r.lines[r.i] ?? '')
+  r.i += 1
+  const rows: string[][] = []
+  while (r.i < r.lines.length && TABLE_ROW.test(r.lines[r.i] ?? '')) {
+    const line = r.lines[r.i++] ?? ''
+    if (!TABLE_RULE.test(line)) rows.push(cellsOf(line))
+  }
+  return { kind: 'table', header, rows }
+}
+
+function readContinuation(r: Reader, item: { text: string }) {
+  while (!atEnd(r) && /^\s{2,}\S/.test(lineAt(r)) && !BULLET.test(lineAt(r))) {
+    item.text += ` ${lineAt(r).trim()}`
+    r.i += 1
+  }
+}
+
+function readList(r: Reader): Block {
+  const ordered = /\d/.test(BULLET.exec(lineAt(r))?.[2] ?? '')
+  const items: ListItem[] = []
+  for (let m = BULLET.exec(lineAt(r)); m !== null && !atEnd(r); m = BULLET.exec(lineAt(r))) {
+    const text = m[3] ?? ''
+    const task = TASK.exec(text)
+    const item: ListItem = {
+      text: task === null ? text : text.slice(task[0].length),
+      depth: Math.floor((m[1] ?? '').length / 2),
+      task: task === null ? null : task[1] !== ' ',
+    }
+    items.push(item)
+    r.i += 1
+    readContinuation(r, item)
+  }
+  return { kind: 'list', ordered, items }
+}
+
+const startsBlock = (line: string) =>
+  line.trim() === '' || FENCE.test(line.trim()) || HEADING.test(line) || BULLET.test(line) || TABLE_ROW.test(line) || RULE.test(line) || IMAGE.test(line) || line.startsWith('>')
+
+function readParagraph(r: Reader, prefix: '' | '>'): string {
+  const parts: string[] = []
+  while (r.i < r.lines.length) {
+    const line = r.lines[r.i] ?? ''
+    if (prefix === '>' ? !line.startsWith('>') : parts.length > 0 && startsBlock(line)) break
+    parts.push(prefix === '>' ? line.replace(/^>\s?/, '') : line.trim())
+    r.i += 1
+  }
+  return parts.join(' ').trim()
+}
+
+function readHeading(r: Reader): Block {
+  const m = HEADING.exec(lineAt(r))
+  r.i += 1
+  return { kind: 'heading', level: (m?.[1] ?? '#').length, text: m?.[2] ?? '', num: '' }
+}
+
+function readRule(r: Reader): Block {
+  r.i += 1
+  return { kind: 'rule' }
+}
+
+function readImage(r: Reader): Block {
+  const m = IMAGE.exec(lineAt(r))
+  r.i += 1
+  return { kind: 'image', alt: m?.[1] ?? '', src: m?.[2] ?? '' }
+}
+
+function readFenceAt(r: Reader): Block {
+  const m = FENCE.exec(lineAt(r).trim())
+  return readFence(r, m?.[2] ?? '', m?.[1] ?? '```')
+}
+
+const BLOCK_READERS: [(r: Reader) => boolean, (r: Reader) => Block][] = [
+  [r => FENCE.test(lineAt(r).trim()), readFenceAt],
+  [r => HEADING.test(lineAt(r)), readHeading],
+  [r => TABLE_ROW.test(lineAt(r)) && TABLE_RULE.test(lineAt(r, 1)), readTable],
+  [r => BULLET.test(lineAt(r)), readList],
+  [r => RULE.test(lineAt(r)), readRule],
+  [r => IMAGE.test(lineAt(r)), readImage],
+  [r => lineAt(r).startsWith('>'), r => ({ kind: 'quote', text: readParagraph(r, '>') })],
+]
+
+function readBlock(r: Reader): Block | null {
+  if (lineAt(r).trim() === '') {
+    r.i += 1
+    return null
+  }
+  const rule = BLOCK_READERS.find(([sees]) => sees(r))
+  return rule !== undefined ? rule[1](r) : { kind: 'para', text: readParagraph(r, '') }
+}
+
+const OWN_NUMBER = /^(\d+(?:\.\d+)*)[.)]?\s+/
+
+type Heading = Extract<Block, { kind: 'heading' }>
+
+function bodyHeadings(blocks: Block[]) {
+  const heads = blocks.filter((b): b is Heading => b.kind === 'heading')
+  const titled = heads[0]?.level === 1 && heads.filter(h => h.level === 1).length === 1
+  const body = titled ? heads.slice(1) : heads
+  return { body, top: Math.min(...body.map(h => h.level)) }
+}
+
+/** Sets the § number of each heading below the title; a heading that numbers itself keeps its own number. */
+function number(blocks: Block[]) {
+  const { body, top } = bodyHeadings(blocks)
+  const selfNumbered = [0, 1].map(d => body.some(h => h.level - top === d && OWN_NUMBER.test(h.text)))
+  let parent = ''
+  let topCount = 0
+  let childCount = 0
+  for (const h of body) {
+    const depth = h.level - top
+    const own = OWN_NUMBER.exec(h.text)
+    if (depth === 0) {
+      childCount = 0
+      if (own !== null) parent = own[1] ?? ''
+      else if (selfNumbered[0]) parent = ''
+      else h.num = parent = `${(topCount += 1)}`
+    } else if (depth === 1 && own === null && !selfNumbered[1] && parent !== '') {
+      h.num = `${parent}.${(childCount += 1)}`
+    }
+  }
+}
+
+function sectionsOf(blocks: Block[]): Section[] {
+  const { body, top } = bodyHeadings(blocks)
+  return body
+    .filter(h => h.level - top <= 1)
+    .map(h => {
+      const own = OWN_NUMBER.exec(h.text)
+      if (h.num !== '' || own === null) return { num: h.num, title: h.text, level: h.level }
+      return { num: own[1] ?? '', title: h.text.slice(own[0].length), level: h.level }
+    })
+}
+
+/**
+ * Parses Markdown source into blocks, the sections of its top two heading levels, and its title.
+ * The title is the first heading when it is level 1, else an empty string.
+ *
+ * @example
+ * ```ts
+ * parseMarkdown('# Plan\n\n## Goals').title // 'Plan'
+ * ```
+ */
+export function parseMarkdown(source: string): { blocks: Block[]; sections: Section[]; title: string } {
+  const r: Reader = { lines: source.replace(/\r\n/g, '\n').split('\n'), i: 0 }
+  const blocks: Block[] = []
+  while (r.i < r.lines.length) {
+    const b = readBlock(r)
+    if (b !== null) blocks.push(b)
+  }
+  number(blocks)
+  const heads = blocks.filter((b): b is Extract<Block, { kind: 'heading' }> => b.kind === 'heading')
+  const title = heads[0]?.level === 1 ? heads[0].text : ''
+  return { blocks, sections: sectionsOf(blocks), title }
+}

@@ -70,6 +70,50 @@ describe("decide", () => {
     assert.equal(decide(bash(ws, "gh pr create --fill"), {}), null, "no cd: the workspace itself");
   });
 
+  // Changed expectation (D-20261201-beb8, row W1): the session branch decides for a folder that is not known.
+  test("W1: an unknown folder asks only when the session branch has a wide commit", () => {
+    const api = repo(6);
+    const clean = repo(1);
+    for (const cd of ['cd "${WT%/}"', "cd $(pwd)/api", "cd `pwd`", "cd -", "cd", `pushd ${api}`]) {
+      for (const join of [" && ", "\n"]) {
+        assert.equal(decide(bash(clean, `WT=${api}; ${cd}${join}gh pr create --fill`), {}), null, cd);
+        const reason = decide(bash(api, `${cd}${join}gh pr create --fill`), {});
+        assert.match(reason ?? "", /everything at once.*folder of this command is not known/, cd);
+      }
+    }
+    assert.notEqual(decide(bash(clean, `cd "$WT"; cd "${api}" && gh pr create --fill`), {}), null, "a literal path after it is known");
+    assert.match(decide(bash(clean, `cd "${api}" && gh pr create --fill`), {}), /everything at once/, "a quoted path is a path");
+    const known = decide(bash(clean, `WT=${api}; cd "$WT" && gh pr create --fill`), {});
+    assert.match(known ?? "", /everything at once/, "a literal assignment of the same command gives the folder");
+    assert.doesNotMatch(known, /folder of this command is not known/);
+  });
+
+  test("S5: a missing folder is the session folder for a pull request", () => {
+    const api = repo(6);
+    for (const c of ["cd nope; gh pr create --fill", "cd nope\ngh pr create --fill"]) {
+      assert.match(decide(bash(api, c), {}) ?? "", /everything at once.*folder of this command is not known/, c);
+    }
+    assert.equal(decide(bash(api, "cd /nope && gh pr create --fill"), {}), null, "a pull request that cannot run");
+    assert.equal(decide(bash(repo(1), "cd nope; gh pr create --fill"), {}), null, "a narrow session branch");
+  });
+
+  test("W1: a cd on its own line, quoted text and a heredoc are read as the shell reads them", () => {
+    const api = repo(6);
+    const clean = repo(1);
+    assert.match(decide(bash(clean, `set -e\ncd "${api}"\ngh pr create --fill`), {}) ?? "", /everything at once/);
+    assert.equal(decide(bash(api, 'git commit -m "then gh pr create --fill"'), {}), null);
+    assert.equal(decide(bash(api, "cat > n.md <<'EOF'\ngh pr create --fill\nEOF"), {}), null);
+    assert.notEqual(decide(bash(api, 'gh pr create --base "main" --fill'), {}), null);
+    assert.equal(decide(bash(api, "gh pr create --base=work --fill"), {}), null, "the base is this branch: no commit of its own");
+  });
+
+  test("an unknown folder is silent where the hook would not check: no git, or the hook is off", () => {
+    const nogit = mkdtempSync(join(tmpdir(), "wide-commits-nogit-"));
+    dirs.push(nogit);
+    assert.equal(decide(bash(nogit, 'cd "$WT" && gh pr create --fill'), {}), null);
+    assert.equal(decide(bash(repo(1), 'cd "$WT" && gh pr create --fill'), { SHARK_WIDE_COMMIT_FILES: "0" }), null);
+  });
+
   test("outside a repository the call continues", () => {
     const dir = mkdtempSync(join(tmpdir(), "wide-commits-norepo-"));
     dirs.push(dir);

@@ -40,16 +40,26 @@ describe("formats", () => {
   });
 });
 
+// Seen 2026-12-03: Lizard wrote a multi-line JSX attribute into a quoted CSV cell, and the whole output parsed as null.
+describe("CSV cells", () => {
+  test("a quoted cell with a line break stays one cell, and the rows around it parse", () => {
+    const one = `3,1,10,0,3,"f@1-3@src/a.tsx","src/a.tsx","f","f ( )",1,3\n`;
+    const multi = `3,2,12,0,3,"onClick@5-7@src/a.tsx","src/a.tsx","onClick","onClick={() =>\r\n  go(\"x\")}",5,7\n`;
+    const fns = parseLizard(one + multi + one.replace(/f/g, "g"));
+    assert.deepEqual(fns?.map((f) => [f.name, f.start, f.ccn]), [["f", 1, 1], ["onClick", 5, 2], ["g", 1, 1]]);
+  });
+});
+
 describe("budgets", () => {
   const fn = { file: "a.py", name: "f", start: 1, end: 9, ccn: 21, nloc: 70, params: 6 };
   test("one result per budget that the function passes, CCN over the block level is an error", () => {
-    const r = overBudget(fn, { ccnWarn: 10, ccnBlock: 20, nlocWarn: 60, paramsWarn: 5 });
+    const r = overBudget(fn, { "ccn.warn": 10, "ccn.block": 20, "nloc.warn": 60, "params.warn": 5 });
     assert.deepEqual(r.map((x) => [x.ruleId, x.level]), [["cx-ccn", "error"], ["cx-nloc", "warning"], ["cx-params", "warning"]]);
     assert.deepEqual(overBudget({ ...fn, ccn: 12, nloc: 10, params: 1 }).map((x) => x.level), ["warning"]);
     assert.deepEqual(overBudget({ ...fn, ccn: 10, nloc: 60, params: 5 }), []);
   });
   test("the SARIF run carries all functions for the delta check", () => {
-    const log = lizardToSarif(parseLizard(data("lizard.csv")), { ccnWarn: 5, ccnBlock: 20, nlocWarn: 60, paramsWarn: 5 });
+    const log = lizardToSarif(parseLizard(data("lizard.csv")), { "ccn.warn": 5, "ccn.block": 20, "nloc.warn": 60, "params.warn": 5 });
     assert.equal(log.runs[0].properties.sharkFunctions.length, 6);
     assert.deepEqual(log.runs[0].results.map((r) => r.ruleId), ["cx-ccn"]);
     assert.equal(log.runs[0].results[0].locations[0].physicalLocation.region.startLine, 1);

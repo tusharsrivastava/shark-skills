@@ -1,5 +1,5 @@
 {
-  "description": "shark: refuse each tool call on the secret files that the project's ## Secrets section names; ask before a pull request with a wide commit; review the new code-health findings when the agent ends its work",
+  "description": "shark: refuse each tool call on the secret files that the project's ## Secrets section names; ask before a pull request with a wide commit; start the operator when the project's Session harness names it; tell the agent at the end of a turn what code-health did not review, and stop a commit, or ask before a push, of work that is not reviewed or not tested; name the open tasks that a commit touches; record the last test run so the code-health grade caps at C while tests fail",
   "hooks": {
     "PreToolUse": [
       {
@@ -16,7 +16,7 @@
         ]
       },
       {
-        "matcher": "mcp__.*mcp-debugger.*__.*",
+        "matcher": "mcp__.*mcp-debugger.*__.*|mcp__(plugin_.+_)?shark-overdrive__show_document",
         "hooks": [
           {
             "type": "command",
@@ -38,6 +38,14 @@
               "${CLAUDE_PLUGIN_ROOT}/hooks/wide-commits.mjs"
             ],
             "timeout": 10
+          },
+          {
+            "type": "command",
+            "command": "node",
+            "args": [
+              "${CLAUDE_PLUGIN_ROOT}/hooks/stale-checks.mjs"
+            ],
+            "timeout": 20
           }
         ]
       }
@@ -53,6 +61,14 @@
               "start"
             ],
             "timeout": 10
+          },
+          {
+            "type": "command",
+            "command": "node",
+            "args": [
+              "${CLAUDE_PLUGIN_ROOT}/hooks/operator-start.mjs"
+            ],
+            "timeout": 10
           }
         ]
       }
@@ -66,7 +82,7 @@
             "args": [
               "${CLAUDE_PLUGIN_ROOT}/hooks/health-review.mjs"
             ],
-            "timeout": 180
+            "timeout": 20
           }
         ]
       }
@@ -80,7 +96,37 @@
             "args": [
               "${CLAUDE_PLUGIN_ROOT}/hooks/health-review.mjs"
             ],
-            "timeout": 180
+            "timeout": 20
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node",
+            "args": [
+              "${CLAUDE_PLUGIN_ROOT}/hooks/test-results.mjs"
+            ],
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "PostToolUseFailure": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node",
+            "args": [
+              "${CLAUDE_PLUGIN_ROOT}/hooks/test-results.mjs"
+            ],
+            "timeout": 10
           }
         ]
       }

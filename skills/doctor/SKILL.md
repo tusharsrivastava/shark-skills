@@ -11,15 +11,22 @@ Run the check script. It installs and writes nothing:
 node "${CLAUDE_PLUGIN_ROOT:-<directory of this skill>/../..}/skills/init/scripts/doctor.mjs"
 ```
 
+Add `--overdrive` when this session has the shark-overdrive add-on (a tool `mcp__shark-overdrive__show_document`, also as
+a deferred tool): the script cannot see a mod that `--plugin-dir` loads.
+
 It prints the tool folder and one row for each item: status (`ok`, `warn`, `missing`, `fail`), area, item, detail
 and fix. Exit `0`: nothing is missing. Exit `1`: one or more items are missing or failed.
 
 ## The shark tool folder
 
-Opengrep, Lizard and debugpy go in the plugin data folder of shark (`~/.claude/plugins/data/<plugin>-<marketplace>/`),
+Opengrep, Lizard, debugpy and bandit (the Python security analyzer) go in the plugin data folder of shark (`~/.claude/plugins/data/<plugin>-<marketplace>/`),
 which plugin updates keep. The analyzers run from it with no PATH setup, and the project's own Python loads debugpy
 from it through `PYTHONPATH`. Nothing goes into the system Python or the project environment, so a Python that is
-"externally managed" (PEP 668) is not a problem. The only machine need is `python3` 3.9 or later with `venv`.
+"externally managed" (PEP 668) is not a problem. The only machine need is `python3` 3.9 or later with `venv` (bandit needs 3.10 or later). Gosec is the exception: it has no wheel, so its fix is `go install` into the user's GOPATH/bin.
+
+Typst (`bin/typst`, a pinned release binary, SHA-256 checked) goes there too, but only for the optional
+shark-overdrive add-on (Claude Code), whose document reader typesets with it. The table shows the `overdrive` rows
+(`typst`, `fullscreen TUI`, `overdrive settings`) only when that add-on is there, and they are at most `warn`.
 
 ## Steps
 

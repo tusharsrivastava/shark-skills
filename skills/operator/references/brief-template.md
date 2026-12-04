@@ -21,7 +21,7 @@ Contract: <absolute path of the round contract>. Read it first. If a shared name
 Workspace: worktree <absolute path>, branch <name>, test database <name>
   (make it with the project's test-db:copy), migration number <n>, after <n-1> of <other lane>
 Checks: only your files. Run the project's lint, format, typecheck and test <your test files>
-  (AGENTS.md › Commands). Never gate:full, the integration suite or the bench in a lane.
+  (AGENTS.md › Commands; the test rows through the gate runner). Never gate:full, the integration suite or the bench in a lane.
   At most one check shell at a time. Run tests in the background and read the exit code.
   A check that can run longer than 10 minutes: do not start it; report it.
 Timebox: <N> minutes, from <hh:mm> to <hh:mm>. At the timebox you get one automatic grace of 20 %
@@ -45,7 +45,7 @@ Report: in ASD-STE100, outcome first, in this order:
 
 | Rule | Reason |
 | --- | --- |
-| Use command keys (`gate:fast`, `test <paths>`), never literal commands. | The project owns its commands in `AGENTS.md`; a literal command goes stale. |
+| Use command keys (`gate:fast`, `test <paths>`) through the gate runner, never literal commands. | The project owns its commands in `AGENTS.md`; a literal command goes stale. |
 | Give the clock times of the timebox, not only the minutes. | The agent and the operator check the same clock. |
 | Give the worktree, the test database and the migration number for each parallel build. | Two builds on one test database or one migration number make both results unreliable. |
 | List what was checked already, with the result. | The agent does not run the same slow check again. |

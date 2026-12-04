@@ -1,0 +1,46 @@
+{
+  "volume": "shark-bench-repos",
+  "repositories": {
+    "go-gin": {
+      "language": "go",
+      "url": "https://github.com/gin-gonic/gin.git",
+      "commit": "eb4d4b52e5a0cf794e915ac2a62f0b0e3c631fa8",
+      "deps": "GOMODCACHE=/repos/gomodcache/go-gin GOFLAGS=-mod=mod go mod download",
+      "test": "go test ./...",
+      "home_links": {
+        "go/pkg/mod": "/repos/gomodcache/go-gin"
+      },
+      "env": {
+        "GOMODCACHE": "/repos/gomodcache/go-gin",
+        "GOFLAGS": "-mod=mod",
+        "GOPROXY": "off"
+      }
+    },
+    "rust-fd": {
+      "language": "rust",
+      "url": "https://github.com/sharkdp/fd.git",
+      "commit": "84821c4fb548a925fefb3d779b8d073eba411bb3",
+      "deps": "mkdir -p /repos/vendor && cargo vendor --locked /repos/vendor/rust-fd > /repos/vendor/rust-fd.toml",
+      "test": "cargo test --offline --locked",
+      "prepare": "cat /repos/vendor/rust-fd.toml >> \"$CARGO_HOME/config.toml\"",
+      "home_links": {
+        ".rustup": "/usr/local/rustup"
+      }
+    },
+    "ts-jotai": {
+      "language": "typescript",
+      "url": "https://github.com/pmndrs/jotai.git",
+      "commit": "cee57633e01e301cf5a60226f073f9de37544d39",
+      "deps": "pnpm install --frozen-lockfile --ignore-scripts",
+      "test": "pnpm test:spec"
+    },
+    "py-click": {
+      "language": "python",
+      "url": "https://github.com/pallets/click.git",
+      "commit": "08b803cf32ceb2ae6a772c62d5da42757a897d44",
+      "deps": "mkdir -p /repos/wheels/py-click && pip download --quiet --dest /repos/wheels/py-click flit_core",
+      "test": "python3 -m pytest -q",
+      "prepare": "pip install --quiet --user --break-system-packages --no-index --find-links /repos/wheels/py-click flit_core && pip install --quiet --user --break-system-packages --no-deps --no-build-isolation -e ."
+    }
+  }
+}

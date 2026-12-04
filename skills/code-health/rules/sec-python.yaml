@@ -74,11 +74,13 @@ rules:
       Fix: use json, or yaml.safe_load.
     metadata:
       category: security
-    pattern-either:
-      - pattern: pickle.loads(...)
-      - pattern: pickle.load(...)
-      - pattern: yaml.load($X)
-      - pattern: yaml.load($X, Loader=yaml.Loader)
+    patterns:
+      - pattern-either:
+          - pattern: pickle.loads(...)
+          - pattern: pickle.load(...)
+          - pattern: yaml.load($X)
+          - pattern: yaml.load($X, Loader=yaml.Loader)
+      - pattern-not: pickle.loads(pickle.dumps(...))
 
   - id: sec-weak-hash-password
     languages: [python]

@@ -10,6 +10,11 @@
       "name": "shark",
       "source": "./",
       "description": "General-purpose engineering orchestration kit (agents, skills, debugger MCP, ASD-STE100 output style)."
+    },
+    {
+      "name": "shark-overdrive",
+      "source": "./mods/shark-overdrive",
+      "description": "Optional Claude Code add-on for shark: a side panel (code-health grade, open questions, session), a Markdown reader and diagrams in replies."
     }
   ]
 }

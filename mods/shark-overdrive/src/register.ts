@@ -1,0 +1,104 @@
+import type { PluginOptions, ThemeSetArgs, On } from 'claude-code'
+import { ACCENT, AMBER, CORAL } from './ui/palette'
+import { facts } from './features/session-facts'
+import { registerSettings, startSettings } from './features/settings/register'
+import { registerDiagrams } from './features/diagrams/register'
+import { registerReader, startReader } from './features/reader/register'
+import { registerBoard, startBoard } from './features/board/register'
+import { parseSections } from './model/board'
+import { FIELDS, valueOf } from './model/settings'
+import { refreshBoardIfOpen } from './features/board/open'
+import { makeColors } from './make-colors.js'
+import { operatorMarked, watchMarker } from './features/status/operator'
+import { registerStatus, startTips, type StatusLineMode } from './features/status/register'
+import { registerAgents } from './features/agents/register'
+
+/**
+ * Registers the shark-overdrive features: the desktop theme, the status line, the spinner words, the tips,
+ * the operator mode and the agent counts, with the settings, diagram, reader and board features.
+ */
+
+const { theme, problems } = makeColors({
+  label: 'Shark deep water',
+  roles: { accent: ACCENT, danger: CORAL, success: '#4f9a6a', warning: AMBER, pro: '#7a6bc4' },
+  light: {
+    gray: {
+      anchors: {
+        'surface-0': '#e6ebec',
+        'surface-1': '#edf1f1',
+        'surface-2': '#f4f7f7',
+        'text-primary': '#0b2832',
+        'text-secondary': '#2e4a52',
+        'text-muted': '#4f656b',
+      },
+    },
+  },
+  dark: {
+    gray: {
+      anchors: {
+        'surface-0': '#0b1c22',
+        'surface-1': '#10242b',
+        'surface-2': '#152c34',
+        'surface-3': '#1a333c',
+        'text-primary': '#dce5e1',
+        'text-secondary': '#c5d0cb',
+        'text-muted': '#a1aaa6',
+      },
+    },
+  },
+})
+
+const LOOK: ThemeSetArgs = { colors: theme }
+
+export const config = (options: PluginOptions) => {
+  const value = (key: string) => valueOf(FIELDS.find(field => field.key === key)!, options[key])
+  return {
+    statusLine: value('statusLine') as StatusLineMode,
+    spinnerVerbs: value('spinnerVerbs') as boolean,
+    tips: value('tips') as boolean,
+    theme: value('theme') as 'deep-water' | 'off',
+    panesOnStartup: value('panesOnStartup') as boolean,
+    dockSections: value('dockSections') as string,
+    icons: value('icons') as 'nerd' | 'plain',
+    renderDiagrams: value('renderDiagrams') as boolean,
+    reader: value('reader') as 'auto' | 'typeset' | 'text',
+    readerShowFiles: value('readerShowFiles') as boolean,
+    layout: value('layout') as 'auto' | 'compact' | 'wide' | 'mini',
+  }
+}
+
+export function register(on: On, options: PluginOptions) {
+  const cfg = config(options)
+  registerSettings(on, options)
+  if (cfg.renderDiagrams) registerDiagrams(on, cfg.icons)
+  registerReader(on, cfg.icons, cfg.reader, cfg.readerShowFiles)
+  registerBoard(on, cfg.layout, cfg.panesOnStartup, parseSections(cfg.dockSections), cfg.icons)
+
+  on('session.start', async ($, e, next) => {
+    try {
+      if (cfg.theme === 'deep-water') {
+        const unpainted = problems.find(line => line.startsWith("Desktop won't paint"))
+        if (unpainted !== undefined) {
+          $.ui.toast(`shark-overdrive: ${unpainted}`)
+        }
+        await $.theme.set(LOOK)
+      } else {
+        await $.theme.clear()
+      }
+    } catch (error) {
+      $.ui.log(`shark-overdrive: theme not set: ${String(error)}`)
+    }
+    await startSettings($)
+    await startBoard($)
+    await startReader($, cfg.readerShowFiles)
+    await startTips($)
+    facts.operatorOn = facts.manualOperator === await $.session.id() || await operatorMarked($)
+    watchMarker($)
+    void refreshBoardIfOpen($)
+    $.ui.invalidate('ui.render')
+    return next(e)
+  })
+
+  registerStatus(on, cfg)
+  registerAgents(on)
+}

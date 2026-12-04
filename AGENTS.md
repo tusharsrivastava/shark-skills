@@ -19,8 +19,8 @@ one time and recommends to add the section here.
 
 ## Commands
 
-> One row for each key. The skills run a key ("run `gate:fast`"), never a literal command. Mark the optional keys
-> that you do not use as "none".
+> One row for each key. The skills run a key ("run `gate:fast`") through the kit gate runner
+> (`node "<kit>/skills/code-health/scripts/health.mjs" gate <key>`), never a literal command. Mark the optional keys that you do not use as "none".
 
 | Key | Command | Limit or note |
 | --- | --- | --- |
@@ -96,9 +96,19 @@ Examples (keep the ones that apply):
 | `ccn.no_increase_over` | 10 | An edit that raises the complexity of a function that is already above this is always reported. |
 | `nloc.warn` | 60 | Function length in lines that are not comments. |
 | `params.warn` | 5 | Parameter count. |
-| `security.block` | `error` | The SARIF level of a security finding that blocks the merge. |
+| `security.block` | `error` | The SARIF level (`error`, `warning` or `note`) from which a security finding blocks: it caps the grade at C. |
 | `digest.max_findings` | 5 | The most findings in one digest. |
-| `hook.review` | `on` | The review when the agent ends its work: the digest of the new findings in the session's changes. `on` or `off`. |
+| `hook.review` | `on` | The stale notice at the end of a turn (what code-health did not review), and the check before a commit, a push or a pull request (reviewed, and for a commit also tested). `on` or `off`. |
+| `hook.grade` | `on` | At the end of a turn, a background grade when the last grade is stale (none runs before the first grade). `on` or `off`. |
+| `grade.block_fn` | 5 | `health.mjs grade`: points that code quality loses for each function over `ccn.block`. |
+| `grade.duplicate_over` | 3 | Percent of duplicate code (`lizard -Eduplicate` in `analyze:full`) that costs nothing; quality loses a point for each percent over it. |
+| `grade.sec_error` | 25 | Points that security loses for each `error` finding. Any error also caps security at C. |
+| `grade.sec_warning` | 5 | Points that security loses for each `warning` finding. |
+| `grade.arch_break` | 10 | Points that architecture loses for each `arch:check` break. |
+| `grade.queued` | 5 | Points that known issues lose for each known defect in the handoff Queue. The Backlog costs nothing. |
+| `grade.accepted` | 2 | Points that known issues lose for each finding accepted on purpose (baseline allow list). |
+| `grade.marker` | 2 | Points that known issues lose for each FIXME, HACK, XXX or BUG comment in the source (TODO is listed, not scored). |
+| `grade.max_age_min` | 30 | Minutes a cached grade for the same `HEAD`, working tree, rows and budgets stays valid. |
 
 ## Test scope
 
@@ -162,21 +172,26 @@ methods are in the `shark:operator` references; agents get them in their briefs.
 
 - **The session harness runs first**, before the first answer. `## Session harness` names it; the default is
   `/shark:operator`.
-- **Small and medium work stays in the main session:** a question, a review, or a change with a clear expected
-  result in 3 modules or fewer and about 10 files or fewer, with no migration and no unapproved public-interface
-  change. The main session checks its own diff against `## Invariants`. Larger work goes to agents:
-  `shark:code-writer` writes production code, `shark:code-debugger` finds a cause that is not clear,
-  `shark:lead-engineer` merges, and `shark:invariant-guard` checks a diff that touches `## Invariants`.
+- **Small code changes stay in the main session:** a question, a quick look at a small diff, or a change with a
+  clear expected result in 3 modules or fewer and about 10 files or fewer, with no migration and no unapproved
+  public-interface change. The main session checks its own diff against `## Invariants`.
+- **A full review goes to a fresh `shark:reviewer`** (`/shark:review`): the session that wrote the change does not
+  review it.
+- **Reading or analysis across many files goes to an agent** that returns only the conclusion, so the main session
+  keeps its context.
+- **Larger work goes to agents:** `shark:code-writer` writes production code, `shark:code-debugger` finds a cause
+  that is not clear, `shark:lead-engineer` merges, and `shark:invariant-guard` checks a diff that touches
+  `## Invariants`.
 - **Ask the design question before the build.** When two designs are sensible, or a trade-off changes behaviour,
   latency, cost or data safety, ask the owner with a recommendation. A default that you build on is marked "taken by
-  default, owner to confirm".
+  default, owner to confirm". Record both in the decisions store (Working rules 6).
 
 ### 2. Split, timebox, merge
 
 List every known defect first. A contract step comes before parallel lanes; a lane never decides a shared thing
 alone. One module and one cause for each lane. Timebox: 20 min for a lane, 5 to 10 min for a one-file writer, 40 min
 for a merge, with one grace of 20 %; only the operator extends. A lane checks only its files; one merge for each
-round runs `gate:fast`. Costly runs (`gate:full`, `bench`) come last, one time each.
+round runs `gate:fast` with the gate runner. Costly runs (`gate:full`, `bench`) come last, one time each.
 
 ### 3. Worktrees and test databases
 
@@ -219,6 +234,8 @@ passing) and the fix. Ask the owner first only when the fix:
 
 A newer decision supersedes an older one: never call the older one "wrong", and never delete it. Record the link
 both ways, with the date and the scope. Read each row before you mark it superseded.
+The open questions and the decisions live in `.shark/decisions.jsonl`, written only with `decisions.mjs`
+(shark:handoff, "The decisions store"); `decide --supersedes <id>` records the link both ways.
 
 ### 7. Reports
 
@@ -245,3 +262,8 @@ owns. Wait on completion notices, never in a sleep loop. Give unattended agents 
 
 The pitfalls table (lane, test-database, type-check and wait-loop traps, with the rule for each) is in the
 `shark:operator` reference `pitfalls.md`.
+
+### 12. Existing code is input
+
+The existing code is the input of each change: know its design defects, leave the code that you touch better, and
+prefer fewer lines when the complexity and the reading time do not go up (`shark:code-authoring` §7).

@@ -10,9 +10,10 @@
  * Exit codes: 0 = done, 1 = a path in `check` is not a repository root, 2 = usage error.
  */
 import { spawnSync } from "node:child_process";
-import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { existsSync, readdirSync, realpathSync, statSync } from "node:fs";
 import { basename, isAbsolute, join, relative, resolve, sep } from "node:path";
-import { fileURLToPath } from "node:url";
+import { projectSection, ROOT_FILES } from "../../code-health/scripts/project.mjs";
+import { isMain } from "../../code-health/scripts/main.mjs";
 
 /** Build files that mark one project at the top of a folder. */
 export const PROJECT_MARKERS = [
@@ -20,7 +21,7 @@ export const PROJECT_MARKERS = [
   "build.gradle.kts", "Gemfile", "composer.json", "mix.exs", "deno.json", "Package.swift",
 ];
 /** Entries that a workspace may hold and still count as empty. */
-const WORKSPACE_FILES = new Set([".git", ".claude", ".gitignore", ".DS_Store", "AGENTS.md", "CLAUDE.md", "HANDOFF.md", "docs", ".shark"]);
+const WORKSPACE_FILES = new Set([".git", ".claude", ".gitignore", ".DS_Store", ...ROOT_FILES, "HANDOFF.md", "docs", ".shark"]);
 const SKIP = new Set(["node_modules", ".venv", "venv", "vendor", "dist", "build", "target", "__pycache__"]);
 
 function git(cwd, args) {
@@ -47,19 +48,17 @@ export function repoAt(dir, root) {
     path: rel,
     inside: !rel.startsWith(".."),
     remote: git(dir, ["remote", "get-url", "origin"]),
-    projectFile: ["CLAUDE.md", "AGENTS.md"].filter((f) => existsSync(join(dir, f))),
+    projectFile: ROOT_FILES.filter((f) => existsSync(join(dir, f))),
   };
 }
 
-/** True when the project file of `dir` already has a `## Repositories` section (a workspace made before). */
-function hasRepositories(dir) {
-  return ["CLAUDE.md", "AGENTS.md"].some((f) => {
-    try {
-      return /^## Repositories\s*$/m.test(readFileSync(join(dir, f), "utf8"));
-    } catch {
-      return false;
-    }
-  });
+/** Whether the project file of the folder has `## Repositories`. A project file that cannot be read has none. */
+function hasRepositories(root) {
+  try {
+    return projectSection(root, "Repositories") !== null;
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -78,7 +77,7 @@ export function scan(root) {
   const entries = readdirSync(root);
   const markers = PROJECT_MARKERS.filter((m) => entries.includes(m));
   const empty = entries.every((e) => WORKSPACE_FILES.has(e));
-  const known = hasRepositories(root);
+  const known = hasRepositories(root); // a workspace made before
   const repos = [];
   const walk = (dir, depth) => {
     for (const e of readdirSync(dir).sort()) {
@@ -135,7 +134,7 @@ export function main(argv, cwd = process.cwd()) {
   return { code: 2, text: "Usage: workspace.mjs scan [--root <dir>] | check [--root <dir>] <path>..." };
 }
 
-if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (isMain(import.meta.url)) {
   const r = main(process.argv.slice(2));
   process.stdout.write(`${r.text}\n`);
   process.exit(r.code);

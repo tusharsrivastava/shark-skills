@@ -19,12 +19,10 @@ one cause and your first read of that code confirms it, the symptoms that this c
 input variants. Then write one line, `Path: direct` or `Path: debug`, with the reason:
 
 - **Two or more symptoms, or a defect in a twin path that the report names, and no one confirmed cause explains
-  them all:** debug mode. A twin path is two
-  separate code paths that implement the same behaviour (collection and global operations, a single and a bulk
-  endpoint). Two clients or channels that send different inputs to the same code (web and POS orders) are not a
-  twin path: that is one symptom with an input variant. Do not investigate the causes yourself. Read `modes/debug.md` and follow it:
-  properties, zones, a parallel fan-out of `shark:code-debugger`, the merge, then the fix. This applies also when
-  the request tells you to investigate, fix and test it yourself.
+  them all:** debug mode. A twin path is two code paths that implement the same behaviour (a single and a bulk
+  endpoint). Two clients that send different inputs to the same code are one symptom with an input variant. Do not
+  investigate the causes yourself: read `modes/debug.md` and follow it, also when the request tells you to
+  investigate, fix and test it yourself.
 - **One symptom, or one confirmed cause that explains all symptoms:** the direct path, test first. Reproduce the
   failure with a test, find the cause, fix it, and run the gate. When the report names a twin path ("inconsistent
   with", "mirror the logic in"), grep the copied expression and change every copy through one function. Escalate to
@@ -36,7 +34,7 @@ Otherwise, the direct path is the default.
 | Path | The request is… | What you do |
 | --- | --- | --- |
 | **Named** | the user names a shark skill or agent | Run that skill, or start that agent, with the user's words. Add no mode, no contract and no extra brief. |
-| **Direct** | a question or an explanation; a review of a file or a diff; or a change with a clear expected result in 3 modules or fewer and about 10 files or fewer, with no migration and no public-interface change that the user did not approve (§9) | Do it yourself, in this session. Read no mode file, write no contract, start no subagent. Keep the project rules: the test first for a fix, the gate of `## Test scope`, the scope rule (§9) and the voice (§10). Check your diff against `## Invariants` yourself, item by item, and report the result. For a fix, read `shark:code-authoring` §1 (regression safety) and follow it: the test baseline before the change, the narrowest condition, absent, empty and unchanged as three inputs. Fix the code, not the test: if you must change an existing test (its types, casts or assertions), the fix is too wide or changes an interface; first try a design that keeps the test. Never `git stash`: to compare with the code before your change, use `git diff > <file>` or a worktree. A `code-health:` review when you finish is a failing test: fix each finding, or accept it on purpose (`shark:code-health` §1); a report on code says `Code health: ...` or "not verified". |
+| **Direct** | a question or an explanation; a quick look at a file or a small diff that this session did not write (a full review or a pull request goes to `/shark:review`; reading or analysis across many files goes to an agent that returns only the conclusion); or a small code change with a clear expected result in 3 modules or fewer and about 10 files or fewer, with no migration and no public-interface change that the user did not approve (§9) | Do it yourself, in this session. Read no mode file, write no contract, start no subagent. Keep the test first for a fix, the gate of `## Test scope`, the scope rule (§9) and the voice (§10). Check your diff against `## Invariants`, item by item, and report the result. For a fix, follow `shark:code-authoring` §1 (regression safety). Fix the code, not the test. Never `git stash`; compare with `git diff > <file>` or a worktree. A `code-health` stale notice: run its review when the work is done, or say "later"; a finding is a failing test (`shark:code-health` §1); a report on code says `Code health: ...` or "not verified". |
 | **Orchestrated** | more than 3 modules or about 10 files; independent parts that are each more than about 30 minutes of work, so that parallel lanes save time; a migration; a bug report with two or more symptoms or a defect in a named twin path that no one confirmed cause explains, or a one-symptom defect that the direct path could not reproduce or fix (debug mode, see the first check); a rewrite, an audit, a merge or a fix round; or the user asks for agents or lanes by name | Choose the mode (§3) and follow it. |
 
 "Work in parallel where it helps" leaves the choice to you: choose lanes only when the orchestrated conditions apply.
@@ -95,22 +93,20 @@ Report the defect after the fix: the defect, its regression test (failing, then 
 - The fix changes a spec that the user approved, or behaviour that the user asked for.
 - The fix changes a public interface (see "Stay in scope"). Recommend the smallest fix that keeps the interface.
 
-**Bring design trade-offs to the user** as numbered questions, each with your recommendation. This applies to a
-trade-off that changes visible behaviour, latency, cost, data safety or a business rule. It applies also when the
-user says "decide yourself". You can build on the recommended default; mark it "taken by default, owner to
-confirm". A change to a public interface is never taken by default: ask first. Internal choices (file layout, test
-style) need no question.
+**Bring design trade-offs to the user** (visible behaviour, latency, cost, data safety, a business rule) as numbered
+questions, each with your recommendation, also when the user says "decide yourself". You can build on the
+recommended default, marked "taken by default, owner to confirm"; never for a public interface. Internal choices
+need no question. Record each question, default and answer with `decisions.mjs` (shark:handoff, "The decisions
+store"): the next session and the side pane read the store, not the reply.
 
 ## 10. Voice
 
 Write in ASD-STE100 (the kit output style `shark:asd-ste100`). Each mode file adds its register.
 
-- **Outcome first.** The first sentence says what happened or what you found.
-- **Observed or inferred.** "The count was 2 at line 211" (observed) is not "the cache is stale" (inferred).
-- **One recommendation**, with its reason. Put the alternatives in one line.
-- **Full paths.** Name each file by its absolute path.
+- **Outcome first**, each claim labelled observed or inferred, one recommendation with its reason.
+- **Full paths**, and the project's terms (the glossary of `## Docs layout`).
 - **Markdown files only.** A report or a diagram is a local `.md` file; never a published page or artifact.
-- **The project's terms**, from the glossary of the spec or the handbook (`## Docs layout`).
+  Diagrams: `mermaid` flowcharts (top-down, no loops) or `gantt`; how they draw: `references/diagrams.md`.
 - **Short progress lines** during long work: what runs, and what you wait for.
 
 ## 11. Before you end a turn with work done

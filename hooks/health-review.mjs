@@ -1,40 +1,43 @@
 #!/usr/bin/env node
 /**
- * shark code-health review hook: one review when the agent ends its work, like a code review.
+ * shark code-health stale notice: what is not reviewed, when the agent ends its turn.
  *
- * Stop (the main session) and SubagentStop (shark:code-writer and shark:lead-engineer only): it runs `analyze:file`
- * on each source file that changed since the session started, and compares each file with its version at that
- * commit. When there are new findings that the agent was not told yet, it blocks the stop and gives the digest as
- * the reason: the agent fixes each finding or accepts it on purpose (`health.mjs baseline allow`), then stops
- * again. A finding is told one time for each session, and a session gets at most MAX_BLOCKS blocks, so the review
- * cannot loop. A later review checks only the files that changed since their last review; when none changed, it
- * only runs `git` (milliseconds).
+ * Stop (the main session) and SubagentStop (shark:code-writer and shark:lead-engineer only): it computes which changed
+ * source files were not reviewed since their last edit (`health.mjs review --status`, no analyzer runs) and tells the
+ * model, which runs the review now or says "later" (owner decision of 2026-11-30). It never blocks. It is silent when
+ * nothing is stale, when it told this state already, when a background task or a scheduled wake-up is pending (the
+ * turn ends in the middle of the work), and after MAX_CHAIN notices in one turn. "Later" ends at `git commit`:
+ * hooks/stale-checks.mjs refuses it or asks the user there.
  *
- * `node health-review.mjs start` (SessionStart) also records the plugin root in the plugin data folder (toolenv.mjs),
- * and records the commit of each repository at the session start: the
- * base of the review, so changes that the agent commits are reviewed too. Without that record, the base is the commit
- * at the first review.
+ * When the main session ends its turn and gets no notice, it starts a grade in the background for each repository whose
+ * last grade is stale (`health.mjs` startGrade, D-20261130-ec07; `hook.grade: off` turns it off), also while a background
+ * task or a wake-up is pending (D-20261203-63f2); an agent's end starts none. It does not wait for it.
  *
- * It runs only in a project that opted in to code-health (an `analyze:*` or `arch:check` row with a command in
- * `## Commands`); `hook.review: off` (AGENTS.md › Quality budgets) turns it off. In a multi-repo workspace, it
- * reviews the session folder and each repository in the `## Repositories` table, each with its own project file.
- * It fails open: when an analyzer is missing, crashes or runs out of time, it blocks one time with "not verified",
- * then lets the agent stop.
+ * `node health-review.mjs start` (SessionStart) records the plugin root in the plugin data folder (toolenv.mjs), and
+ * the commit of each repository at the session start: the base of the review, so changes that the agent commits are
+ * reviewed too. Without that record, the base is the commit at the first stop. `node health-review.mjs base` prints
+ * that base for `{ session_id, cwd }` on stdin.
+ *
+ * It runs only in a project that opted in to code-health (an `analyze:file` or `analyze:diff` row with a command in
+ * `## Commands`); `hook.review: off` (AGENTS.md › Quality budgets) turns it off. In a multi-repo workspace, it checks
+ * the session folder and each repository in the `## Repositories` table, each with its own project file.
  */
 import { spawnSync } from "node:child_process";
-import { appendFileSync, existsSync, mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, relative, resolve } from "node:path";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { repositories } from "../skills/code-health/scripts/project.mjs";
 import { recordDataDir } from "../skills/code-health/scripts/toolenv.mjs";
+import { isMain } from "../skills/code-health/scripts/main.mjs";
 
 const HEALTH = fileURLToPath(new URL("../skills/code-health/scripts/health.mjs", import.meta.url));
 const AGENTS = /(^|:)(code-writer|lead-engineer)$/;
+const SHOWN = 5; // file names in one notice
 
-/** The time for all analyzer runs of one review: 10 s less than the timeout of the hook entries in hooks.json. */
-export const BUDGET_MS = 170000;
-/** The most stops that the review blocks in one session. */
-export const MAX_BLOCKS = 3;
+/** The most notices in one turn: each one continues the turn, so a model that edits after each cannot loop. */
+export const MAX_CHAIN = 3;
 
 let healthMod = null;
 async function health() {
@@ -42,14 +45,11 @@ async function health() {
   return healthMod;
 }
 
-function stateDir() {
+function stateFile(sessionId) {
   const dir = join(process.env.SHARK_HEALTH_STATE_DIR || tmpdir(), "shark-health-review");
   mkdirSync(dir, { recursive: true });
-  return dir;
+  return join(dir, `${String(sessionId || "nosession").replace(/[^\w.-]/g, "_")}.json`);
 }
-
-const safe = (s) => String(s || "nosession").replace(/[^\w.-]/g, "_");
-const stateFile = (sessionId) => join(stateDir(), `${safe(sessionId)}.json`);
 
 function loadState(sessionId) {
   try {
@@ -63,39 +63,13 @@ function saveState(sessionId, state) {
   writeFileSync(stateFile(sessionId), JSON.stringify(state));
 }
 
-/**
- * Claims one finding for the session: true only for the first caller. Two reviews can overlap (a subagent and the main
- * session), so the claim is a file made with the exclusive flag.
- */
-function claim(sessionId, fp) {
-  const dir = join(stateDir(), `${safe(sessionId)}.told`);
-  mkdirSync(dir, { recursive: true });
-  try {
-    writeFileSync(join(dir, safe(fp)), "", { flag: "wx" });
-    return true;
-  } catch (e) {
-    if (e.code === "EEXIST") return false;
-    throw e;
-  }
-}
-
 function git(root, args) {
   const r = spawnSync("git", args, { cwd: root, encoding: "utf8" });
   return r.status === 0 ? r.stdout : "";
 }
 
-/** The repository roots in the `## Repositories` table of a workspace project file (the Path column). */
-export function workspaceRepos(project) {
-  const m = /^## Repositories\s*$([\s\S]*?)(?=^## |(?![\s\S]))/m.exec(project.text || "");
-  if (!m) return [];
-  const roots = [];
-  for (const line of m[1].split("\n")) {
-    const cells = line.split("|").map((c) => c.trim());
-    const path = /^`([^`]+)`$/.exec(cells[2] ?? "")?.[1];
-    if (path && !path.startsWith("<")) roots.push(resolve(project.root, path));
-  }
-  return roots;
-}
+/** The repository roots in the `## Repositories` table of a workspace project file. */
+export const workspaceRepos = (project) => repositories(project.text, project.root).map((repo) => repo.path);
 
 /** The session folder and the workspace repositories, each loaded once. */
 async function projects(cwd) {
@@ -115,47 +89,21 @@ async function projects(cwd) {
   return { session, all: out };
 }
 
-/** The source files that changed against `base` (committed, staged, not staged, untracked): most changed lines first. */
-export function changed(root, base, isSource) {
-  const lines = new Map();
-  for (const row of git(root, ["diff", "--numstat", "--no-renames", base]).split("\n")) {
-    const [add, del, p] = row.split("\t");
-    if (p) lines.set(p, (Number(add) || 0) + (Number(del) || 0));
-  }
-  for (const p of git(root, ["ls-files", "--others", "--exclude-standard"]).split("\n")) {
-    if (!p.trim()) continue;
-    try {
-      lines.set(p, readFileSync(join(root, p), "utf8").split("\n").length);
-    } catch {
-      /* unreadable */
-    }
-  }
-  return [...lines]
-    .filter(([p]) => isSource(p) && existsSync(join(root, p)))
-    .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
-    .map(([p]) => p);
-}
-
-/** A short text that changes when the file changes: a file with the same text as at its last review is skipped. */
-function signature(root, p) {
+/**
+ * The review base of a session for the repository that holds `cwd`: the commit recorded at the session start, or null
+ * when none was recorded. Other tools (the shark-overdrive pane) read it to review the same range as the stop.
+ */
+export function reviewBase(sessionId, cwd) {
+  const bases = loadState(sessionId).bases ?? {};
+  let here;
   try {
-    const s = statSync(join(root, p));
-    return `${s.size}:${s.mtimeMs}`;
+    here = realpathSync(cwd);
   } catch {
-    return "gone";
+    return null;
   }
-}
-
-/** Appends one line to `.git/shark-health/events.log`: what the hook told the agent (never in a diff). */
-function logEvent(project, entry) {
-  if (!project.gitDir) return;
-  try {
-    const dir = join(project.gitDir, "shark-health");
-    mkdirSync(dir, { recursive: true });
-    appendFileSync(join(dir, "events.log"), JSON.stringify({ at: new Date().toISOString(), ...entry }) + "\n");
-  } catch {
-    /* best effort */
-  }
+  const inside = Object.keys(bases).filter((root) => here === root || here.startsWith(`${root}/`));
+  const root = inside.sort((a, b) => b.length - a.length)[0];
+  return root === undefined ? null : bases[root];
 }
 
 /** SessionStart: records the commit of each repository at the session start (the base of the review). */
@@ -169,84 +117,93 @@ export async function start(input) {
   saveState(input.session_id, state);
 }
 
-/** Decides the review. Returns { block } (the reason that Claude gets), or null to let the agent stop. */
-export async function review(input, { budgetMs = BUDGET_MS } = {}) {
-  const event = input.hook_event_name || "Stop";
-  if (event === "SubagentStop" && !AGENTS.test(input.agent_type ?? "")) return null;
-  const h = await health();
-  const sid = input.session_id;
-  const { session, all } = await projects(input.cwd || process.cwd());
-  const active = all.filter(({ project }) => h.optedIn(project.text) && String(project.budgets["hook.review"] ?? "on").toLowerCase() !== "off");
-  if (!active.length) return null;
+/** Whether a project is reviewed: it has a review row, and `hook.review` is not off. */
+export const isReviewed = (h, project) => h.hasReviewRow(project) && String(project.budgets["hook.review"] ?? "on").toLowerCase() !== "off";
 
-  const state = loadState(sid);
-  state.bases ??= {};
-  state.reviewed ??= {};
-  const isSource = (p) => h.SOURCE_EXT.test(p);
-  const work = [];
-  for (const { project, key } of active) {
-    state.bases[key] ??= git(project.root, ["rev-parse", "HEAD"]).trim() || "HEAD";
-    // Only the files that changed since their last review: a reviewed finding is claimed, so a file that did not
-    // change has nothing new to tell.
-    const seen = (state.reviewed[key] ??= {});
-    const files = changed(project.root, state.bases[key], isSource).filter((p) => seen[p] !== signature(project.root, p));
-    if (files.length) work.push({ project, key, files, base: state.bases[key] });
-  }
-  saveState(sid, state);
-  if (!work.length) return null;
-  const agent = input.agent_type ?? "main";
-  if ((state.blocks ?? 0) >= MAX_BLOCKS) {
-    for (const w of work) logEvent(w.project, { session: sid ?? null, event, agent, files: w.files, kind: "capped" });
-    return null;
-  }
+/** "2 files (a, b)": the count and the first names. */
+export function fileList(files) {
+  const more = files.length > SHOWN ? ` and ${files.length - SHOWN} more` : "";
+  return `${files.length} ${files.length === 1 ? "file" : "files"} (${files.slice(0, SHOWN).join(", ")}${more})`;
+}
 
-  const t0 = Date.now();
-  const deadline = t0 + budgetMs;
-  const texts = [];
-  const notVerified = [];
-  let retold = 0;
-  for (const w of work) {
-    logEvent(w.project, { session: sid ?? null, event, agent, files: w.files, kind: "start" });
-    for (const rel of w.files) {
-      const left = deadline - Date.now();
-      if (left < 1000) {
-        notVerified.push(`${w.files.slice(w.files.indexOf(rel)).length} file(s) from ${rel}: no time left`);
-        break;
-      }
-      const sig = signature(w.project.root, rel);
-      const r = h.cmdFile(w.project, rel, { base: w.base, timeoutMs: left });
-      // In a workspace, a path names its repository folder, so the agent knows where the file is.
-      const scope = w.project === session ? rel : join(relative(session.root, w.project.root), rel).split("\\").join("/");
-      if (r.code === h.EXIT.NEW && r.findings?.length) {
-        const fresh = r.findings.filter((f) => claim(sid, f.fp));
-        retold += r.findings.length - fresh.length;
-        if (fresh.length) texts.push(h.digest(fresh, { scope, budgets: w.project.budgets, notVerified: r.notVerified ?? [] }));
-      }
-      if ((r.code === h.EXIT.CLEAN || r.code === h.EXIT.NEW) && !r.notVerified?.length) state.reviewed[w.key][rel] = sig;
-      else notVerified.push(...(r.notVerified ?? []));
+/** The command that reviews a project against a base. */
+export const reviewCommand = (root, base) => `cd "${root}" && node "${HEALTH}" review --base ${base}`;
+
+/** A text that changes with each edit of a stale file. */
+function fingerprint(root, files) {
+  const sum = createHash("sha256");
+  for (const f of files) {
+    sum.update(`${f}\0`);
+    try {
+      sum.update(readFileSync(join(root, f)));
+    } catch {
+      sum.update("gone");
     }
   }
+  return sum.digest("hex").slice(0, 24);
+}
 
-  let reason = null;
-  let kind = notVerified.length ? "not-verified" : retold ? "told" : "clean";
-  if (texts.length) {
-    reason =
-      "code-health review of the changes in this session (shark:code-health §1):\n\n" +
-      texts.join("\n\n") +
-      "\n\nFix each finding, or accept it on purpose with `node <shark>/skills/code-health/scripts/health.mjs " +
-      'baseline allow <id> --reason "<why>"`. Then finish, and name each accepted finding in your report.';
-    kind = "digest";
-  } else if (notVerified.length && !state.warned) {
-    state.warned = true;
-    reason = `code-health: not verified (${notVerified.join("; ")}). Say "code-health: not verified" in your report, then finish.`;
-    kind = "not-verified";
+/** The stale work of each project that this session did not hear about yet. Sets the base of a project without one. */
+function staleWork(h, all, state) {
+  const work = [];
+  for (const { project, key } of all.filter((p) => isReviewed(h, p.project))) {
+    state.bases[key] ??= git(project.root, ["rev-parse", "HEAD"]).trim() || "HEAD";
+    const { stale, base } = h.reviewAnswer(project, "session", { sessionBase: state.bases[key] });
+    const print = fingerprint(project.root, stale);
+    if (stale.length && state.told[key] !== print) work.push({ project, key, stale, print, base });
   }
-  if (reason) state.blocks = (state.blocks ?? 0) + 1;
-  saveState(sid, state);
+  return work;
+}
+
+const isWaiting = (input) => Boolean(input.background_tasks?.length || input.session_crons?.length);
+
+/** Whether this stop can get a notice: the main session, or an agent that writes code, with its work at an end. */
+function isAtEnd(input) {
+  const isCoder = input.hook_event_name !== "SubagentStop" || AGENTS.test(input.agent_type ?? "");
+  return isCoder && !isWaiting(input);
+}
+
+/** The fields of each log line of a notice. */
+function eventBase(input) {
+  return { session: input.session_id ?? null, event: input.hook_event_name || "Stop", agent: input.agent_type ?? "main", kind: "stale" };
+}
+
+/** The text that the model gets at this stop, or null. */
+export async function notice(input) {
+  if (!isAtEnd(input)) return null;
+  const h = await health();
+  const { all } = await projects(input.cwd || process.cwd());
+  const state = { told: {}, bases: {}, chain: 0, ...loadState(input.session_id) };
+  if (!input.stop_hook_active) state.chain = 0;
+  const work = state.chain < MAX_CHAIN ? staleWork(h, all, state) : [];
+  const base = eventBase(input);
   for (const w of work) {
-    logEvent(w.project, { session: sid ?? null, event, agent, files: w.files, ms: Date.now() - t0, kind, ...(retold ? { retold } : {}), ...(reason ? { text: reason } : {}) });
+    state.told[w.key] = w.print;
+    h.logEvent(w.project, { ...base, files: w.stale });
   }
-  return reason ? { block: reason } : null;
+  if (work.length) state.chain += 1;
+  saveState(input.session_id, state);
+  return work.length ? noticeText(work) : null;
+}
+
+/** Starts a background grade in each repository with a stale one, when the main session ends its turn, also while work is pending (D-20261203-63f2). Logs `grade-start` or `grade-skip` with the reason. */
+export async function gradeAtHandOver(input, start) {
+  if (input.hook_event_name === "SubagentStop") return;
+  const h = await health();
+  const waiting = isWaiting(input);
+  for (const { project } of (await projects(input.cwd || process.cwd())).all) {
+    const { started, reason } = h.startGrade(project, start);
+    h.logEvent(project, { session: input.session_id ?? null, event: started ? "grade-start" : "grade-skip", reason, waiting });
+  }
+}
+
+function noticeText(work) {
+  const lines = work.map((w) => `- not reviewed since the last edit: ${fileList(w.stale)}. Run: ${reviewCommand(w.project.root, w.base)}`);
+  return (
+    `code-health (shark:code-health §1):\n${lines.join("\n")}\n` +
+    "If the work is done, run the review now and treat its findings like a failing test. If you are in the middle of " +
+    'the work, say "code-health review: later" and go on. A git commit of it is refused, or the user is asked, while it is stale.'
+  );
 }
 
 function main() {
@@ -261,14 +218,17 @@ function main() {
       process.exit(0);
     }
     try {
-      if (process.argv.includes("start")) {
+      if (process.argv.includes("base")) {
+        // `base`: prints the session's review base for `cwd`, or nothing (reviewBase).
+        process.stdout.write(reviewBase(input.session_id, input.cwd || process.cwd()) ?? "");
+      } else if (process.argv.includes("start")) {
         // Before the review base, so that a missing project file cannot skip it.
-        recordDataDir();
+        recordDataDir(process.env, undefined, input.session_id);
         await start(input);
-      }
-      else {
-        const r = await review(input);
-        if (r?.block) process.stdout.write(JSON.stringify({ decision: "block", reason: r.block }));
+      } else {
+        const text = await notice(input);
+        if (text) process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: input.hook_event_name || "Stop", additionalContext: text } }));
+        else await gradeAtHandOver(input);
       }
     } catch (e) {
       if (process.env.SHARK_HEALTH_DEBUG) process.stderr.write(`shark code-health review: ${e.stack}\n`);
@@ -277,4 +237,4 @@ function main() {
   });
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) main();
+if (isMain(import.meta.url)) main();

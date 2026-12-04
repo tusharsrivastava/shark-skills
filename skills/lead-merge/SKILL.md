@@ -74,7 +74,7 @@ The lead can lose its context in a long run (a full disk, a compaction, a restar
 2. Run the project's `setup` in it. If the tests need a database, run the project's `test-db:copy`. Never build a
    test database from zero.
 3. Merge the commits that only production has (the `shark:port-audit` Step 0 list) with `--no-ff`.
-4. Run the project's `gate:scoped` on the touched folders. Report the head sha. The operator gives this sha to the
+4. Run the project's `gate:scoped` on the touched folders, through the gate runner (`node "${CLAUDE_PLUGIN_ROOT}/skills/code-health/scripts/health.mjs" gate scoped <paths>`). Report the head sha. The operator gives this sha to the
    first wave of patch agents.
 
 ## Each batch
@@ -110,7 +110,7 @@ Merge in batches of 3 to 4 units. Merge the units of one conflict group in the o
 Lanes check only their own files. The lead runs the folders once for each batch. The fast path comes before any
 costly run; the costly runs come last, once each.
 
-- For each batch, do one run: the project's `gate:fast` (lint, format, types, unit, smoke; 5 minutes at most).
+- For each batch, do one run through the gate runner (`node "${CLAUDE_PLUGIN_ROOT}/skills/code-health/scripts/health.mjs" gate fast`): the project's `gate:fast` (lint, format, types, unit, smoke; 5 minutes at most).
   Then the project's `gate:scoped` with the test folders of the touched modules and the architecture tests (the
   project's `## Test scope`).
 - Wrap each test run in a timeout (for example `timeout 600`). Run at most 2 test runs at the same time.
@@ -136,7 +136,7 @@ Recompute the hash once, at validation. A contract hash between two services cha
 ## Validation (the operator says "validate")
 
 1. Run the full fast path once: all test folders, the architecture tests, lint, format, the whole-repo type
-   checker. Use the project's `gate:fast`, then `gate:scoped` on all folders; `gate:full` needs the owner's OK.
+   checker. Use the project's `gate:fast`, then `gate:scoped` on all folders, both through the gate runner; `gate:full` needs the owner's OK.
 2. Review every snapshot difference against the merge-log map. Re-record once. Commit the new snapshot with the
    map in the commit body.
 3. Recompute each pinned hash once. Commit it.

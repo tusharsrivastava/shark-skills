@@ -1,0 +1,274 @@
+import { switchScope, nextTab, overviewTab } from './health'
+import { openBoard, refreshBoardIfOpen } from './open'
+import { layoutNow, sectionsNow, setBoardOptions } from './options'
+import { countCall, refreshBoard, refreshIfTested, rescanHealth } from './refresh'
+import { facts, modeWord } from '../session-facts'
+import { liveAgents } from '../../kit/agents'
+import { gitFacts } from '../../kit/git'
+import { answerLine, appended, backlogOf, explainAllLine, explainLine, layoutOf, shipLine, startLine, todoOf, touchesStore, type Layout, type Section } from '../../model/board'
+import { prettyModel } from '../../model/format'
+import { isKitUnsupported } from '../../model/health'
+import { oldestRunning, sessionLook } from '../../model/session'
+import { iconSet, type Icons } from '../../ui/icons'
+import { ACCENT, AMBER, MUTED, STEEL, VIOLET } from '../../ui/palette'
+import { panel, type El, type PanelSpec } from '../../ui/panel'
+import { fixIssueLine, healthModel, healthPanel } from '../../views/board/health'
+import { lanesPanel } from '../../views/board/lanes'
+import { projectPanel, type ProjectTab } from '../../views/board/project'
+import { sessionPanel, shipText, sonarRow } from '../../views/board/session'
+import { topHeader, widgetLine } from '../../views/board/top'
+import type { CommandRunInput, EngineInterface as Engine, On, RenderInput } from 'claude-code'
+import type { Question } from '../../../types'
+import { readActivity, readBoard, readGrades, readHealth, readLanes } from './state'
+
+/**
+ * The side panel (`/shark-pane`): stacked blocks for the project, the lanes, the code health and the session.
+ * The pane only shows what the transcript, the handoff file, the agent and tool events, and git give.
+ */
+
+type PaneInput = RenderInput<'Pane'>
+type PaneState = Awaited<ReturnType<typeof readPaneState>>
+type PaneData = PaneState & { look: ReturnType<typeof sessionLook>; model: string }
+
+const PANE = 'shark-board'
+const PANE_COMMAND = 'shark-pane'
+const IDLE_REDRAW_MS = 30_000
+const STARTUP_TRIES = 3
+const TEST_RECORD_WAIT_MS = 800
+
+let selectedQuestion = 0
+let projectTab: ProjectTab = 'questions'
+let startupPending = false
+let startupTries = STARTUP_TRIES
+let I: Icons = iconSet('nerd')
+let idleRedraw: { cancel: () => void } | undefined
+
+/**
+ * Opens the board at the start of a session. The caller runs it after the first drawing, because the engine refuses
+ * a state write during a drawing. The caller runs it only in the fullscreen layout, where the pane is a sidebar.
+ */
+async function openAtStartup($: Engine) {
+  try {
+    await openBoard($)
+  } catch (error) {
+    startupPending = true
+    $.ui.log(`shark-overdrive: board not opened at start: ${String(error)}`)
+  }
+}
+
+/** Registers the `/shark-pane` command. */
+export async function startBoard($: Engine) {
+  try {
+    await $.command.register({
+      name: PANE_COMMAND,
+      description: 'Open a shark pane: board (default), or close',
+      argumentHint: '[board|close]',
+    })
+  } catch (error) {
+    $.ui.log(`shark-overdrive: /${PANE_COMMAND} not registered: ${String(error)}`)
+  }
+}
+
+const answerPane = async ($: Engine, e: CommandRunInput) => {
+  const arg = e.args.trim().toLowerCase()
+  if (arg === 'close') {
+    await $.ui.close({ id: PANE })
+    return { text: 'board closed.' }
+  }
+  if (arg !== '' && arg !== 'board') {
+    return { text: `Usage: /${PANE_COMMAND} [board|close]. Lanes, health, merge and debug come later.` }
+  }
+  await openBoard($)
+  return { text: 'board open. ctrl+x tab gives it the keys: 1-9 explain a question, e explain all, a answer one, r refresh.' }
+}
+
+const redrawLater = ($: Engine) => {
+  idleRedraw?.cancel()
+  idleRedraw = $.clock.after(IDLE_REDRAW_MS, () => $.ui.invalidate('ui.render'))
+}
+
+const modeColour = () => (!facts.operatorOn ? MUTED : facts.sharkAgents > 0 ? AMBER : STEEL)
+
+async function readPaneState($: Engine, e: PaneInput) {
+  const board = await readBoard($)
+  const activity = await readActivity($)
+  const health = await readHealth($)
+  const grades = await readGrades($)
+  const root = grades.repos[0]?.path ?? ''
+  const rootGrade = grades.byPath[root]
+  const lastGate = rootGrade !== undefined && 'tests' in rootGrade ? (rootGrade.tests ?? null) : null
+  const lanes = await readLanes($)
+  const width = Math.max(20, e.props.bodyColumns - 4)
+  return { board, activity, health, grades, lanes, lastGate, width }
+}
+
+async function readPaneData($: Engine, state: PaneState): Promise<PaneData> {
+  const live = await liveAgents($)
+  const look = sessionLook({ working: facts.working, needsYou: facts.needsYou, agents: live.length, oldest: oldestRunning(state.lanes, live), now: Date.now() })
+  const model = prettyModel(await $.session.model().catch(() => '')).toUpperCase() || 'CLAUDE'
+  return { ...state, look, model }
+}
+
+async function addLine($: Engine, line: string) {
+  let box = ''
+  try {
+    box = (await $.prompt.read()).text
+  } catch {
+    box = ''
+  }
+  await $.prompt.fill({ text: appended(box, line), mode: 'append' })
+}
+
+function drawPane($: Engine, e: PaneInput, data: PaneData) {
+  const el: El = $.ui.resolve(e)
+  const { board, activity, health, grades, lanes, lastGate, width, look, model } = data
+  const qs = board.questions
+  const onExplain = (i: number, q: Question) => async () => {
+    selectedQuestion = i
+    $.ui.invalidate('ui.render')
+    await addLine($, explainLine(q))
+  }
+  const onAnswer = async () => {
+    const i = selectedQuestion < qs.length ? selectedQuestion : 0
+    const q = qs[i]
+    if (q !== undefined) await addLine($, answerLine(q))
+  }
+
+  const hm = healthModel(grades)
+  const lay = layoutOf({
+    placement: e.props.placement,
+    layout: layoutNow(),
+    sections: sectionsNow(),
+    hasHandoff: board.handoffPath !== null,
+    hasGrades: hm.hasGrades,
+    bodyRows: e.props.scroll.bodyRows,
+  })
+  const specs: Record<Section, () => PanelSpec> = {
+    waiting: () =>
+      projectPanel(el, I, {
+        questions: qs,
+        todo: todoOf(board),
+        backlog: backlogOf(board),
+        tab: projectTab,
+        width,
+        height: lay.heightOf('waiting'),
+        selected: selectedQuestion,
+        onTab: tab => () => {
+          projectTab = tab
+          $.ui.invalidate('ui.render')
+        },
+        onExplain,
+        onExplainAll: () => void $.prompt.submit({ text: explainAllLine(qs) }),
+        onAnswer,
+        onStart: text => () => void addLine($, startLine(text)),
+      }),
+    lanes: () => lanesPanel(el, I, { lanes, now: Date.now(), width }),
+    session: () =>
+      sessionPanel(el, I, {
+        board,
+        lastGate,
+        look,
+        width,
+        sonar: sonarRow(el, I, { activity, width, isRaster: e.surface === 'terminal' }),
+        refresh: <el.Button key="refresh" hotkey="r" plain dimColor label="refresh" onPress={() => void refreshBoard($)} />,
+        onShip: () => {
+          if (board.ship) void addLine($, shipLine(board.ship, shipText(board.ship).text))
+        },
+      }),
+    health: () =>
+      healthPanel(el, I, {
+        model: hm,
+        grades,
+        health,
+        width,
+        issues: board.queued ?? [],
+        height: lay.isCompact('health') ? 1 : lay.heightOf('health'),
+        onFixIssue: text => () => void addLine($, fixIssueLine(text, board.handoffPath ?? 'HANDOFF.md')),
+        onFix: f => () => void $.prompt.fill({ text: `Fix the code-health finding ${f.file}:${f.line} (${f.ruleId}): ${f.message}`, mode: 'append' }),
+        onDetails: () =>
+          void $.prompt.submit({
+            text: `Give me the full shark code-health analysis of ${hm.repoName}: run the shark:code-health grade and diff reviews, then explain each dimension (quality, architecture, security, known issues), its findings and the fixes, most important first.`,
+          }),
+        onSetUp: () =>
+          void $.prompt.submit({ text: 'Set up shark code health for this project (the code-health part of /shark:init: analyzers, rules and rows), then grade it.' }),
+        onRescan: () => void rescanHealth($),
+        onScope: () => void gitFacts($).then(git => switchScope($, git?.tree ?? '')),
+        onTab: () => void nextTab($),
+        onOverview: () => void overviewTab($),
+      }),
+  }
+
+  const frameOf = (name: Section) => ({ framed: lay.isDock, focused: name === 'waiting' && e.props.isFocused, width, height: lay.heightOf(name), grows: lay.growsOf(name), compact: lay.isCompact(name) })
+
+  const legendColour: Record<Section, string> = { waiting: AMBER, health: hm.colour, lanes: VIOLET, session: ACCENT }
+  const legendName: Record<Section, string> = { waiting: 'project', health: 'code health', lanes: 'lanes', session: 'session' }
+  const header = topHeader(el, {
+    model,
+    look,
+    mode: modeWord().toUpperCase(),
+    modeColour: modeColour(),
+    legend: lay.order.map(name => ({ name: legendName[name], colour: legendColour[name] })),
+    focused: e.props.isFocused,
+    columns: e.props.bodyColumns,
+    kitUnsupported: board.kitUnsupported === true || isKitUnsupported(health),
+  })
+
+  return (
+    <el.Box flexDirection="column" height={lay.isDock ? e.props.scroll.bodyRows : undefined}>
+      {header}
+      {lay.order.map(name => panel(el, specs[name](), frameOf(name)))}
+    </el.Box>
+  )
+}
+
+/** Hooks the pane drawing, the `/shark-pane` command and the tool-call observers of the board. */
+export const registerBoard = (on: On, chosen: Layout, openAtStart: boolean, order: Section[], icons: string) => {
+  I = iconSet(icons)
+  startupPending = openAtStart
+  setBoardOptions(chosen, order)
+
+  if (openAtStart) {
+    on('ui.render', { component: 'SessionMode' }, async ($, e, next) => {
+      if (startupPending && startupTries > 0 && e.viewport?.isFullscreen === true) {
+        startupPending = false
+        startupTries -= 1
+        $.clock.after(0, () => void openAtStartup($))
+      }
+      return next(e)
+    })
+  }
+
+  on('command.run', { command: PANE_COMMAND }, answerPane).catch(($, e, next) =>
+    next.called ? next(e) : { text: `/${PANE_COMMAND} failed; see the debug log.` },
+  )
+  on('tool.call', async ($, e, next) => {
+    try {
+      await countCall($)
+    } catch {
+      return next(e)
+    }
+    return next(e)
+  }).catch(($, e, next) => next(e))
+
+  on('tool.call', { tool: 'Bash' }, async ($, e, next) => {
+    const ran = await next(e)
+    if (touchesStore(e.command)) void refreshBoardIfOpen($)
+    return ran
+  }).catch(($, e, next) => next(e))
+
+  on('tool.call', { tool: 'Bash' }, async ($, e, next) => {
+    const ran = await next(e)
+    $.clock.after(TEST_RECORD_WAIT_MS, () => void refreshIfTested($))
+    return ran
+  }).catch(($, e, next) => next(e))
+
+  on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
+    const state = await readPaneState($, e)
+    if (e.props.placement === 'widget') {
+      const el: El = $.ui.resolve(e)
+      return widgetLine(el, I, state.board.questions.length, state.lanes.filter(l => l.status === 'running').length, state.lastGate)
+    }
+    redrawLater($)
+    return drawPane($, e, await readPaneData($, state))
+  })
+}

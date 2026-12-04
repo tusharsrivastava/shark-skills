@@ -1,12 +1,17 @@
 #!/usr/bin/env node
-import { existsSync, readFileSync } from "node:fs";
+/**
+ * The secrets guard. It reads the command as typed: the guard has no exemption by program or by quote. Each word
+ * that names a secret file, or that is a wildcard that can name one, is refused.
+ */
+import { existsSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
+import { readSecretsPolicy } from "../skills/code-health/scripts/project.mjs";
+import { isMain } from "../skills/code-health/scripts/main.mjs";
 
-const DEFAULT_SECRETS = [".env", ".env.*", "secrets/**", "*.pem", "*.key"];
-const DEFAULT_EXCEPTIONS = [];
 const EXAMPLE_FILES = ["*.example", "*.sample", "*.template"];
-const PROJECT_FILES = ["CLAUDE.md", "AGENTS.md"];
 const DEBUGGER_TOOL = /^mcp__.*mcp-debugger.*__/;
+/** The document reader of shark-overdrive: a mod's tool is `mcp__<plugin>__<name>`, a plugin's server has a prefix. */
+const READER_TOOL = /^mcp__(plugin_.+_)?shark-overdrive__show_document$/;
 const FILE_TOOLS = { Read: "file_path", Edit: "file_path", MultiEdit: "file_path", Write: "file_path", NotebookEdit: "notebook_path" };
 
 export function globToRegExp(glob) {
@@ -15,7 +20,7 @@ export function globToRegExp(glob) {
     const c = glob[i];
     if (c === "*" && glob[i + 1] === "*") {
       source += ".*";
-      i++;
+      while (glob[i + 1] === "*") i++;
     } else if (c === "*") source += "[^/]*";
     else if (c === "?") source += "[^/]";
     else source += c.replace(/[.+^${}()|[\]\\]/g, "\\$&");
@@ -23,33 +28,7 @@ export function globToRegExp(glob) {
   return new RegExp(`^${source}$`);
 }
 
-function listAfter(label, text) {
-  const line = text.split("\n").find((l) => l.toLowerCase().includes(label));
-  if (!line) return null;
-  const tail = line.slice(line.toLowerCase().indexOf(label) + label.length).split(/(?:the only )?exception/i)[0];
-  const quoted = [...tail.matchAll(/`([^`]*)`/g)].map((m) => m[1]);
-  const items = (quoted.length ? quoted : [tail])
-    .flatMap((q) => q.split(","))
-    .map((s) => s.replace(/[<>]/g, "").replace(/\.$/, "").trim())
-    .filter(Boolean);
-  if (items.some((s) => /^(none|nothing)$/i.test(s))) return [];
-  return items;
-}
-
-export function readPolicy(projectDir) {
-  for (const name of PROJECT_FILES) {
-    const file = join(projectDir, name);
-    if (!existsSync(file)) continue;
-    const text = readFileSync(file, "utf8");
-    const section = text.match(/^## Secrets\s*\n([\s\S]*?)(?=^## |(?![\s\S]))/m);
-    if (!section) continue;
-    const secrets = listAfter("never read or write:", section[1]);
-    if (secrets === null) continue;
-    const exceptions = listAfter("exception:", section[1]) ?? [];
-    return { secrets, exceptions, source: `${name} › ## Secrets` };
-  }
-  return { secrets: DEFAULT_SECRETS, exceptions: DEFAULT_EXCEPTIONS, source: "the shark default list" };
-}
+export const readPolicy = readSecretsPolicy;
 
 function matches(pattern, relPath) {
   const regex = globToRegExp(pattern);
@@ -84,26 +63,93 @@ function sampleOf(pattern) {
   return pattern.replace(/\*\*/g, "x").replace(/[*?]/g, "x");
 }
 
+const WORD_BREAK = /[\s;&|<>()=`"']/;
+
+/** The words of a command, also inside quotes; an option or a variable is not one. */
 export function shellTokens(command) {
-  return command
-    .split(/[\s;&|<>()=`"']+/)
-    .map((t) => t.trim())
-    .filter((t) => t && !t.startsWith("-") && !t.startsWith("$"));
+  return command.split(WORD_BREAK).filter((t) => t && !t.startsWith("-") && !t.startsWith("$"));
 }
 
+/**
+ * The words with a `*` or `?` outside quotes and not escaped, as the shell joins them: `cat '.'e*` gives `.e*`. It
+ * only adds to the words of shellTokens: text in quotes can be a command too (`bash -c 'cat .e*'`).
+ */
+export function globWords(command) {
+  const words = [];
+  let word = [];
+  for (const ch of [...shellChars(command), null]) {
+    if (ch) {
+      word.push(ch);
+      continue;
+    }
+    // A quoted or escaped `*` or `?` is a plain character here: `x` keeps it from acting as a wildcard.
+    if (word.some((x) => x.wild)) words.push(word.map((x) => (x.wild || !isWild(x.c) ? x.c : "x")).join(""));
+    word = [];
+  }
+  return words.filter((w) => !w.startsWith("-") && !w.startsWith("$"));
+}
+
+const isWild = (c) => c === "*" || c === "?";
+
+/**
+ * The characters that the shell sees after quotes and escapes, in order: { c, wild } (wild: a `*` or `?` outside
+ * quotes and not escaped), or null where a word ends (as shellTokens splits).
+ */
+function shellChars(s) {
+  const out = [];
+  let quote = null;
+  for (let i = 0; i < s.length; i++) {
+    const c = s[i];
+    if (c === "\\" && quote !== "'") out.push(...escaped(s[++i]));
+    else if (c === quote) quote = null;
+    else if (quote) out.push({ c, wild: false, quoted: true });
+    else if (c === "'" || c === '"') quote = c;
+    else out.push(/[\s;&|<>()=`]/.test(c) ? null : { c, wild: isWild(c) });
+  }
+  return out;
+}
+
+/** The character after a backslash; a line that goes on adds none. */
+const escaped = (c) => (c === undefined || c === "\n" ? [] : [{ c, wild: false, quoted: true }]);
+
+/** The words that the shell sees with no quoted or escaped character: names typed as paths. */
+export function plainWords(command) {
+  const words = new Set();
+  let word = [];
+  for (const ch of [...shellChars(command), null]) {
+    if (ch) {
+      word.push(ch);
+      continue;
+    }
+    if (word.length && !word.some((x) => x.quoted)) words.add(word.map((x) => x.c).join(""));
+    word = [];
+  }
+  return words;
+}
+
+/**
+ * The first word of a command that names a secret file, or null. `isText` is true when the match is only in quoted
+ * text or a wildcard, where the command can name the file without reading it (D-20261203-09cd).
+ */
 export function checkBash(command, cwd, projectDir, policy, { wildcards = true } = {}) {
+  const plain = plainWords(command);
   for (const token of shellTokens(command)) {
     const rel = toRelative(token, cwd, projectDir);
     const hit = secretFor(rel, policy);
-    if (hit) return { path: token, pattern: hit };
-    if (wildcards && /[*?]/.test(token) && basename(token).replace(/[*?]/g, "")) {
-      const tokenRegex = globToRegExp(basename(token));
-      for (const pattern of policy.secrets) {
-        const sample = basename(sampleOf(pattern));
-        if (tokenRegex.test(sample) && !isAllowed(sample, policy)) {
-          return { path: token, pattern };
-        }
-      }
+    if (hit) return { path: token, pattern: hit, isText: !plain.has(token) };
+  }
+  const hit = wildcards ? checkWildcards(command, policy) : null;
+  return hit && { ...hit, isText: true };
+}
+
+/** A word with a wildcard that can name a secret file. Each word counts, in any program, in quotes or not. */
+function checkWildcards(command, policy) {
+  const words = [...command.split(WORD_BREAK), ...globWords(command)].filter((w) => /[*?]/.test(w) && basename(w).replace(/[*?]/g, ""));
+  for (const word of words) {
+    const wordRegex = globToRegExp(basename(word));
+    for (const pattern of policy.secrets) {
+      const sample = basename(sampleOf(pattern));
+      if (wordRegex.test(sample) && !isAllowed(sample, policy)) return { path: word, pattern };
     }
   }
   return null;
@@ -128,8 +174,8 @@ function checker(projectDir, cwd) {
   const repos = new Map();
   const repoPolicy = (root) => {
     if (!repos.has(root)) {
-      const own = PROJECT_FILES.some((name) => existsSync(join(root, name))) ? readPolicy(root) : null;
-      repos.set(root, own && own.source !== "the shark default list" ? own : null);
+      const own = readPolicy(root);
+      repos.set(root, own.source !== "the shark default list" ? own : null);
     }
     return repos.get(root);
   };
@@ -160,14 +206,20 @@ function checker(projectDir, cwd) {
   };
 }
 
+/** The file that a call of a file tool or of the document reader names, or undefined. The reader takes `@path` and quotes. */
+function filePathOf(tool, args) {
+  if (FILE_TOOLS[tool]) return args[FILE_TOOLS[tool]];
+  if (!READER_TOOL.test(tool) || typeof args.path !== "string") return undefined;
+  return args.path.trim().replace(/^@/, "").replace(/^(["'])(.*)\1$/, "$2");
+}
+
 export function decide(input, projectDir) {
   const cwd = input.cwd || projectDir;
   const check = checker(projectDir, cwd);
   const tool = input.tool_name;
   const args = input.tool_input || {};
-  if (FILE_TOOLS[tool]) {
-    const path = args[FILE_TOOLS[tool]];
-    if (!path) return null;
+  const path = filePathOf(tool, args);
+  if (path) {
     const hit = check.path(path);
     return hit ? { tool, path, ...hit } : null;
   }
@@ -192,6 +244,11 @@ export function decide(input, projectDir) {
   return null;
 }
 
+const WAY_OUT =
+  "If the command only names the file in text or a regex, write the name with a character class (for example " +
+  "`[.]env`), write a regex `.*` as `.{0,}` (the same match, no star), or put the command in a script file and run " +
+  "the file.";
+
 function main() {
   let raw = "";
   process.stdin.setEncoding("utf8");
@@ -210,10 +267,12 @@ function main() {
     process.stderr.write(
       `shark blocked ${block.tool} on \`${block.path}\`: it matches the secret pattern \`${block.pattern}\` ` +
         `in ${block.source}. Do not read or write this file. Get the setting names from an example file or ` +
-        `from the code. If the user must see the file, tell the user to open it.\n`,
+        `from the code. If the user must see the file, tell the user to open it.` +
+        (block.isText ? ` ${WAY_OUT}` : "") +
+        "\n",
     );
     process.exit(2);
   });
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) main();
+if (isMain(import.meta.url)) main();

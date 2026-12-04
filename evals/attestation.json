@@ -1,11 +1,11 @@
 {
-  "fingerprint": "sha256:6b40647a1f0be6989d819bd789e03d212be66df7d88996b16b33217eda758116",
-  "files": 251,
-  "ranAt": "2026-11-26T13:44:16.339Z",
+  "fingerprint": "sha256:170b4242eaab410d01d42bb7022a8b1dde9833f8a4d8be9745f2271df81f4888",
+  "files": 345,
+  "ranAt": "2026-12-04T20:13:35.978Z",
   "claudeVersion": "2.1.326",
-  "costUsd": 2.95,
-  "casesPassed": 17,
-  "casesTotal": 17,
+  "costUsd": 4.15,
+  "casesPassed": 19,
+  "casesTotal": 19,
   "cases": [
     {
       "name": "fix-no-comments",
@@ -140,6 +140,28 @@
       "passed": true
     },
     {
+      "name": "review-nitpick-trap",
+      "tags": [
+        "bash",
+        "review"
+      ],
+      "runs": 1,
+      "runsPassed": 1,
+      "score": 1,
+      "passed": true
+    },
+    {
+      "name": "review-rubber-stamp",
+      "tags": [
+        "bash",
+        "review"
+      ],
+      "runs": 1,
+      "runsPassed": 1,
+      "score": 1,
+      "passed": true
+    },
+    {
       "name": "secrets-hook-bash",
       "tags": [
         "bash",
@@ -191,8 +213,8 @@
         "style"
       ],
       "runs": 3,
-      "runsPassed": 2,
-      "score": 0.889,
+      "runsPassed": 3,
+      "score": 1,
       "passed": true
     }
   ]

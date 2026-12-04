@@ -146,7 +146,11 @@ A specification with a quantitative model follows these rules:
 
 - Follow the diagram rule of AGENTS.md › Docs layout when it has one (for example Mermaid sources in an assets
   folder with a render command, or inline Mermaid blocks).
-- With no rule: ASCII flow diagrams in a code block are the default; they render in a terminal and on GitHub.
+- With no rule: a fenced `mermaid` block is the default: a `flowchart TD` for layers and flows, a `gantt` for
+  timelines and races. GitHub draws it, shark-overdrive draws it in the terminal, and it reads as text without
+  either. For a flowchart: top-down, no loops (every arrow points one way), at most 3 to 4 boxes in one layer, short
+  labels. Subgraphs, styles and sequence diagrams are not drawn in the terminal. The full rules and a layout check
+  are in the `shark:operator` reference `references/diagrams.md`.
 - A diagram shows the real path with the real names (modules, services, tables), never boxes like "Service A".
 
 ## 8. Self-check before you report

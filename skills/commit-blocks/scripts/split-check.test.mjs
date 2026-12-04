@@ -104,6 +104,25 @@ describe("refactor check", () => {
     assert.deepEqual(refactorCheck(dir, sha), []);
     assert.deepEqual(refactorCheck(dir, sha, "\\.check$"), ["M\tchecks/a.check"]);
   });
+  // Round 2 lane 3 O1: git quotes a non-ASCII path unless the command reads with -z.
+  test("a refactor that changes a test file with a non-ASCII name is reported", () => {
+    const dir = repo();
+    write(dir, { "café.test.js": "1\n" });
+    commit(dir, "base");
+    write(dir, { "café.test.js": "2\n" });
+    const sha = commit(dir, "refactor: x");
+    assert.deepEqual(refactorCheck(dir, sha), ["M\tcafé.test.js"]);
+  });
+  test("a rename with a non-ASCII name keeps both paths", () => {
+    const dir = repo();
+    write(dir, { "src/é.js": "a\nb\nc\nd\n" });
+    commit(dir, "base");
+    renameSync(join(dir, "src/é.js"), join(dir, "src/ü.test.js"));
+    write(dir, { "src/ü.test.js": "a\nb\nc\nX\n" });
+    const sha = commit(dir, "refactor: x");
+    const [line] = refactorCheck(dir, sha);
+    assert.match(line, /^R\d+\tsrc\/é\.js -> src\/ü\.test\.js$/);
+  });
 });
 
 describe("wide commits", () => {

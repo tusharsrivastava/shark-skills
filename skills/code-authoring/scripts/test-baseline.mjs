@@ -15,11 +15,10 @@
  *
  * Exit codes: 0 no regression; 1 one or more regressions; 2 a usage error or a failed run.
  */
-import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { junitOutcomesBy, runJunit } from "../../code-health/scripts/junit.mjs";
+import { isMain } from "../../code-health/scripts/main.mjs";
 
 /**
  * Reads the test cases of a JUnit XML report.
@@ -27,20 +26,7 @@ import { fileURLToPath } from "node:url";
  * @param {string} xml The report.
  * @returns {Record<string, "passed" | "failed" | "skipped">} The outcome of each test, keyed by its full name.
  */
-export function outcomes(xml) {
-  const out = {};
-  const unescape = (v) =>
-    v.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, "&");
-  for (const m of xml.matchAll(/<testcase\b([^>]*?)(\/>|>([\s\S]*?)<\/testcase>)/g)) {
-    const name = /\bname="([^"]*)"/.exec(m[1]);
-    const cls = /\bclassname="([^"]*)"/.exec(m[1]);
-    const key = `${unescape(cls ? cls[1] : "")} :: ${unescape(name ? name[1] : "")}`;
-    const inner = m[3] ?? "";
-    const outcome = /<(failure|error)\b/.test(inner) ? "failed" : /<skipped\b/.test(inner) ? "skipped" : "passed";
-    out[key] = out[key] === "failed" ? "failed" : outcome;
-  }
-  return out;
-}
+export const outcomes = (xml) => Object.fromEntries(junitOutcomesBy(xml, (c) => `${c.cls} :: ${c.name}`));
 
 /**
  * Compares two sets of outcomes.
@@ -74,19 +60,8 @@ export function compare(before, after, allow = []) {
  * @returns {{ outcomes?: Record<string, string>, error?: string }} The outcomes, or the error.
  */
 export function runFiles(cmd, files) {
-  const dir = mkdtempSync(join(tmpdir(), "test-baseline-"));
-  const junit = join(dir, "junit.xml");
-  const quote = (v) => `'${v.replace(/'/g, `'\\''`)}'`;
-  const command = cmd.replaceAll("{files}", files.map(quote).join(" ")).replaceAll("{junit}", quote(junit));
-  const result = spawnSync("/bin/sh", ["-c", command], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
-  if (!existsSync(junit)) {
-    rmSync(dir, { recursive: true, force: true });
-    const tail = `${result.stdout ?? ""}${result.stderr ?? ""}`.trim().split("\n").slice(-15).join("\n");
-    return { error: `The command wrote no JUnit report (exit ${result.status}).\n${tail}` };
-  }
-  const found = outcomes(readFileSync(junit, "utf8"));
-  rmSync(dir, { recursive: true, force: true });
-  return { outcomes: found };
+  const run = runJunit(cmd, files);
+  return run.error ? run : { outcomes: outcomes(run.xml) };
 }
 
 function main(argv) {
@@ -142,6 +117,6 @@ function main(argv) {
   return 0;
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (isMain(import.meta.url)) {
   process.exit(main(process.argv.slice(2)));
 }

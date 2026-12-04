@@ -127,7 +127,7 @@ report. Do not edit those files yourself, unless the brief tells you to.
 1. Compare with the test baseline that you recorded (`shark:code-authoring` › Regression safety). A test that
    passed before and fails now is a regression: fix it before you report.
 2. Check only what you changed (the lane rule): `lint`, `format` and `typecheck` on your files, and your own test
-   files with `test <paths>` or `gate:scoped <paths>` (AGENTS.md › Commands and › Test scope). The lead runs the
+   files with `test <paths>` or `gate:scoped <paths>`, run through the gate runner (`node "${CLAUDE_PLUGIN_ROOT}/skills/code-health/scripts/health.mjs" gate test <paths>`, `node "${CLAUDE_PLUGIN_ROOT}/skills/code-health/scripts/health.mjs" gate scoped <paths>`; AGENTS.md › Commands and › Test scope). The lead runs the
    test folders and the architecture tests once for each batch. Never run the full suite in a lane. Run `gate:full`
    only when AGENTS.md › Test scope requires it for your change, or when the caller asks.
 3. The check must be green. If it fails, report the failure output exactly. Never report "done" over a red check.
