@@ -41,13 +41,14 @@ export async function handle(input) {
 
 const EVENTS = ["PostToolUse", "PostToolUseFailure"];
 
-/** The hook output that tells the model about a red run that counts in no repository, or null. */
+/** The hook output that tells the model about a red run that counts in no repository, or a gate run that it cannot read; or null. */
 export async function contextOf(input) {
   const hookEventName = input?.hook_event_name;
   if (!isBashCall(input) || !EVENTS.includes(hookEventName)) return null;
-  const { unrecordedRedText } = await import(HEALTH);
-  const additionalContext = unrecordedRedText(input.cwd || process.cwd(), input.tool_input.command, outputOf(input), exitOf(input));
-  return additionalContext && { hookSpecificOutput: { hookEventName, additionalContext } };
+  const { unrecordedRedText, unreadGateText } = await import(HEALTH);
+  const args = [input.cwd || process.cwd(), input.tool_input.command, outputOf(input), exitOf(input)];
+  const additionalContext = [unrecordedRedText(...args), unreadGateText(...args)].filter(Boolean).join("\n");
+  return additionalContext ? { hookSpecificOutput: { hookEventName, additionalContext } } : null;
 }
 
 function main() {

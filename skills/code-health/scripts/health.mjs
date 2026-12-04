@@ -1542,6 +1542,20 @@ function recordDoubts(project, red) {
 }
 
 /**
+ * What to tell the model when a run of a `gate:*` row has no result that the kit can read (T-20261204-8f1f,
+ * D-20261204-b5bd): the gate runner command for that row; null when each run is read, or outside git.
+ */
+export function unreadGateText(cwd, command, output, exit) {
+  const project = loadProject(cwd);
+  if (!project.gitDir) return null;
+  const runs = readTestSteps(command, output, testRows(project), cwd, exit);
+  const rows = [...new Set(runs.filter((run) => /^gate:/.test(run.name ?? "") && run.dir !== null && !isCounted(run)).map((run) => run.name))];
+  if (!rows.length) return null;
+  const runner = `node "${fileURLToPath(import.meta.url)}" gate ${rows[0].replace(/^gate:/, "")}`;
+  return `shark: the run of ${rows.map((r) => `\`${r}\``).join(", ")} is not read: its output was cut or sent to a file, or a later command hid its exit code. Run the row with \`${runner}\`: the gate runner records the result and prints a short summary.`;
+}
+
+/**
  * What to tell the model about the red runs of a command that recordTestRun records in no repository, because the
  * command does not give their folder (D-20261201-d64b), and about the doubt that they put in the record of this
  * repository; null when there is none, or outside a git repository.

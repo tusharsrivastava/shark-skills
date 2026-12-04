@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
@@ -163,4 +163,17 @@ test("test-results: the gate runner is not a test run for the hook", () => {
   assert.deepEqual([hook(background).status, existsSync(join(cwd, ".git/shark-health/background.json")), existsSync(join(cwd, ".git/shark-health/tests.json"))], [0, false, false]);
   hook(success(`${GATE_RUNNER} test x.mjs --test`, `${GATE_SUMMARY}ℹ pass 4\nℹ fail 0\n`, cwd));
   assert.equal(existsSync(join(cwd, ".git/shark-health/tests.json")), false);
+});
+
+// T-20261204-8f1f, D-20261204-b5bd: product bench P4 (2026-12-04): agents ran a gate row by hand through `| tail`, so the
+// kit read nothing. The hook names the gate runner when it cannot read a run of a gate row.
+test("an unread run of a gate row gets the gate runner hint; a readable run gets none", () => {
+  const cwd = repo();
+  writeFileSync(join(cwd, "AGENTS.md"), "## Commands\n\n| Key | Command | Note |\n| --- | --- | --- |\n| `gate:fast` | `go test ./...` | |\n");
+  const cut = hook(success("go test ./... 2>&1 | tail -30", "ok  \tx/a\t0.1s\n", cwd));
+  const context = JSON.parse(cut.stdout || "{}").hookSpecificOutput?.additionalContext ?? "";
+  assert.match(context, /not read/);
+  assert.match(context, /health\.mjs" gate fast/);
+  const plain = hook(success("go test ./...", "ok  \tx/a\t0.1s\n", cwd));
+  assert.equal(plain.stdout, "");
 });
