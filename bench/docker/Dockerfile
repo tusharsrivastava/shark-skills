@@ -30,5 +30,6 @@ ENV COREPACK_DEFAULT_TO_LATEST=0 \
     pnpm_config_package_import_method=copy \
     pnpm_config_verify_deps_before_run=false
 USER node
-RUN corepack prepare "pnpm@${PNPM_VERSION}" --activate
+RUN corepack prepare "pnpm@${PNPM_VERSION}" --activate \
+ && rustup component add rustfmt clippy
 RUN go version && rustc --version && cargo --version && pnpm --version && python3 --version
