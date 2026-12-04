@@ -20,7 +20,7 @@ one time and recommends to add the section here.
 ## Commands
 
 > One row for each key. The skills run a key ("run `gate:fast`") through the kit gate runner
-> (`health.mjs gate <key>`), never a literal command. Mark the optional keys that you do not use as "none".
+> (`node "<kit>/skills/code-health/scripts/health.mjs" gate <key>`), never a literal command. Mark the optional keys that you do not use as "none".
 
 | Key | Command | Limit or note |
 | --- | --- | --- |
