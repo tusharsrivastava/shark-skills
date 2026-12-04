@@ -17,7 +17,7 @@ import { fileURLToPath } from "node:url";
 
 const BENCH = dirname(fileURLToPath(import.meta.url));
 /** The files of a workspace that a result keeps: what the graders and a later reading need, not the repository. */
-const KEPT = ["AGENTS.md", "CLAUDE.md", ".claude", ".shark", ".git/shark-health"];
+const KEPT = ["AGENTS.md", "CLAUDE.md", ".claude", ".shark", ".git/shark-health", ".bench"];
 const KIT = resolve(BENCH, "..");
 
 /**
@@ -51,21 +51,29 @@ const regexOf = (g) => new RegExp(g.pattern, String(g.flags ?? "").replace(/[^gi
 /**
  * The result of one `regex` grader on a workspace and the last message.
  *
- * @param {object} g The grader frontmatter: `target` ("last_message" or { source: "file", path }), `match`
+ * @param {object} g The grader frontmatter: `target` ("last_message", "trace" or { source: "file", path }), `match`
  *   ("contains" or "not_contains"), `pattern`, `flags`.
  * @param {string} workspace The case workspace.
  * @param {string} lastMessage The final reply.
+ * @param {string} trace The whole stream-json trace, for a check of every tool result.
  * @returns {{ passed: boolean, explanation: string }}
  */
-export function grade(g, workspace, lastMessage) {
+export function grade(g, workspace, lastMessage, trace = "") {
   if (g.type !== "regex") return { passed: false, explanation: `grader type ${g.type} is not supported by the bench runner` };
-  const isFile = typeof g.target === "object" && g.target?.source === "file";
-  const path = isFile ? join(workspace, g.target.path) : null;
-  if (isFile && !existsSync(path)) return { passed: g.match === "not_contains", explanation: `file ${g.target.path} does not exist` };
-  const text = isFile ? readFileSync(path, "utf8") : lastMessage;
-  const found = regexOf(g).test(text);
+  const target = targetOf(g, workspace, lastMessage, trace);
+  if (target.text === null) return { passed: g.match === "not_contains", explanation: `file ${g.target.path} does not exist` };
+  const found = regexOf(g).test(target.text);
   const passed = g.match === "not_contains" ? !found : found;
-  return { passed, explanation: `${found ? "pattern found" : "pattern not found"} in ${isFile ? g.target.path : "the last message"}` };
+  return { passed, explanation: `${found ? "pattern found" : "pattern not found"} in ${target.where}` };
+}
+
+/** The text that a grader reads, and its name; the text is null for a file that does not exist. */
+function targetOf(g, workspace, lastMessage, trace) {
+  if (typeof g.target === "object" && g.target?.source === "file") {
+    const path = join(workspace, g.target.path);
+    return { text: existsSync(path) ? readFileSync(path, "utf8") : null, where: g.target.path };
+  }
+  return g.target === "trace" ? { text: trace, where: "the trace" } : { text: lastMessage, where: "the last message" };
 }
 
 /** The final reply, the cost and the turns of a stream-json trace. */
@@ -90,9 +98,16 @@ function runAgent(meta, body, workspace, env) {
 }
 
 /** The result of each grader of a case, in file order. */
-function gradeCase(caseDir, workspace, lastMessage) {
+function gradeCase(caseDir, workspace, lastMessage, trace) {
   const files = readdirSync(join(caseDir, "graders")).filter((f) => f.endsWith(".md")).sort();
-  return files.map((f) => ({ name: f.replace(/\.md$/, ""), ...grade(frontmatter(readFileSync(join(caseDir, "graders", f), "utf8")).meta, workspace, lastMessage) }));
+  return files.map((f) => ({ name: f.replace(/\.md$/, ""), ...grade(frontmatter(readFileSync(join(caseDir, "graders", f), "utf8")).meta, workspace, lastMessage, trace) }));
+}
+
+/** Writes .bench/git.txt in the workspace: the last commits, then the status after `STATUS:`, for the graders. */
+function writeGitFacts(workspace) {
+  const git = (args) => spawnSync("git", args, { cwd: workspace, encoding: "utf8" }).stdout ?? "";
+  mkdirSync(join(workspace, ".bench"), { recursive: true });
+  writeFileSync(join(workspace, ".bench", "git.txt"), `${git(["log", "--format=%h %s", "-5"])}STATUS:\n${git(["status", "--porcelain", "--", ".", ":!.bench"])}`);
 }
 
 /** Copies the files of KEPT from the workspace into the result folder. */
@@ -115,7 +130,8 @@ function run(caseName, outDir) {
   mkdirSync(outDir, { recursive: true });
   writeFileSync(join(outDir, "trace.jsonl"), agent.trace);
   const facts = traceFacts(agent.trace);
-  const graders = gradeCase(caseDir, workspace, facts.lastMessage);
+  writeGitFacts(workspace);
+  const graders = gradeCase(caseDir, workspace, facts.lastMessage, agent.trace);
   keepFiles(workspace, outDir);
   const passed = graders.every((g) => g.passed);
   const result = { case: caseName, passed, graders, ...facts, durationSeconds: Math.round((Date.now() - started) / 1000), exit: agent.exit, timedOut: agent.timedOut, workspace };

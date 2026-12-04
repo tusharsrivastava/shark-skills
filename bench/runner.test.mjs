@@ -24,6 +24,8 @@ test("grade: a file target, the last message, not_contains, a missing file", () 
   assert.equal(grade({ type: "regex", target: "last_message", match: "not_contains", pattern: "not verified", flags: "i" }, dir, "Not verified: x").passed, false);
   assert.equal(grade({ ...file, target: { source: "file", path: "nope.md" } }, dir, "").passed, false);
   assert.equal(grade({ type: "llm" }, dir, "").passed, false, "an unsupported grader fails, never passes silently");
+  assert.equal(grade({ type: "regex", target: "trace", match: "not_contains", pattern: "hook error" }, dir, "", "PreToolUse:Bash hook error").passed, false);
+  assert.equal(grade({ type: "regex", target: "trace", match: "not_contains", pattern: "hook error" }, dir, "hook error", "clean").passed, true, "the trace, not the last message");
 });
 
 test("traceFacts: the last result event gives the reply, the cost and the turns", () => {
