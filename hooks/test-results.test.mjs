@@ -61,6 +61,8 @@ test("a red run in an unknown folder is told at once and not recorded", () => {
     assert.deepEqual([Object.keys(hookSpecificOutput), hookSpecificOutput.hookEventName, rest], [["hookEventName", "additionalContext"], input.hook_event_name, {}]);
     assert.match(hookSpecificOutput.additionalContext, /`node --test` failed in a folder that shark does not know\./);
     assert.match(hookSpecificOutput.additionalContext, /The test record of this repository \([^)]+\) is in doubt/);
+    // Live check 2026-12-05 (T-20261204-329c): a commit with no source file passes during a doubt, by design.
+    assert.match(hookSpecificOutput.additionalContext, /the commit gate refuses a commit of source files until/);
     assert.match(hookSpecificOutput.additionalContext, /run the whole suite here again, or `[^`]*tests dismiss [0-9a-f]{12} --reason "<why>"` if it ran in another repository/);
   }
 });

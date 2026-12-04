@@ -69,3 +69,4 @@
 {"v":1,"at":"2026-12-04T19:51:43.863Z","id":"T-20261204-329c","op":"judge","release":"later","reason":"A wording fix in a hook text; the gate behaves as designed.","by":"model"}
 {"v":1,"at":"2026-12-04T20:07:21.173Z","id":"T-20261204-2246","op":"close","reason":"legendLine fits the legend in one row: the hint goes first, then the gap, then the names; tests/top-legend.test.ts."}
 {"v":1,"at":"2026-12-04T20:07:27.697Z","id":"T-20261204-53d0","op":"close","reason":"The settings blocks take the pane padding into account: width is bodyColumns - 6; tests/settings-pane.test.tsx."}
+{"v":1,"at":"2026-12-04T20:08:22.785Z","id":"T-20261204-329c","op":"close","reason":"The hook text and the code-health skill say: a commit of source files."}

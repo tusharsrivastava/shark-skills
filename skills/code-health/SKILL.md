@@ -45,7 +45,7 @@ reads the text of the command: it does not see a `git commit` or a test in `sh -
 function, and a test in an unknown folder (`cd "$DIR"` with `DIR` from outside the command; a literal `DIR=/path` in
 the same command gives the folder) counts in no repository; when such a run is red, shark says so
 at once, and puts a doubt in the record of the repository of the hook (what ran, when, a run id). While the doubt stands, the record is not green: the
-commit gate refuses a commit, with the command and the dismiss command, in the way that it treats a red run with no test
+commit gate refuses a commit of source files, with the command and the dismiss command, in the way that it treats a red run with no test
 result, and the grade shows the run as a red run with no test result. A later run of the whole suite in this repository (green or red), a dismissal with a reason
 (`tests dismiss <id> --reason <text>`) or the next source edit ends the doubt. A push and a pull request do not look at it. A commit in an unknown folder is checked in each repository that the command can mean (the
 session, the folders that it names, the workspace): the gate speaks only when one of them has a reason, it asks when there

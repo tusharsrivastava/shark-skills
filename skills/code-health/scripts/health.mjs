@@ -1567,7 +1567,7 @@ export function unrecordedRedText(cwd, command, output, exit) {
   const doubts = red.map((run) => ({ command: commandOfKey(run.key), id: hash(doubtKey(commandOfKey(run.key)), 12) }));
   const list = doubts.map(({ command: text }) => `\`${text}\``).join(", ");
   const dismiss = doubts.map(({ id }) => `\`${dismissCommand(project, id, "why")}\``).join(" or ");
-  return `shark: ${list} failed in a folder that shark does not know. The test record of this repository (${project.root}) is in doubt: the commit gate refuses a commit until you run the whole suite here again, or ${dismiss} if it ran in another repository. A source edit also ends the doubt.`;
+  return `shark: ${list} failed in a folder that shark does not know. The test record of this repository (${project.root}) is in doubt: the commit gate refuses a commit of source files until you run the whole suite here again, or ${dismiss} if it ran in another repository. A source edit also ends the doubt.`;
 }
 
 const testRows = (project) =>
