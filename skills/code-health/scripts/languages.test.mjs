@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, describe, test } from "node:test";
+import { fileURLToPath } from "node:url";
 import { checksOf, coveredLanguages, isSource, LANGS, mainLanguages, SECURITY_TOOLS, securityGaps } from "./languages.mjs";
 
 // Seen 2026-11-29: the kit ships opengrep starter rules for Python and JS/TS only. On a Go project, opengrep ran with
@@ -83,6 +84,13 @@ describe("securityGaps", () => {
     const files = Array(10).fill("pkg/a.go");
     assert.deepEqual(securityGaps(files, ["opengrep scan -f .shark/rules ."], root), ["go"]);
     assert.deepEqual(securityGaps(files, ["opengrep scan -f .shark/rules .", "gosec -fmt sarif -no-fail ./..."], root), []);
+  });
+  test("the shipped Go and Rust starter rules cover Go and Rust", () => {
+    const root = rules({});
+    mkdirSync(join(root, ".shark"));
+    cpSync(fileURLToPath(new URL("../rules/", import.meta.url)), join(root, ".shark/rules"), { recursive: true });
+    const files = [...Array(10).fill("pkg/a.go"), ...Array(10).fill("src/a.rs")];
+    assert.deepEqual(securityGaps(files, ["opengrep scan -f .shark/rules ."], root), []);
   });
   test("a Lizard-only row checks no language; no row at all is not a gap (the grade already says the row is missing)", () => {
     assert.deepEqual(securityGaps(Array(5).fill("a.py"), ["lizard --csv ."], "/x"), ["python"]);

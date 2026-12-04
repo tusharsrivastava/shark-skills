@@ -329,8 +329,16 @@ describe("rules add", () => {
     assert.match(readFileSync(join(dir, ".shark/rules/sec-javascript.yaml"), "utf8"), /id: sec-sql-string-concat/);
     assert.equal(readFileSync(join(dir, ".shark/rules/sec-python.yaml"), "utf8"), "rules: [] # project copy\n");
   });
+  // T-20261204-1687: the product bench graded gin and fd with "security not checked"; Go and Rust now have rules.
+  test("a Go and Rust project gets the Go and Rust rules", () => {
+    const dir = repo({ "main.go": "package main\n", "src/main.rs": "fn main() {}\n" });
+    const r = main(["rules", "add"], dir);
+    assert.match(r.text, /added: sec-go\.yaml, sec-rust\.yaml/);
+    assert.match(readFileSync(join(dir, ".shark/rules/sec-go.yaml"), "utf8"), /languages: \[go\]/);
+    assert.match(readFileSync(join(dir, ".shark/rules/sec-rust.yaml"), "utf8"), /languages: \[rust\]/);
+  });
   test("a project with no language that has starter rules gets none", () => {
-    const dir = repo({ "main.go": "package main\n" });
+    const dir = repo({ "main.rb": "puts 1\n" });
     const r = main(["rules", "add"], dir);
     assert.equal(r.code, 0);
     assert.match(r.text, /no starter rules/);

@@ -32,7 +32,7 @@ describe("JUnit", () => {
 describe("starter rules", () => {
   test("doctor uses the list of code-health; each file has one rule file by its language", () => {
     assert.equal(doctorRules, STARTER_RULES);
-    assert.deepEqual(["a.py", "a.ts", "a.mjs", "a.go"].map(starterRule), ["sec-python.yaml", "sec-javascript.yaml", "sec-javascript.yaml", null]);
+    assert.deepEqual(["a.py", "a.ts", "a.mjs", "a.go", "a.rs", "a.rb"].map(starterRule), ["sec-python.yaml", "sec-javascript.yaml", "sec-javascript.yaml", "sec-go.yaml", "sec-rust.yaml", null]);
   });
 });
 

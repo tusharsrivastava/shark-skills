@@ -201,8 +201,8 @@ three groups:
    `.shark/local/`). Never ignore all of `.shark/`: the rules and the baseline in it are committed.
 3. **Rows** that init adds to `## Commands`.
 
-A `warn` is not a blocker. Name it in the report (for example "no starter rules for Go: Lizard checks complexity
-only"). A language that the script does not check gets "not verified" in the report, never "ok".
+A `warn` is not a blocker. Name it in the report (for example "no starter rules for ruby: Lizard still checks
+complexity"). A language that the script does not check gets "not verified" in the report, never "ok".
 
 The `mcp-debugger` tools can also be checked in the session: search the deferred tools for `mcp-debugger`. Do not
 start a debug session in init.

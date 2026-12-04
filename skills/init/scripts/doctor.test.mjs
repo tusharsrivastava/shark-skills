@@ -102,8 +102,8 @@ describe("a project with no tools and no setup", () => {
     assert.equal(byItem(r, "rules: sec-python.yaml").status, "missing");
     assert.match(byItem(r, "rules: sec-python.yaml").fix.command, /health\.mjs" rules add$/);
     assert.equal(byItem(r, "rules: sec-javascript.yaml").status, "missing");
-    // Go has a tested analyzer (security: go); one Go file is not a main language (languages.mjs), so no item.
-    assert.equal(byItem(r, "rules: go"), undefined);
+    // T-20261204-1687: Go has starter rules; one Go file is not a main language (languages.mjs), so no security item.
+    assert.equal(byItem(r, "rules: sec-go.yaml").status, "missing");
     assert.equal(byItem(r, "security: go"), undefined);
     assert.equal(byItem(r, "baseline").status, "missing");
     assert.equal(byItem(r, "deny-secrets lists").status, "missing");
@@ -368,7 +368,7 @@ describe("security analyzer for each main language", () => {
   const pyFiles = { "a.py": "x = 1\n", "b.py": "x = 1\n", "c.py": "x = 1\n" };
   const goFiles = { "go.mod": "module x\n", "a.go": "package a\n", "b.go": "package a\n", "c.go": "package a\n" };
   test("Go with no covering row: warn, with the pinned gosec install and the analyze:full row", () => {
-    const r = doctor(repo(goFiles), { env: bin({}), smoke: false });
+    const r = doctor(repo({ ...goFiles, "AGENTS.md": AGENTS("| `analyze:full` | `lizard --csv .` | |") }), { env: bin({}), smoke: false });
     assert.equal(sec(r, "go").status, "warn");
     assert.match(sec(r, "go").fix.command, /go install github\.com\/securego\/gosec\/v2\/cmd\/gosec@v2\.30\.0/);
     assert.match(sec(r, "go").fix.command, /gosec -fmt sarif -no-fail \.\/\.\.\./);
@@ -411,7 +411,7 @@ describe("security analyzer for each main language", () => {
     assert.equal(named.scope, "shark tool folder");
   });
   test("the gosec install names its scope as the GOPATH/bin of the user, in both items", () => {
-    const proposed = sec(doctor(repo(goFiles), { env: bin({}), smoke: false }), "go").fix;
+    const proposed = sec(doctor(repo({ ...goFiles, "AGENTS.md": AGENTS("| `analyze:full` | `lizard --csv .` | |") }), { env: bin({}), smoke: false }), "go").fix;
     assert.match(proposed.command, /^Install into user \(GOPATH\/bin\): go install /);
     const row = "| `analyze:full` | `gosec -fmt sarif -no-fail ./...` and `lizard --csv .` | |";
     const named = sec(doctor(repo({ ...goFiles, "AGENTS.md": AGENTS(row) }), { env: bin({}), smoke: false }), "go").fix;
@@ -457,11 +457,20 @@ describe("security analyzer for each main language", () => {
     assert.equal(byItem(suggested, "python: debugpy").status, "ok");
     assert.equal(byItem(suggested, "python3 venv").status, "warn");
   });
-  test("a language with no tested analyzer: warn that security is not checked, and how to add rules", () => {
+  test("a language with no starter rules and no tested analyzer: warn that security is not checked, and how to add rules", () => {
+    const r = doctor(repo({ "a.rb": "puts 1\n", "b.rb": "puts 2\n", "c.rb": "puts 3\n", "AGENTS.md": AGENTS("| `analyze:full` | `lizard --csv .` | |") }), { env: bin({}), smoke: false });
+    assert.equal(sec(r, "ruby").status, "warn");
+    assert.match(sec(r, "ruby").detail, /not checked/);
+    assert.match(sec(r, "ruby").detail, /rule-authoring\.md/);
+    assert.equal(byItem(r, "rules: ruby").status, "warn");
+  });
+  // T-20261204-1687: a Rust project got "security not checked" and no rules to add.
+  test("a Rust project gets the Rust starter rules to add, and no security warn before it has a row", () => {
     const r = doctor(repo({ "a.rs": "fn a() {}\n", "b.rs": "fn b() {}\n", "c.rs": "fn c() {}\n" }), { env: bin({}), smoke: false });
-    assert.equal(sec(r, "rust").status, "warn");
-    assert.match(sec(r, "rust").detail, /not checked/);
-    assert.match(sec(r, "rust").detail, /rule-authoring\.md/);
+    assert.equal(byItem(r, "rules: sec-rust.yaml").status, "missing");
+    assert.match(byItem(r, "rules: sec-rust.yaml").fix.command, /health\.mjs" rules add$/);
+    assert.equal(sec(r, "rust"), undefined);
+    assert.equal(byItem(r, "rules: rust"), undefined);
   });
 });
 
