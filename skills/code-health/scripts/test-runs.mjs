@@ -110,7 +110,7 @@ function total(list) {
 // The lines that mark one failed test in the common runners: Node's spec (✖, but not the header of its failing
 // list), TAP (not ok), pytest's short summary (FAILED), go test -v (--- FAIL:), vitest and jest (FAIL), cargo's
 // "test result: FAILED" and mocha's "1 failing".
-const FAILURE = /^\s*(✖ (?!failing tests:)|not ok \d+|FAILED |--- FAIL: |FAIL\s|test result: FAILED\.|0*[1-9]\d* failing[ \t]*$)/m;
+export const FAILURE = /^\s*(✖ (?!failing tests:)|not ok \d+|FAILED |--- FAIL: |FAIL\s|test result: FAILED\.|0*[1-9]\d* failing[ \t]*$)/m;
 
 /** The output lines of a run that stopped or had errors. */
 const TROUBLE = /^\s*(ERROR\b|npm (ERR!|error)|make(\[\d+\])?: \*\*\* |[Ee]rror(\[\w+\])?: |INTERNALERROR>|!{3,} |Bail out!|panic: |Traceback )|coverage threshold|coverage does not meet/m;
@@ -423,6 +423,12 @@ export function rowsOf(key, command) {
   const isOpen = text !== command && !/\s$/.test(text);
   return steps.map(({ raw }, i) => ({ key, command: raw, open: isOpen && i === steps.length - 1 }));
 }
+
+/** The rows that name a test run: `gate:*` and `test`; `lint` can start with the same program. */
+export const isTestKey = (key) => /^(gate:\w+|test)$/.test(key);
+
+/** Whether a command has a step that is a known test runner (`go test`, `pytest`, `npm test`). */
+export const isTestRunner = (command) => commandSteps(command, "/").some((s) => isSureRunner(runnerOf(textOf(s.words)).runner));
 
 /** Whether a command does nothing but its one test run, so that its time is the time of the run. */
 export const isOnlyStep = (command) => mainSteps(command).length === 1;

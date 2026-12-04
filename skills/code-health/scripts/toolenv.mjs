@@ -121,11 +121,24 @@ export function toolDirs(data = dataDir()) {
 
 const prepend = (dirs, value) => [...dirs, ...(value ? value.split(delimiter).filter((p) => p && !dirs.includes(p)) : [])].join(delimiter);
 
-/** `env` with the tool folders first on PATH, when they exist. The project's commands keep their own tools. */
-export function toolEnv(env = process.env, data = dataDir(env)) {
+const append = (dirs, value) => {
+  const own = value ? value.split(delimiter).filter(Boolean) : [];
+  return [...own, ...dirs.filter((d) => !own.includes(d))].join(delimiter);
+};
+
+/**
+ * Gives `env` with the tool folders on PATH, when they exist.
+ *
+ * @param env - The environment to extend.
+ * @param data - The plugin data folder.
+ * @param options - Set `last` to put the tool folders after the PATH of the project, so its own `python` runs first.
+ * @returns A copy of `env` with the new PATH.
+ */
+export function toolEnv(env = process.env, data = dataDir(env), { last = false } = {}) {
   const t = toolDirs(data);
   const dirs = [t.bin, t.venvBin].filter((d) => existsSync(d));
-  return dirs.length ? { ...env, PATH: prepend(dirs, env.PATH) } : { ...env };
+  if (!dirs.length) return { ...env };
+  return { ...env, PATH: (last ? append : prepend)(dirs, env.PATH) };
 }
 
 /** `env` with the shark debugpy first on PYTHONPATH, when it is installed: any Python can then `import debugpy`. */

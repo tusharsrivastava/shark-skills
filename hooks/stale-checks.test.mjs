@@ -300,6 +300,14 @@ describe("the commit gate", () => {
     });
   });
 
+  test("stale-checks: the stale text names the gate runner", async () => {
+    const row = (key) => `${AGENTS}| \`${key}\` | \`pytest\` | |\n`;
+    const gate = await commit(reviewed(work(SAFE + "# new\n", row("gate:fast"))));
+    assert.match(gate.reason, /Run the gate: node "[^"]+health\.mjs" gate fast/);
+    const test = await commit(reviewed(work(SAFE + "# new\n", row("test"))));
+    assert.match(test.reason, /Run the gate: node "[^"]+health\.mjs" gate test/);
+  });
+
   describe("T15: the reason of a run of 0 tests (D-20261201-7580)", () => {
     const row = (command) => `${AGENTS}| \`gate:fast\` | \`${command}\` | |\n`;
     const zero = (dir, command = "node --test") => (recordTestRun(dir, command, "ℹ pass 0\nℹ fail 0\n", { exit: "ok" }), dir);

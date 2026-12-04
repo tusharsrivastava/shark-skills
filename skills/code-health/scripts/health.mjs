@@ -17,6 +17,7 @@
  *   health.mjs tests dismiss <run> --reason <text> [--json]
  *   health.mjs handoff [--json]
  *   health.mjs project [--json]
+ *   health.mjs gate <key> [<value> ...] [--repo <name>] [--timeout <minutes>] [--keep-going] [--json]
   health.mjs state [--scope session|live|<base>] [--base <session base>] [--json]
   health.mjs paths [--json]
   health.mjs tips [--json]
@@ -49,7 +50,8 @@ import { COMPLEXITY_DEFAULTS, isBlocking, isWorse, metricsOf } from "./limits.mj
 import { scanMarkers } from "./markers.mjs";
 import { cells, findRoot, isNoneRow, projectFile, projectText, readCommands, repositories, sectionOf, unquote } from "./project.mjs";
 import { readReviewed, recordReviewed, reviewState, signatures } from "./reviewed.mjs";
-import { isOnlyStep, readTestSteps, rowsOf } from "./test-runs.mjs";
+import { HAS_GROUPS, shq, WATCHER } from "./shell-group.mjs";
+import { isOnlyStep, isTestKey, readTestSteps, rowsOf } from "./test-runs.mjs";
 import { foldAll, gateRunOf, isCounted, isDismissable, isDismissed, isDoubt, isRed, isTestRun, reasonsOf, stateOf, verdictOf } from "./test-record.mjs";
 // Other skills reach languages.mjs through this shared file (.dependency-cruiser.cjs, SHARED): doctor uses them.
 export { readCommands, repositories } from "./project.mjs";
@@ -151,7 +153,6 @@ export function loadProject(cwd) {
 
 // ---------------------------------------------------------------- analyzers
 
-const shq = (s) => `'${String(s).replace(/'/g, `'\\''`)}'`;
 
 /**
  * The SARIF log of one command's output (SARIF, Lizard, dependency-cruiser JSON or the import-linter report), or the
@@ -223,10 +224,6 @@ function addOutput(side, cmd, f, { timedOut, budgets, cwd }) {
 }
 
 const ROW_LIMIT_MS = 10 * 60_000;
-const HAS_GROUPS = process.platform !== "win32";
-
-/** The shell text that ends the process group of the shell when this process is gone (killed, or stopped by the user). */
-const WATCHER = `( while kill -0 ${process.pid}; do sleep 1; done; kill -KILL -$$ ) > /dev/null 2>&1 &`;
 
 /**
  * Runs shell parts at the same time, in a process group of their own, and waits for them. True when the time was over.
@@ -364,7 +361,7 @@ export function functionKeys(functions, source = "") {
 
 // ---------------------------------------------------------------- one-side analysis
 
-function cacheDir(project) {
+export function cacheDir(project) {
   return project.gitDir ? join(project.gitDir, "shark-health") : join(project.root, ".shark", ".cache");
 }
 
@@ -1258,9 +1255,6 @@ const runFields = ({ name, command = name, passed, failed, cut, failing, exit, a
 /** The part of a run that the grade shows. A dismissed run is not failing. */
 const publicRun = (run) => runFields(isDismissed(run) ? { ...run, failing: false } : run);
 
-/** The rows that name a test run: `gate:*` and `test`; `lint` can start with the same program. */
-const isTestKey = (key) => /^(gate:\w+|test)$/.test(key);
-
 function readRecord(project) {
   try {
     return JSON.parse(readFileSync(testRunFile(project), "utf8"));
@@ -1517,6 +1511,15 @@ export function recordTestRun(cwd, command, output, { exit = null, ms, outputPat
   if (exit === null) watchIfTests(here, command, cwd, outputPath, read(here));
   recordDoubts(here, unknownRedRuns(here, { cwd, command, output, exit, context }));
   return mine;
+}
+
+/**
+ * Records one step of a gate run (gate-runner.mjs), when the source code is still the code that the step started on.
+ * Returns the record of this repository, or null when nothing was recorded.
+ */
+export function recordGateStep(dir, step, output, { exit, ms, context, code }) {
+  if (codeFingerprint(loadProject(dir)) !== code) return null;
+  return recordTestRun(dir, step, output, { exit, ms, context });
 }
 
 /** The red runs of a command whose folder is not known: they count in no repository. A project outside git has none. */
@@ -1980,6 +1983,7 @@ const USAGE = `usage:
   health.mjs paths [--json]
   health.mjs tips [--json]
   health.mjs operator status --session <id> [--json]
+  health.mjs gate <key> [<value> ...] [--repo <name>] [--timeout <minutes>] [--keep-going] [--json]
   health.mjs rules add`;
 
 /** `file <path>`: the path made relative to the project root. */
@@ -2031,7 +2035,12 @@ export function main(argv, cwd = process.cwd()) {
   return run ? run(project, opt, arg) : { code: EXIT.USAGE, text: USAGE };
 }
 
-if (isMain(import.meta.url)) {
+if (isMain(import.meta.url) && process.argv[2] === "gate") {
+  const kit = { loadProject, codeFingerprint, recordGateStep, testAnswer, cacheDir };
+  import("./gate-runner.mjs").then(({ gateMain }) => gateMain(process.argv.slice(3), kit)).then((code) => {
+    process.exitCode = code;
+  });
+} else if (isMain(import.meta.url)) {
   const argv = process.argv.slice(2);
   const r = main(argv);
   const { code, notVerified = [], findings = [], text = "", files, review, grade: graded, handoff, ship, info, dismissed, status, paths, operator, tips, state } = r;
