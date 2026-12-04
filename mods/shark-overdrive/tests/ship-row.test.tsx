@@ -33,6 +33,13 @@ describe('the ship row', () => {
     await ui.unmount()
   })
 
+  test('the state text is part of the button, so that a click on it also presses the row', async ($, on) => {
+    setup(on)
+    const ui = await $.ui.mount(pane)
+    expect((await ui.find({ key: 'ship' }))?.text).toContain('next 0.4.0 · not ready: missing features (2)')
+    await ui.unmount()
+  })
+
   test('a workspace shows multi-repo; a press asks for the status of each repository', async ($, on) => {
     board.ship = { state: 'multi-repo', repositories: ['api', 'web'] } as never
     const calls = setup(on)

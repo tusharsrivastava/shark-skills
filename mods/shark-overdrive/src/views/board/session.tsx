@@ -123,11 +123,11 @@ const SHIP_TAILS: Record<Exclude<Release['state'], 'shipped'>, (s: Release) => s
 function shipLine(el: El, I: Icons, ship: Ship, d: SessionData): RenderChildren {
   const { Box, Text } = el
   const { head, tail, colour } = shipText(ship)
+  const shown = { text: fit(tail, Math.max(0, d.width - 11 - head.length)), colour }
   return (
     <Box key="ship-row" flexDirection="row" hover={rowHover('ship-row')}>
       <Text dimColor>{`${I.next} ship     `}</Text>
-      {rowButton(el, { key: 'ship', scope: 'ship-row', label: head, onPress: d.onShip ?? (() => {}) })}
-      <Text color={colour} wrap="truncate-end">{fit(tail, Math.max(0, d.width - 11 - head.length))}</Text>
+      {rowButton(el, { key: 'ship', scope: 'ship-row', label: head, tail: shown, onPress: d.onShip ?? (() => {}) })}
     </Box>
   )
 }

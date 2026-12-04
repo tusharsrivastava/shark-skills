@@ -61,12 +61,25 @@ const SWAPPED_FOR_INVERSION_HOVER = { color: HOVER, backgroundColor: BRIGHT } as
 /** The hover of a list row: the whole row is grey while the pointer is on any part of it. `scope`: the name of the row. */
 export const rowHover = (scope: string) => ({ scope, backgroundColor: HOVER })
 
-/** The text of a list row as a button with the quiet hover; it has no hotkey, which the engine would colour itself. */
-export function rowButton(el: El, d: { key: string; scope: string; label: string; weight?: 'bold'; dimColor?: boolean; onPress: () => void }): RenderChildren {
-  const { Box, Button } = el
+type RowTail = { text: string; colour: string }
+
+/**
+ * The text of a list row as a button with the quiet hover; it has no hotkey, which the engine would colour itself.
+ * `tail`: coloured text after the label, inside the button, so that a press on it also presses the row.
+ */
+export function rowButton(el: El, d: { key: string; scope: string; label: string; weight?: 'bold'; dimColor?: boolean; tail?: RowTail; onPress: () => void }): RenderChildren {
+  const { Box, Button, Text } = el
+  const look = { plain: true, dimColor: d.dimColor === true ? true : undefined, weight: d.weight, hover: SWAPPED_FOR_INVERSION_HOVER, onPress: d.onPress }
   return (
     <Box key={`${d.key}-box`} hover={rowHover(d.scope)}>
-      <Button key={d.key} plain dimColor={d.dimColor === true ? true : undefined} weight={d.weight} label={d.label} hover={SWAPPED_FOR_INVERSION_HOVER} onPress={d.onPress} />
+      {d.tail === undefined ? (
+        <Button key={d.key} {...look} label={d.label} />
+      ) : (
+        <Button key={d.key} {...look} label={d.label}>
+          {d.label}
+          <Text color={d.tail.colour}>{d.tail.text}</Text>
+        </Button>
+      )}
     </Box>
   )
 }
