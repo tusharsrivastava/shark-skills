@@ -119,7 +119,7 @@ Run large work and fix rounds in rounds. Full method: [`split-timebox-merge.md`]
    decision they stop and report.
 3. **Split**: one module and one cause for each lane; a complex build splits by file.
 4. **Timebox** each agent, with one automatic grace of 20 %. Only you extend a timebox.
-5. **Lanes check only their files.** One merge for each round runs `gate:fast` (5 minutes at most).
+5. **Lanes check only their files.** One merge for each round runs `gate:fast` with the gate runner (5 minutes at most).
 6. **Costly runs last**, once each. When a round finds more than it fixes, stop, tell the user, and list again.
 
 ## 7. Parallel builds
@@ -143,7 +143,7 @@ Details: [`agent-hygiene.md`](agent-hygiene.md). Pitfalls of lanes, test databas
 
 ## 11. Before you end a turn with work done
 
-- After a merge into the main branch, run `gate:full` in the background (with the owner's yes if it is long).
+- After a merge into the main branch, run `gate:full` with the gate runner in the background (with the owner's yes if it is long). Give `--timeout <minutes>` to the runner only after the owner's OK.
   Send docs that the change made wrong to `shark:doc-writer`.
 - State what is not verified.
 - Name each file that is changed but not committed.

@@ -66,7 +66,7 @@ A design fork (two sensible designs) gets the same interview, also in a fast ses
    - The diff makes a cookbook chapter wrong: send it to `shark:cookbook-writer`.
 
    Send the findings to `shark:code-writer` as an addendum to the spec.
-6. **Gate.** Run the gate after the last change, in the background: `gate:scoped <paths>`, or `gate:full` on the
+6. **Gate.** Run the gate after the last change with the gate runner, in the background (or with a Bash timeout of 600000 ms): `gate:scoped <paths>`, or `gate:full` on the
    conditions of `## Test scope`. **Done when** it passes. Do not run the full gate again on a change that the
    scoped gate covers. A gate that can run longer than 10 minutes needs the owner's yes (`## Owner rules`).
 7. **Commit** through `shark:commit-blocks` when the gate passes. Do not ask first. Ask before a push.

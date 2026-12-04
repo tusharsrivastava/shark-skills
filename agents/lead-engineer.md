@@ -120,7 +120,7 @@ needs a file of another group stops at the seam and reports it to the final lead
 - Lanes checked only their own files. You run the test folders, the architecture tests and the snapshots once for
   the round or the batch, not once for each lane.
 - Fast path first, once: the project's `gate:fast` (AGENTS.md › Commands; lint, types, unit tests, smoke tests,
-  5 minutes at most), plus the replays and the fast end-to-end file that the caller names. Wrap each run in a
+  5 minutes at most), run with the gate runner (`node "${CLAUDE_PLUGIN_ROOT}/skills/code-health/scripts/health.mjs" gate fast`), plus the replays and the fast end-to-end file that the caller names. Wrap each run in a
   timeout of 600 s.
 - The costly runs come last, once each, and only after the fast path is green: `gate:full`, `bench`, a full
   integration suite. **Never start a check that can run longer than 10 minutes without the owner's OK**, unless

@@ -19,8 +19,8 @@ one time and recommends to add the section here.
 
 ## Commands
 
-> One row for each key. The skills run a key ("run `gate:fast`"), never a literal command. Mark the optional keys
-> that you do not use as "none".
+> One row for each key. The skills run a key ("run `gate:fast`") through the kit gate runner
+> (`health.mjs gate <key>`), never a literal command. Mark the optional keys that you do not use as "none".
 
 | Key | Command | Limit or note |
 | --- | --- | --- |
@@ -191,7 +191,7 @@ methods are in the `shark:operator` references; agents get them in their briefs.
 List every known defect first. A contract step comes before parallel lanes; a lane never decides a shared thing
 alone. One module and one cause for each lane. Timebox: 20 min for a lane, 5 to 10 min for a one-file writer, 40 min
 for a merge, with one grace of 20 %; only the operator extends. A lane checks only its files; one merge for each
-round runs `gate:fast`. Costly runs (`gate:full`, `bench`) come last, one time each.
+round runs `gate:fast` with the gate runner. Costly runs (`gate:full`, `bench`) come last, one time each.
 
 ### 3. Worktrees and test databases
 

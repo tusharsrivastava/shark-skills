@@ -16,7 +16,7 @@ assume it.
 
 **Project values.** The gate commands come from the project `AGENTS.md`, section `## Commands` (keys
 `gate:scoped <paths>`, `gate:full`, `setup`). Which gate to run comes from `## Test scope`. Never write a literal
-gate command from memory. If a key is missing, ask the user once and suggest adding it to `AGENTS.md`.
+gate command from memory. If a key is missing, ask the user once and suggest adding it to `AGENTS.md`. Give `verify-staged` the row text, never the gate runner (`health.mjs gate`): it runs the command in a temporary worktree.
 
 ## Conventional format
 
