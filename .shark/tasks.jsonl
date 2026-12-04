@@ -70,3 +70,4 @@
 {"v":1,"at":"2026-12-04T20:07:21.173Z","id":"T-20261204-2246","op":"close","reason":"legendLine fits the legend in one row: the hint goes first, then the gap, then the names; tests/top-legend.test.ts."}
 {"v":1,"at":"2026-12-04T20:07:27.697Z","id":"T-20261204-53d0","op":"close","reason":"The settings blocks take the pane padding into account: width is bodyColumns - 6; tests/settings-pane.test.tsx."}
 {"v":1,"at":"2026-12-04T20:08:22.785Z","id":"T-20261204-329c","op":"close","reason":"The hook text and the code-health skill say: a commit of source files."}
+{"v":1,"at":"2026-12-04T20:13:20.293Z","id":"T-20261202-fd57","op":"close","reason":"Live check 2026-12-05: 7 of 9 items pass, the 2 pane defects are fixed (449356f, 7ed81d8) and the doubt text too (9e65b82). The pane in a real Linux terminal is not verified; the kit ran live on Linux in the bench and the pane tests run on Linux in CI. Report: ../shark-research/releases/0.4.0-live-check.md."}
