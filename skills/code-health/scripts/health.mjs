@@ -1005,23 +1005,23 @@ export function cmdHandoff(project) {
 
 const MAIN_REFS = ["origin/main", "main"];
 const VERSION_TAG = ["--match", "v[0-9]*"];
-export const BENCH_RESULTS = ".shark/bench/results.jsonl";
+/** The result of the last product bench run (bench/record.mjs): { code, passed, ranAt, cases }. */
+export const BENCH_RESULT = ".shark/bench/result.json";
 const SHIP_CHECK_MS = 120_000;
 
 const mainRefOf = (project) => MAIN_REFS.find((ref) => git(project.root, ["rev-parse", "--verify", "-q", `${ref}^{commit}`])) ?? null;
 
-/** Whether a passing bench result names this commit (the product bench, D-20261203-ba14). */
-function isBenchPassed(project, commit) {
-  const file = join(project.root, BENCH_RESULTS);
-  if (!existsSync(file)) return false;
-  return readFileSync(file, "utf8").split("\n").some((line) => {
-    try {
-      const r = JSON.parse(line);
-      return r.passed === true && r.commit === commit;
-    } catch {
-      return false;
-    }
-  });
+/**
+ * Whether the last bench run passed on the source code as it is now (the product bench, D-20261203-ba14). The result
+ * names the source fingerprint, not a commit: a commit of the result file changes no source (T-20261203-7f07).
+ */
+function isBenchPassed(project) {
+  try {
+    const r = JSON.parse(readFileSync(join(project.root, BENCH_RESULT), "utf8"));
+    return r.passed === true && r.code === sourceFingerprint(project);
+  } catch {
+    return false;
+  }
 }
 
 /** The quality dimension of the last grade: { score, grade }, or null without a grade. */
@@ -1052,7 +1052,6 @@ function shipFacts(project, main) {
   const check = shipCheck(project);
   if (check) return { check };
   const { tasks } = readTasks(project.root);
-  const head = (git(project.root, ["rev-parse", "HEAD"]) ?? "").trim();
   const items = missingItems(tasks);
   return {
     quality: qualityOf(project),
@@ -1060,7 +1059,7 @@ function shipFacts(project, main) {
     missing: items.filter((t) => t.release === "blocks").length,
     unjudged: items.filter((t) => t.release === null).length,
     items,
-    benchPassed: isBenchPassed(project, head),
+    benchPassed: isBenchPassed(project),
     mainTagged: git(project.root, ["describe", "--tags", "--exact-match", ...VERSION_TAG, main]) !== null,
   };
 }
@@ -1248,6 +1247,9 @@ function sourceFingerprint(project) {
   present.forEach((p, i) => blobs.set(p, ids[i]));
   return fingerprintOf(blobs);
 }
+
+/** The source fingerprint of a project, for a record that must name the code it tested (bench/record.mjs). Null outside git. */
+export const codeFingerprint = (project) => sourceFingerprint(project);
 
 const runFields = ({ name, command = name, passed, failed, cut, failing, exit, at, ms, code }) => ({
   command, passed, failed, ...(cut ? { cut } : {}), ...(cut || failing ? { failing } : {}), ...(exit ? { exit } : {}), at, ...(ms === undefined ? {} : { ms }), code,

@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { cmdHandoff, loadProject, shipAnswer } from "./health.mjs";
+import { BENCH_RESULT, cmdHandoff, codeFingerprint, loadProject, shipAnswer } from "./health.mjs";
 
 const TASKS = fileURLToPath(new URL("../../handoff/scripts/tasks.mjs", import.meta.url));
 const dirs = [];
@@ -38,7 +38,7 @@ function repo(messages, agents = "# p\n") {
   return dir;
 }
 
-const benched = (dir) => write(dir, { ".shark/bench/results.jsonl": `${JSON.stringify({ commit: git(dir, "rev-parse", "HEAD"), passed: true })}\n` });
+const benched = (dir, passed = true) => write(dir, { [BENCH_RESULT]: `${JSON.stringify({ code: codeFingerprint(loadProject(dir)), passed })}\n` });
 const ship = (dir) => shipAnswer(loadProject(dir));
 
 // T-20261202-5970, D-20261203-8d93: one reason (not ready) and its factors, from the other owners and git.
@@ -111,6 +111,19 @@ describe("shipAnswer", () => {
     git(dir, "push", "-q", "-u", "origin", "next");
     git(dir, "reset", "-q", "--hard", "HEAD~1");
     assert.deepEqual([ship(dir).state, ship(dir).sync], ["not-pulled", { ahead: 0, behind: 1 }]);
+  });
+
+  // T-20261203-7f07: a result that names HEAD can never match once it is committed; it names the source code instead.
+  test("a committed bench result still counts; a source edit after it, or a failed bench, does not", () => {
+    const dir = repo(["feat: a"]);
+    benched(dir);
+    git(dir, "add", "-A");
+    git(dir, "commit", "-qm", "test(bench): the result");
+    assert.equal(ship(dir).state, "shippable", "committed with the code that it tested");
+    write(dir, { "src.mjs": "export const x = 1;\n" });
+    assert.equal(ship(dir).firstFactor?.text, "not bench tested", "the source changed after the bench");
+    benched(dir, false);
+    assert.equal(ship(dir).firstFactor?.text, "not bench tested", "a failed bench");
   });
 
   test("handoff --json carries the ship answer for the pane", () => {

@@ -44,6 +44,7 @@ case "${1:-}" in
         shark-bench node /work/bench/runner.mjs "$name" "/results/$stamp/$name" || status=$?
     done
     echo "bench: results in bench/results/$stamp"
+    echo "bench: to record a full run for the ship status, run: node bench/record.mjs bench/results/$stamp"
     exit "$status" ;;
   --check)
     test_cmd="$(node -p 'require(process.argv[1]).repositories[process.argv[2]].test' "$root/bench/repos.json" "$2")"
