@@ -1,0 +1,88 @@
+{
+ "code": "411e41a14b2aa13e3c433109",
+ "ranAt": "2026-12-04T18:16:30.869Z",
+ "passed": true,
+ "cases": [
+  {
+   "case": "go-gin-p1",
+   "passed": true
+  },
+  {
+   "case": "go-gin-p2",
+   "passed": true
+  },
+  {
+   "case": "go-gin-p3",
+   "passed": true
+  },
+  {
+   "case": "go-gin-p4",
+   "passed": true
+  },
+  {
+   "case": "go-gin-p5",
+   "passed": true
+  },
+  {
+   "case": "py-click-p1",
+   "passed": true
+  },
+  {
+   "case": "py-click-p2",
+   "passed": true
+  },
+  {
+   "case": "py-click-p3",
+   "passed": true
+  },
+  {
+   "case": "py-click-p4",
+   "passed": true
+  },
+  {
+   "case": "py-click-p5",
+   "passed": true
+  },
+  {
+   "case": "rust-fd-p1",
+   "passed": true
+  },
+  {
+   "case": "rust-fd-p2",
+   "passed": true
+  },
+  {
+   "case": "rust-fd-p3",
+   "passed": true
+  },
+  {
+   "case": "rust-fd-p4",
+   "passed": true
+  },
+  {
+   "case": "rust-fd-p5",
+   "passed": true
+  },
+  {
+   "case": "ts-jotai-p1",
+   "passed": true
+  },
+  {
+   "case": "ts-jotai-p2",
+   "passed": true
+  },
+  {
+   "case": "ts-jotai-p3",
+   "passed": true
+  },
+  {
+   "case": "ts-jotai-p4",
+   "passed": true
+  },
+  {
+   "case": "ts-jotai-p5",
+   "passed": true
+  }
+ ],
+ "missing": []
+}
