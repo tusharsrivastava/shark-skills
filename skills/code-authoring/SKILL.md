@@ -134,7 +134,9 @@ the item works. Write these parts, in this order, and nothing more:
   conditions of an `unsafe` item. One sentence each.
 - A private helper gets no doc comment, unless its name and signature do not give its purpose. Then write only the
   description sentence.
-- Use the doc-comment syntax of the language and of the project (for example Google or NumPy sections).
+- Use the doc-comment syntax of the language and of the project (for example Google or NumPy sections). When the
+  project has no doc comments yet, use the shape of the reference sample of the language below (Google sections for
+  Python): `Args:`, `Returns:`, `Raises:` and `Example:` with a doctest, in that order.
 - Every sentence follows ASD-STE100 (the output style `shark:asd-ste100`): 20 words or fewer, the active voice, the
   approved words, one idea in each sentence, no semicolons. A parameter line can start with a noun phrase ("The
   amount in major units, as a decimal string."); each sentence after it is a full sentence.
