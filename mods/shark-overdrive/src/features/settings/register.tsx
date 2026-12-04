@@ -106,7 +106,7 @@ export const registerSettings = (on: On, options: PluginOptions) => {
   on('ui.render', { component: 'Pane', requestId: PANE }, ($, e) => {
     const el = $.ui.resolve(e)
     const I = iconSet(String(options.icons ?? 'nerd'))
-    const width = Math.max(30, e.props.bodyColumns - 4)
+    const width = Math.max(30, e.props.bodyColumns - 6)
     const redraw = () => $.ui.invalidate('ui.render')
     const nowOf = (field: Field) => asChoice(field, (options[field.key] as Value | undefined) ?? field.fallback)
 
@@ -162,7 +162,7 @@ export const registerSettings = (on: On, options: PluginOptions) => {
     const { Box } = el
     return (
       <Box flexDirection="column" paddingX={1}>
-        {settingsHeader(el, width + 2, e.props.isFocused, changed)}
+        {settingsHeader(el, width + 4, e.props.isFocused, changed)}
         {(['look', 'panel', 'work'] as const).map(g => groupPanel(el, I, g, rows.filter(r => r.group === g), width))}
         {savePanel(el, I, saveData, width)}
       </Box>

@@ -69,3 +69,13 @@ describe('saves go to the user settings', () => {
     expect(set).toEqual([])
   })
 })
+
+// Live check 2026-12-05 (T-20261204-53d0): each rule of a block was 2 columns wider than the block, so it ended in "…".
+test('each rule fits its place: the pane padding and the block frame take 6 columns', async ($, on) => {
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  const rules = (await ui.findAll({ type: 'Text', text: /^─+$/ })).map(r => r.text?.length ?? 0)
+  expect(rules.length).toBeGreaterThan(4)
+  expect(Math.max(...rules)).toBe(PANE.props.bodyColumns - 2)
+  expect(rules.filter(n => n !== PANE.props.bodyColumns - 2).every(n => n === PANE.props.bodyColumns - 6)).toBe(true)
+  await ui.unmount()
+})
