@@ -34,6 +34,13 @@ cp "$dir/stricter.md" "$dir/stricter.before"
 expect "apply: a different block gives 1" 1 "$script" apply "$dir/stricter.md" "$template"
 cmp -s "$dir/stricter.md" "$dir/stricter.before" && echo "ok   apply: a different block stays as it is" || { echo "FAIL apply: changed a different block"; failures=$((failures + 1)); }
 
+# T-20261204-708a: the project's formatter (Prettier) pads the table cells and adds a blank line. The rules stay the same.
+awk '/^\|/ { gsub(/ \| /, "    |   "); gsub(/\| ---/, "| ------") } { print } /^### 2\. / { print "" }' "$dir/new.md" > "$dir/formatted.md"
+cmp -s "$dir/new.md" "$dir/formatted.md" && { echo "FAIL formatted: the test did not change the block"; failures=$((failures + 1)); }
+expect "check: a block that a formatter padded matches" 0 "$script" check "$dir/formatted.md" "$template"
+expect "apply: a block that a formatter padded is the block already" 0 "$script" apply "$dir/formatted.md" "$template"
+expect "check: a stricter block still differs" 1 "$script" check "$dir/stricter.md" "$template"
+
 printf '# demo\n\n## Working rules\n\nour own rules\n' > "$dir/unmarked.md"
 cp "$dir/unmarked.md" "$dir/unmarked.before"
 expect "apply: an unmarked section gives 4" 4 "$script" apply "$dir/unmarked.md" "$template"

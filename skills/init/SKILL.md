@@ -277,6 +277,13 @@ The line `shark-operator-start: off` stops it. A section with no marker line sta
       Do not write the settings of the add-on itself (for example the board at start): they are in the user settings,
       and the user sets them with `/shark-settings`.
 
+   8. When the project checks the format of Markdown or YAML (for example a Prettier, dprint or mdformat step in the
+      `gate:fast` row), run that formatter's write mode on the files that init wrote, and only on them: the target,
+      `.shark/rules/*.yaml`, `.gitignore` when the formatter covers it. Example: `npx prettier --write AGENTS.md
+      .shark/rules/*.yaml`. Never format the whole repository. Otherwise the project's format check fails on the
+      files of init, and the gate is red before the first change. `working-rules.sh check` ignores the table padding
+      that a formatter adds.
+
    Run one action in each Bash command; do not chain writes with `&&`. When a write or a command fails or is
    refused, stop only that item: keep its error for the report, and continue with the next item and with the
    checks below.
