@@ -573,6 +573,20 @@ describe("the last test run", () => {
   });
 });
 
+describe("recordTestRun with the context of a gate row", () => {
+  const GO_ROW = "| `gate:fast` | `go vet ./... && go test ./...` | |\n";
+  const goRepo = () => repo({ "a.go": "package a\n", "AGENTS.local.md": `## Commands\n\n| Key | Command | Limit or note |\n| --- | --- | --- |\n${GO_ROW}` });
+
+  test("a step of the row that runs alone is partial, and whole with the other steps as context", () => {
+    const alone = goRepo();
+    recordTestRun(alone, "go test ./...", "ok\tpkg\t0.1s\n", { exit: "ok" });
+    assert.deepEqual([testState(loadProject(alone)), testCoverage(loadProject(alone))], ["green", "partial"]);
+    const whole = goRepo();
+    recordTestRun(whole, "go test ./...", "ok\tpkg\t0.1s\n", { exit: "ok", context: [{ command: "go vet ./...", dir: whole }] });
+    assert.deepEqual([testState(loadProject(whole)), testCoverage(loadProject(whole))], ["green", "whole"]);
+  });
+});
+
 describe("a cut test run (D-20261129-29e5)", () => {
   test("it replaces an older green run: never a stale A+; visible failures cap the grade", () => {
     const dir = repo({ "a.py": SAFE, ...ARCH_OK });

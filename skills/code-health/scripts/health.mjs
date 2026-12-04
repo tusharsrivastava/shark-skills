@@ -1499,13 +1499,14 @@ export function stagedTestState(project) {
  * one suite does not hide a red run of another. A run counts in the repository of its folder; a folder that the command
  * does not tell counts nowhere, and a red run there puts a doubt in the record of this repository. The time is the
  * runner's own; a run that prints none has the time of the command (`ms`), when the command is that run only. A test run
- * in the background (no `exit`) with an `outputPath` is recorded when that file ends. Returns the record of this
- * repository or null.
+ * in the background (no `exit`) with an `outputPath` is recorded when that file ends. `context` is the other commands of
+ * the row in a gate run (`{ command, dir }` each): they make the row whole for a step that ran alone. Returns the record
+ * of this repository or null.
  */
-export function recordTestRun(cwd, command, output, { exit = null, ms, outputPath } = {}) {
+export function recordTestRun(cwd, command, output, { exit = null, ms, outputPath, context = [] } = {}) {
   const here = loadProject(cwd);
   settleBackground(here);
-  const read = (project) => readTestSteps(command, output, testRows(project), cwd, exit).map((run) => ({ ...run, root: rootOf(run.dir), ...(exit === null && !isCounted(run) ? { pending: true } : {}) }));
+  const read = (project) => readTestSteps(command, output, testRows(project), cwd, exit, context).map((run) => ({ ...run, root: rootOf(run.dir), ...(exit === null && !isCounted(run) ? { pending: true } : {}) }));
   let mine = null;
   for (const root of new Set(read(here).map((run) => run.root))) {
     if (root === null) continue;
@@ -1514,13 +1515,13 @@ export function recordTestRun(cwd, command, output, { exit = null, ms, outputPat
     if (project === here) mine = record;
   }
   if (exit === null) watchIfTests(here, command, cwd, outputPath, read(here));
-  recordDoubts(here, unknownRedRuns(here, cwd, command, output, exit));
+  recordDoubts(here, unknownRedRuns(here, { cwd, command, output, exit, context }));
   return mine;
 }
 
 /** The red runs of a command whose folder is not known: they count in no repository. A project outside git has none. */
-const unknownRedRuns = (project, cwd, command, output, exit) =>
-  project.gitDir ? readTestSteps(command, output, testRows(project), cwd, exit).filter((run) => run.dir === null && isRed(run)) : [];
+const unknownRedRuns = (project, { cwd, command, output, exit, context = [] }) =>
+  project.gitDir ? readTestSteps(command, output, testRows(project), cwd, exit, context).filter((run) => run.dir === null && isRed(run)) : [];
 
 const doubtKey = (command) => `doubt|${command}`;
 
@@ -1542,7 +1543,7 @@ function recordDoubts(project, red) {
  */
 export function unrecordedRedText(cwd, command, output, exit) {
   const project = loadProject(cwd);
-  const red = unknownRedRuns(project, cwd, command, output, exit);
+  const red = unknownRedRuns(project, { cwd, command, output, exit });
   if (!red.length) return null;
   const doubts = red.map((run) => ({ command: commandOfKey(run.key), id: hash(doubtKey(commandOfKey(run.key)), 12) }));
   const list = doubts.map(({ command: text }) => `\`${text}\``).join(", ");

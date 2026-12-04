@@ -343,11 +343,12 @@ function inFolder(step, cwd) {
   return { ...step, words: [...call, ...own, ...(named ? [] : [folder])] };
 }
 
-/** The steps of a command, and the test run of each step that is one. */
-function testsOf(command, rows, cwd) {
+/** The steps of a command, and the test run of each step that is one. The steps of `context` take part in the row checks only. */
+function testsOf(command, rows, cwd, context) {
   const steps = commandSteps(command, cwd).map((step) => inFolder(step, cwd));
+  const others = context.flatMap((c) => commandSteps(c.command, c.dir).map((step) => inFolder(step, c.dir)));
   const known = readRows(rows);
-  const found = steps.map((step) => testOf(step, known, steps));
+  const found = steps.map((step) => testOf(step, known, [...steps, ...others]));
   return { steps, tests: found.filter(Boolean), isLast: found.at(-1) !== null };
 }
 
@@ -431,11 +432,12 @@ export const isOnlyStep = (command) => mainSteps(command).length === 1;
  * and its counts. A run whose summary was cut (`| tail`, `| grep`) is recorded too, as `cut`, so that an older green run
  * never stands for it; it is `failing` when a failure marker is still in the output (D-20261129-29e5). Green counts are
  * `cut` too when the output shows an error or a part of the summary only, and the exit code is not the test's. `exit` ("ok",
- * "failed" or null) counts as far as it belongs to the tests (exitFor).
+ * "failed" or null) counts as far as it belongs to the tests (exitFor). `context` is the other commands of the row in a
+ * gate run, `{ command, dir }` each: they make no run, and they make the row whole for a step that is read alone.
  */
-export function readTestSteps(command, rawOutput, rows = [], cwd = "/", exit = null) {
+export function readTestSteps(command, rawOutput, rows = [], cwd = "/", exit = null, context = []) {
   const output = withoutColour(rawOutput);
-  const found = testsOf(command, rows, cwd);
+  const found = testsOf(command, rows, cwd, context);
   const steps = found.tests;
   const own = exitFor(command, found, cwd, exit);
   const summaries = summariesIn(output);

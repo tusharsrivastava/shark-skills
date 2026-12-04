@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import { covers, readTestRuns, rowsOf } from "./test-runs.mjs";
+import { covers, readTestRuns, readTestSteps, rowsOf } from "./test-runs.mjs";
 
 // `npm test` can print any summary, so it reads each format.
 const readTestRun = (output) => {
@@ -405,5 +405,44 @@ describe("colour codes and prefixes in the output", () => {
   test("a prefix hides the result: the run is red by its exit code", () => {
     const { failing, exitOnly } = run("npx mocha", "web:test:   2 failing\n");
     assert.deepEqual([failing, exitOnly], [true, true]);
+  });
+});
+
+describe("readTestSteps: context", () => {
+  const GO_ROWS = rowsOf("gate:fast", "go vet ./... && go test ./...");
+  const LINT = [{ command: "go vet ./...", dir: "/repo" }];
+
+  test("context makes a lone step whole", () => {
+    const [alone] = readTestSteps("go test ./...", "ok\tpkg\t0.1s\n", GO_ROWS, "/repo", "ok");
+    assert.equal(alone.scope, "part");
+    const runs = readTestSteps("go test ./...", "ok\tpkg\t0.1s\n", GO_ROWS, "/repo", "ok", LINT);
+    assert.equal(runs.length, 1);
+    assert.deepEqual([runs[0].name, runs[0].scope, runs[0].passed, runs[0].exit], ["gate:fast", "whole", null, "ok"]);
+  });
+
+  test("a lone step with context has the same result as the row in one command", () => {
+    const row = "node -e 'process.exit(0)' && node --test a.test.mjs";
+    const rows = rowsOf("gate:fast", row);
+    const out = "ℹ pass 3\nℹ fail 0\n";
+    const whole = readTestSteps(row, out, rows, "/repo", "ok").find((r) => r.passed === 3);
+    const [lone] = readTestSteps("node --test a.test.mjs", out, rows, "/repo", "ok", [{ command: "node -e 'process.exit(0)'", dir: "/repo" }]);
+    assert.deepEqual([lone.name, lone.scope, lone.of, lone.passed, lone.exit], [whole.name, whole.scope, whole.of, whole.passed, whole.exit]);
+  });
+
+  test("a context step makes no run and takes no exit code", () => {
+    const runs = readTestSteps("go test ./...", "FAIL\tpkg\t0.1s\n--- FAIL: TestA (0.00s)\n", GO_ROWS, "/repo", "failed", LINT);
+    assert.deepEqual(runs.map((r) => [r.base, r.failed > 0, r.exit]), [["go test ./...", true, "failed"]]);
+  });
+
+  test("every existing case, called with context []", () => {
+    const cases = [
+      ["npm test", "ℹ pass 5\nℹ fail 0\n", []],
+      ["go test ./...", "ok\tpkg\t0.1s\n", GO_ROWS],
+      ["go vet ./... && go test ./...", "ok\tpkg\t0.1s\n", GO_ROWS],
+      ["pytest -q | tail -3", "==== 2 failed, 8 passed in 1.0s ====\n", rowsOf("gate:fast", "pytest")],
+    ];
+    for (const [command, output, rows] of cases) {
+      for (const exit of [null, "ok", "failed"]) assert.deepEqual(readTestSteps(command, output, rows, "/repo", exit, []), readTestSteps(command, output, rows, "/repo", exit), `${command} ${exit}`);
+    }
   });
 });
