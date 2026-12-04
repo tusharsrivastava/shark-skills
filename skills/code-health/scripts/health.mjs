@@ -329,9 +329,10 @@ export function loadBaseline(root) {
   return b;
 }
 
+/** Writes a JSON file with the 2-space indent and the final newline that formatters such as Prettier keep as they are (T-20261204-da81). */
 function writeJson(p, obj) {
   mkdirSync(dirname(p), { recursive: true });
-  writeFileSync(p, JSON.stringify(obj, null, 1) + "\n");
+  writeFileSync(p, JSON.stringify(obj, null, 2) + "\n");
 }
 
 /** The format of the cached analyses. Change it when the function keys or the fingerprints change. */

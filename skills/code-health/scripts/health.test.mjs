@@ -261,8 +261,11 @@ describe("baseline", () => {
     write(dir, { "AGENTS.md": agents() });
     const rec = main(["baseline", "record"], dir);
     assert.equal(rec.code, 0, rec.text);
-    const b = JSON.parse(readFileSync(join(dir, ".shark/health-baseline.json"), "utf8"));
+    const text = readFileSync(join(dir, ".shark/health-baseline.json"), "utf8");
+    const b = JSON.parse(text);
     assert.equal(Object.keys(b.files["src/a.py"].findings).length, 1);
+    // T-20261204-da81: the committed baseline has the 2-space indent that formatters such as Prettier keep as it is.
+    assert.equal(text, `${JSON.stringify(b, null, 2)}\n`);
     write(dir, { "src/a.py": UNSAFE + UNSAFE.replace("find", "find2") });
     const r = main(["file", "src/a.py", "--base", "HEAD~1"], dir);
     assert.equal(r.findings.length, 1, r.text);
