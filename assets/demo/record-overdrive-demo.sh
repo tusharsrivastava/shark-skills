@@ -8,40 +8,9 @@ set -euo pipefail
 kit=${1:?kit copy}
 project=${2:?demo project}
 out=${3:?output cast}
-cols=126
-rows=44
-raw="$out.raw"
-conf=$(mktemp)
-launcher=$(mktemp)
-echo "set -g status off" > "$conf"
-cat > "$launcher" <<EOF
-#!/bin/bash
-for v in \$(compgen -e | grep -E '^CLAUDE_' | grep -vE '^CLAUDE_(CONFIG_DIR|BASE_CONFIG)\$'); do unset "\$v"; done
-cd "$project" || exit 1
-exec claude --plugin-dir "$kit" --plugin-dir "$kit/mods/shark-overdrive" --permission-mode acceptEdits \
-  --allowedTools "Bash(npm test:*)" "Bash(node:*)" Read Grep Glob mcp__shark-overdrive__show_document
-EOF
-chmod +x "$launcher"
+# shellcheck source=assets/demo/rec-lib.sh
+. "$(dirname "$0")/rec-lib.sh"
 
-t() { tmux -L rec send-keys -t rec "$@"; }
-screen() { tmux -L rec capture-pane -p -t rec; }
-log() { echo "$(date +%T) $*"; }
-settle() {
-  local quiet=${1:-6} max=${2:-300} last="" same=0 i now
-  for ((i = 0; i < max; i++)); do
-    sleep 1
-    now=$(screen | cksum)
-    if [ "$now" = "$last" ] && ! screen | grep -q "esc to interrupt"; then same=$((same + 1)); else same=0; fi
-    last=$now
-    [ "$same" -ge "$quiet" ] && return 0
-  done
-  log "settle: timeout"
-}
-typed() {
-  t -l "$1"
-  sleep 1.2
-  t Enter
-}
 click_ship() {
   local s row line pre col
   s=$(screen)
@@ -54,11 +23,10 @@ click_ship() {
   t -l $'\e[<0;'"$col"';'"$row"'m'
 }
 
-tmux -L rec kill-server 2>/dev/null || true
-asciinema rec --headless --overwrite --window-size "${cols}x${rows}" --idle-time-limit 2 "$raw" \
-  -c "tmux -L rec -f $conf new-session -s rec -x $cols -y $rows $launcher" > /dev/null 2>&1 &
-recorder=$!
-until screen 2> /dev/null | grep -q "CODE HEALTH  A"; do sleep 1; done
+run=$(launcher "$project" "exec claude --plugin-dir \"$kit\" --plugin-dir \"$kit/mods/shark-overdrive\" --permission-mode acceptEdits \
+  --allowedTools \"Bash(npm test:*)\" \"Bash(node:*)\" Read Grep Glob mcp__shark-overdrive__show_document")
+record "$out.raw" 126 44 "$run"
+wait_for "CODE HEALTH  A" 120
 settle 4 60
 log "1 /shark-pane"
 typed "/shark-pane"
@@ -92,27 +60,7 @@ sleep 1
 click_ship
 settle 4
 sleep 4
-tmux -L rec kill-server
-wait "$recorder" || true
-rm -f "$conf" "$launcher"
-
-node - "$raw" "$out" <<'EOF'
-const [raw, out] = process.argv.slice(2);
-const fs = require("node:fs");
-const lines = fs.readFileSync(raw, "utf8").trim().split("\n");
-const header = JSON.parse(lines[0]);
-delete header.command;
-const events = lines.slice(1, -3).map((l) => JSON.parse(l));
-let seen = "";
-let ready = -1;
-events.forEach((e, i) => {
-  if (e[1] !== "o") return;
-  e[2] = e[2].replaceAll(" ", " ");
-  seen += e[2];
-  if (ready < 0 && seen.includes("Backlog")) ready = i;
-});
-for (const e of events.slice(0, ready + 3)) e[0] = 0;
-fs.writeFileSync(out, [JSON.stringify(header), ...events.map((e) => JSON.stringify(e))].join("\n") + "\n");
-EOF
-rm -f "$raw"
+stop
+rm -f "$run"
+clean_cast "$out.raw" "$out" "Backlog"
 log "cast: $out"

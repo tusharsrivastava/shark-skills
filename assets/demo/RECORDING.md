@@ -1,10 +1,15 @@
-# Record the shark-overdrive demo
+# Record the demo GIFs
+
+The README has two GIFs: `assets/overdrive.gif` (See it in action) and `assets/demo.gif` (Setup). Each has one script
+that records it. Both scripts use `rec-lib.sh`.
+
+## The shark-overdrive GIF
 
 `assets/overdrive.gif` shows one short story: the side pane with a good grade and three decisions waiting, a design
 document in the reader, two failing tests that drop the grade to C, Claude's fix, the grade back at A+, a decision in
 the prompt, and a click on the ship row.
 
-## Before you record
+### Before you record
 
 - Claude Code, and this repository checked out (the demo loads the kit and the mod with `--plugin-dir`).
 - `opengrep` and `lizard` in the shark tool folder: run `/shark:doctor` once and install them.
@@ -12,7 +17,7 @@ the prompt, and a click on the ship row.
   `cargo install --locked asciinema@3.2.0` and `cargo install --locked --git https://github.com/asciinema/agg --tag v1.9.0`.
 - tmux, and a Nerd Font for the pane icons (JetBrainsMono Nerd Font Mono renders well).
 
-## Make the demo project
+### Make the demo project
 
 ```bash
 rsync -a --exclude .git --exclude .config --exclude 'evals/results' ./ /tmp/shark/
@@ -29,7 +34,7 @@ fail counts stay in the output even when Claude pipes it through `tail`.
 Start Claude Code in the folder once without recording and answer the folder-trust question, so that it does not
 show in the recording.
 
-## Record
+### Record
 
 One script records the whole story:
 
@@ -63,7 +68,7 @@ until the screen is still for some seconds before the next step. Then it cleans 
 | 5 | `ctrl+x tab`, then `1` | The first decision goes to the prompt as "Explain decision D-… (…)". |
 | 6 | ctrl+c, then a click on the ship row | The prompt asks "Explain the ship status (next 0.1.1 · not ready: not bench tested) …". |
 
-## Make the GIF
+### Make the GIF
 
 ```bash
 # Monokai colours on a black background
@@ -74,3 +79,37 @@ agg --quiet --font-family "JetBrainsMono Nerd Font Mono" --font-size 14 --speed 
 
 Before you commit the GIF, search the cast for your user name and home path, and look at the first and the last
 frame (`ffmpeg -i assets/overdrive.gif -vf "select=eq(n\,0)" -vsync 0 first.png`). Keep the GIF under about 8 MB.
+
+## The setup GIF
+
+`assets/demo.gif` shows `/shark:init` on a project without shark, and a new session in which the operator starts by
+itself. The kit loads from a copy of the checkout (`--plugin-dir`), not from the marketplace: a marketplace install
+gets the published release, not the version that the GIF shows (D-20261204-2337).
+
+```bash
+sh assets/demo/setup-init-demo.sh /tmp/demo/ledger-init /tmp/shark
+bash assets/demo/record-setup-demo.sh /tmp/shark /tmp/demo/ledger-init setup.cast
+```
+
+The setup script copies the ledger demo without `AGENTS.md` and the handoff file, fixes `splitEvenly` (init runs the
+gate on the clean tree and leaves out a step that fails), and commits. Its `.claude/settings.local.json` turns on auto
+mode and adds the kit folder as a working directory. Without it, Claude Code asks "Allow this read outside the working
+directories?" when init reads the kit, and options 1 and 2 of that question change your user settings. Trust the
+folder one time before you record, as for the other GIF. If a dialog opens that the script does not answer, the script
+stops.
+
+| # | Step | What the viewer sees |
+| --- | --- | --- |
+| 1 | `claude --plugin-dir /tmp/shark` | Claude Code starts in auto mode. |
+| 2 | `/shark:init` | Init scans the project and suggests a value for each section, then asks for "yes". |
+| 3 | `yes` | Init writes `AGENTS.md`, the output style, the starter rules and the baseline, and runs the checks. |
+| 4 | `/exit`, then `claude --plugin-dir /tmp/shark` | A new session reads `AGENTS.md`. |
+| 5 | `add currency codes to formatMoney` | The operator starts by itself: "Path: direct", then a design question with a recommendation. |
+
+The model's answers change from take to take. Record two takes and keep the one whose last answer shows the path line.
+Render at speed 2:
+
+```bash
+agg --quiet --font-family "JetBrainsMono Nerd Font Mono" --font-size 14 --speed 2 --idle-time-limit 2 \
+  --last-frame-duration 6 --theme "$THEME" setup.cast assets/demo.gif
+```

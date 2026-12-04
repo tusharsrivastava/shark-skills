@@ -207,10 +207,10 @@ It will:
 The skills never hardcode a command. They run a key from your `Commands` table, so the same kit works on Python,
 JS/TS, Go, or anything with a test command.
 
-#### Setup: install, init, and a session that starts the operator by itself
+#### Setup: init, and a session that starts the operator by itself
 
 <p align="center">
-  <img alt="shark setup: install the plugin, run /shark:init, and a new session loads the operator by itself" src="assets/demo.gif" width="100%">
+  <img alt="shark setup: /shark:init suggests a value for each section of AGENTS.md, writes the files after a yes and checks the tools, then a new session starts the operator by itself: it chooses the direct path and asks a design question with a recommendation" src="assets/demo.gif" width="100%">
   <br>
   <sub>A real session, recorded with <a href="https://asciinema.org">asciinema</a>.</sub>
 </p>
