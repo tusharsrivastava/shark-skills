@@ -304,6 +304,10 @@ describe("the commit gate", () => {
     const row = (key) => `${AGENTS}| \`${key}\` | \`pytest\` | |\n`;
     const gate = await commit(reviewed(work(SAFE + "# new\n", row("gate:fast"))));
     assert.match(gate.reason, /Run the gate: node "[^"]+health\.mjs" gate fast/);
+    const unit = await commit(reviewed(work(SAFE + "# new\n", row("gate:unit"))));
+    assert.match(unit.reason, /Run the gate: node "[^"]+health\.mjs" gate unit\b/);
+    const scoped = await commit(reviewed(work(SAFE + "# new\n", `${AGENTS}| \`gate:scoped\` | \`pytest <paths>\` | |\n| \`gate:fast\` | \`pytest\` | |\n`)));
+    assert.match(scoped.reason, /health\.mjs" gate fast\b/);
     const test = await commit(reviewed(work(SAFE + "# new\n", row("test"))));
     assert.match(test.reason, /Run the gate: node "[^"]+health\.mjs" gate test/);
   });

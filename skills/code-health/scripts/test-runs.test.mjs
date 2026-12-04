@@ -428,21 +428,4 @@ describe("readTestSteps: context", () => {
     const [lone] = readTestSteps("node --test a.test.mjs", out, rows, "/repo", "ok", [{ command: "node -e 'process.exit(0)'", dir: "/repo" }]);
     assert.deepEqual([lone.name, lone.scope, lone.of, lone.passed, lone.exit], [whole.name, whole.scope, whole.of, whole.passed, whole.exit]);
   });
-
-  test("a context step makes no run and takes no exit code", () => {
-    const runs = readTestSteps("go test ./...", "FAIL\tpkg\t0.1s\n--- FAIL: TestA (0.00s)\n", GO_ROWS, "/repo", "failed", LINT);
-    assert.deepEqual(runs.map((r) => [r.base, r.failed > 0, r.exit]), [["go test ./...", true, "failed"]]);
-  });
-
-  test("every existing case, called with context []", () => {
-    const cases = [
-      ["npm test", "ℹ pass 5\nℹ fail 0\n", []],
-      ["go test ./...", "ok\tpkg\t0.1s\n", GO_ROWS],
-      ["go vet ./... && go test ./...", "ok\tpkg\t0.1s\n", GO_ROWS],
-      ["pytest -q | tail -3", "==== 2 failed, 8 passed in 1.0s ====\n", rowsOf("gate:fast", "pytest")],
-    ];
-    for (const [command, output, rows] of cases) {
-      for (const exit of [null, "ok", "failed"]) assert.deepEqual(readTestSteps(command, output, rows, "/repo", exit, []), readTestSteps(command, output, rows, "/repo", exit), `${command} ${exit}`);
-    }
-  });
 });

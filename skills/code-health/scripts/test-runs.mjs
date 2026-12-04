@@ -295,10 +295,13 @@ function canBeWhole(step, row, runner, { rows, steps }) {
   return isSureRunner(runner) && !rows.some(isGate);
 }
 
+/** Whether a step is a call of the gate runner (`health.mjs gate <key>`). */
+export const isGateRunner = (raw) => /\bhealth\.mjs["']?\s+gate\b/.test(raw);
+
 /** The test run of one step, or null: its name (nameOf), the kind of its summary, and what it covers. */
 function testOf(step, rows, steps) {
   const { words, raw, dir } = step;
-  if (/\bverify-staged\.mjs\b/.test(raw) || /\bhealth\.mjs["']?\s+gate\b/.test(raw)) return null; // these record their own runs
+  if (/\bverify-staged\.mjs\b/.test(raw) || isGateRunner(raw)) return null; // these record their own runs
   const row = rowOf(step, rows);
   const { runner, kind, size } = runnerOf(textOf(words));
   if (!row && !runner) return null;

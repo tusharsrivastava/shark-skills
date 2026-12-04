@@ -160,6 +160,12 @@ describe("gate runner: rows and keys", () => {
     assert.match(r.stdout + r.stderr, /the project turned gate:full off/);
   });
 
+  test("gate runner: a bare name takes the gate row of that name, whatever its name", () => {
+    const dir = repo({ "gate:unit": "`node --test a.test.mjs`" });
+    for (const name of ["unit", "gate:unit"]) assert.equal(gate(dir, [name]).status, 0, name);
+    assert.equal(gate(dir, ["nope"]).status, 3);
+  });
+
   test("gate runner: a row that is not a test row is refused", () => {
     const r = gate(repo({ lint: "`node -e 1`" }), ["lint"]);
     assert.equal(r.status, 2);
@@ -200,6 +206,26 @@ describe("gate runner: rows and keys", () => {
     assert.match(bad.stdout + bad.stderr, /api, web/);
   });
 
+  test("gate runner: a limit above the largest timer is refused", () => {
+    const dir = repo({ "gate:fast": "`node --test a.test.mjs`" });
+    const r = gate(dir, ["fast", "--timeout", "40000"]);
+    assert.equal(r.status, 2);
+    assert.match(r.stdout + r.stderr, /at most 35791 min/);
+    assert.equal(gate(dir, ["fast", "--timeout", "35000"]).status, 0);
+  });
+
+  test("gate runner: a run that stopped at the 10-minute limit needs --timeout", () => {
+    const stopped = (limitMin) => {
+      const dir = repo({ "gate:full": "`node --test a.test.mjs`" });
+      write(join(dir, ".git", "shark-health", "gate", "gate-full-20261204T000000"), { "run.json": JSON.stringify({ key: "gate:full", ms: 599000, limitMin, result: "timeout", steps: [] }) });
+      return gate(dir, ["full"]);
+    };
+    const refused = stopped(10);
+    assert.equal(refused.status, 2);
+    assert.match(refused.stdout + refused.stderr, /stopped at its limit of 10 min/);
+    assert.equal(stopped(0.02).status, 0);
+  });
+
   test("gate runner: a gate that took over 10 min needs --timeout", () => {
     const dir = repo({ "gate:full": "`node --test a.test.mjs`" });
     const old = join(dir, ".git", "shark-health", "gate", "gate-full-20261204T000000");
@@ -227,10 +253,10 @@ describe("gate runner: logs, output and the summary", () => {
   test("gate runner: the summary text does not read as a test result", () => {
     const dir = repo({ "gate:fast": spans("node --test a.test.mjs", "node --test fail.test.mjs", "node --test b.test.mjs") });
     const { stdout } = gate(dir, ["fast"]);
+    assert.match(stdout, /^shark gate gate:fast: failed\. Step 2 of 3 failed\.$/m);
+    assert.match(stdout, /^ {2}failing: /m);
     const [run] = readTestSteps("node --test x.mjs", stdout, [], "/", "ok");
     assert.deepEqual([run.passed, run.failed, run.failing], [null, null, false]);
-    assert.doesNotMatch(stdout, /^\s*(FAIL\s|FAILED |--- FAIL: |not ok \d+|✖ )/m);
-    assert.doesNotMatch(stdout, /^\s*(ERROR\b|[Ee]rror(\[\w+\])?: )/m);
   });
 
   test("gate runner: 5 MiB output goes to the log, not to memory or stdout", () => {

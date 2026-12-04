@@ -85,6 +85,12 @@ function commandsOf(cell) {
   return (spans.length ? spans : [cell]).flatMap((s) => s.split(/\s&&\s/)).map((s) => s.trim()).filter(Boolean);
 }
 
+/** The first `<name>` in a command: the place for the values that a row takes (`gate:scoped <paths>`). */
+export const PLACEHOLDER = /<[^<>\s][^<>]*>/;
+
+/** Whether a command of a row has a placeholder, so that the row needs values. */
+export const hasPlaceholder = (command) => PLACEHOLDER.test(command);
+
 const isPlaceholder = (cmds) => !cmds.length || cmds.some((s) => /^<.*>$/.test(s)) || cmds.every((s) => /^none$/i.test(s));
 
 /** The `## Commands` rows as { key: [command, ...] }. A row whose value is a placeholder or "none" is left out. */

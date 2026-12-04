@@ -28,7 +28,7 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { findRoot } from "../skills/code-health/scripts/project.mjs";
+import { findRoot, hasPlaceholder } from "../skills/code-health/scripts/project.mjs";
 import { stepsOf } from "../skills/code-health/scripts/shell.mjs";
 import { gitStepsOf, isFolder, shellStepsOf } from "./git-steps.mjs";
 import { baseOf } from "./wide-commits.mjs";
@@ -94,8 +94,8 @@ const RUN = "Run the tests (the gate row of the project)";
 const RUN_ALONE = `${RUN} on it alone: node "${VERIFY}" "<test command>"`;
 const HEALTH = fileURLToPath(new URL("../skills/code-health/scripts/health.mjs", import.meta.url));
 
-/** The key that the gate runner takes for a project: its first `gate:*` row, else `test`. */
-const gateKeyOf = (project) => Object.keys(project.commands).find((key) => key.startsWith("gate:"))?.slice("gate:".length) ?? "test";
+/** The key that the gate runner takes for a project: its first `gate:*` row that needs no values, else `test`. */
+const gateKeyOf = (project) => Object.entries(project.commands).find(([key, commands]) => key.startsWith("gate:") && !commands.some(hasPlaceholder))?.[0].slice("gate:".length) ?? "test";
 
 const todoOf = (project) => {
   const run = `Run the gate: node "${HEALTH}" gate ${gateKeyOf(project)}`;

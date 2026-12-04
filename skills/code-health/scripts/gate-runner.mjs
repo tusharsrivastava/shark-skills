@@ -8,7 +8,7 @@ import { spawn } from "node:child_process";
 import { closeSync, existsSync, fstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { isNoneRow, repositories } from "./project.mjs";
+import { hasPlaceholder, isNoneRow, PLACEHOLDER, repositories } from "./project.mjs";
 import { hash } from "./sarif.mjs";
 import { HAS_GROUPS, shq, WATCHER } from "./shell-group.mjs";
 import { FAILURE, isTestKey, isTestRunner } from "./test-runs.mjs";
@@ -21,8 +21,7 @@ const MAX_READ = 32 * 1024 * 1024;
 const MAX_FAILING = 10;
 const LINE_CHARS = 160;
 const OWNER_RULE = `A check that can run longer than ${DEFAULT_TIMEOUT_MIN} min needs the owner's OK. After the OK, run it again with --timeout <minutes>.`;
-const BARE_KEYS = /^(fast|full|scoped)$/;
-const PLACEHOLDER = /<[^<>\s][^<>]*>/;
+const MAX_TIMEOUT_MIN = Math.floor((2 ** 31 - 1) / 60_000);
 const SIGNAL_CODES = { SIGINT: 130, SIGTERM: 143 };
 const EXIT = { PASSED: 0, FAILED: 1, USAGE: 2, MISSING: 3, ERROR: 4, TIMEOUT: 124 };
 
@@ -57,15 +56,17 @@ export function parseGateArgs(argv) {
     else out[OPTIONS.get(word)] = argv[++i];
   }
   out.timeoutMin = out.timeoutMin === null ? null : Number(out.timeoutMin);
-  if (out.timeoutMin !== null && !(out.timeoutMin > 0)) return { error: "--timeout is a number of minutes above 0" };
+  if (out.timeoutMin !== null && !(out.timeoutMin > 0 && out.timeoutMin <= MAX_TIMEOUT_MIN)) return { error: `--timeout is a number of minutes above 0 and at most ${MAX_TIMEOUT_MIN} min` };
   [out.key, ...out.values] = words;
   return out.key ? out : { error: "give the key of a row: fast, full, scoped, test or gate:<name>" };
 }
 
+const isOtherRow = (project, name) => Object.hasOwn(project.commands, name) || [project.text, project.localText].some((text) => isNoneRow(text, name));
+
 /** The `## Commands` key of a name: `fast` is `gate:fast`; the name of a row that is no test row is a usage error. */
-function keyOf(name) {
-  const key = BARE_KEYS.test(name) ? `gate:${name}` : name;
-  if (!isTestKey(key)) throw new GateError(EXIT.USAGE, `the gate runner runs only gate:* and test rows, not \`${name}\`.`);
+function keyOf(project, name) {
+  const key = isTestKey(name) ? name : `gate:${name}`;
+  if (!isTestKey(key) || (key !== name && isOtherRow(project, name))) throw new GateError(EXIT.USAGE, `the gate runner runs only gate:* and test rows, not \`${name}\`.`);
   return key;
 }
 
@@ -86,9 +87,9 @@ function commandsOf(project, key, values) {
     const isOff = [project.text, project.localText].some((text) => isNoneRow(text, key));
     throw new GateError(EXIT.MISSING, isOff ? `the project turned ${key} off (AGENTS.md › ## Commands › ${key} is none).` : `the row ${key} is missing or is a placeholder: fill AGENTS.md › ## Commands › ${key}.`);
   }
-  const hasPlaceholder = commands.some((c) => PLACEHOLDER.test(c));
-  if (hasPlaceholder && !values.length) throw new GateError(EXIT.USAGE, `${key} has a placeholder: give its values after the key.`);
-  if (!hasPlaceholder && values.length) throw new GateError(EXIT.USAGE, `${key} has no placeholder: remove the values.`);
+  const needsValues = commands.some(hasPlaceholder);
+  if (needsValues && !values.length) throw new GateError(EXIT.USAGE, `${key} has a placeholder: give its values after the key.`);
+  if (!needsValues && values.length) throw new GateError(EXIT.USAGE, `${key} has no placeholder: remove the values.`);
   const text = values.map(shq).join(" ");
   return commands.map((c) => c.replace(PLACEHOLDER, () => text));
 }
@@ -107,13 +108,13 @@ const folderBase = (kit, project) => (project.gitDir ? join(kit.cacheDir(project
 const slugOf = (key) => key.replace(":", "-");
 const runFolders = (base, key) => (existsSync(base) ? readdirSync(base).filter((n) => new RegExp(`^${slugOf(key)}-\\d{8}T\\d{6}(-\\d+)?$`).test(n)).sort() : []);
 
-/** The duration in milliseconds of the newest run of a key that passed or failed, or null when there is none. */
-function lastGateMs(kit, project, key) {
+/** The newest run of a key that ended (`ms`, `result`, `limitMin`), or null when there is none. */
+function lastRun(kit, project, key) {
   const base = folderBase(kit, project);
   for (const name of runFolders(base, key).reverse()) {
     try {
-      const { ms, result } = JSON.parse(readFileSync(join(base, name, "run.json"), "utf8"));
-      if (result === "passed" || result === "failed") return ms;
+      const run = JSON.parse(readFileSync(join(base, name, "run.json"), "utf8"));
+      if (["passed", "failed", "timeout"].includes(run.result)) return run;
     } catch {
       /* a folder with no readable run.json is no finished run */
     }
@@ -308,21 +309,26 @@ async function runPlan(run, plan, { keepGoing, progress }) {
 
 function writeRunJson(run, result, ms) {
   const steps = run.steps.map(({ command, dir, exit, ms: stepMs, status }) => ({ command, dir, exit, ms: stepMs, status }));
-  writeFileSync(join(run.folder, "run.json"), `${JSON.stringify({ key: run.key, at: new Date().toISOString(), ms, result, steps })}\n`);
+  writeFileSync(join(run.folder, "run.json"), `${JSON.stringify({ key: run.key, at: new Date().toISOString(), ms, limitMin: run.timeoutMin, result, steps })}\n`);
 }
 
-/** Refuses a key whose last run took longer than the default limit, when no `--timeout` is given. */
+/** The words for a last run that was longer than the default limit, or null: it took longer, or it stopped at a limit that long. */
+function longRunText(last) {
+  if (!last) return null;
+  if (last.result === "timeout" && last.limitMin >= DEFAULT_TIMEOUT_MIN) return `The last run stopped at its limit of ${last.limitMin} min.`;
+  return last.ms > DEFAULT_TIMEOUT_MIN * 60_000 ? `The last run took ${Math.round(last.ms / 60_000)} min.` : null;
+}
+
+/** Refuses a key whose last run was longer than the default limit, when no `--timeout` is given. */
 function checkLongRun(kit, project, key, timeoutMin) {
-  const last = lastGateMs(kit, project, key);
-  if (timeoutMin === null && last !== null && last > DEFAULT_TIMEOUT_MIN * 60_000) {
-    throw new GateError(EXIT.USAGE, `shark gate ${key}: refused. The last run took ${Math.round(last / 60_000)} min. ${OWNER_RULE}`);
-  }
+  const text = timeoutMin === null ? longRunText(lastRun(kit, project, key)) : null;
+  if (text) throw new GateError(EXIT.USAGE, `shark gate ${key}: refused. ${text} ${OWNER_RULE}`);
 }
 
 /** Starts the run: the project, the plan and the state that the steps share. */
 function startRun(args, cwd, kit) {
-  const key = keyOf(args.key);
   const project = projectOf(kit, cwd, args.repo);
+  const key = keyOf(project, args.key);
   const commands = commandsOf(project, key, args.values);
   const plan = planOf(commands);
   checkLongRun(kit, project, key, args.timeoutMin);

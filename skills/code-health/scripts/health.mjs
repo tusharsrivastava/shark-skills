@@ -55,6 +55,7 @@ import { isOnlyStep, isTestKey, readTestSteps, rowsOf } from "./test-runs.mjs";
 import { foldAll, gateRunOf, isCounted, isDismissable, isDismissed, isDoubt, isRed, isTestRun, reasonsOf, stateOf, verdictOf } from "./test-record.mjs";
 // Other skills reach languages.mjs through this shared file (.dependency-cruiser.cjs, SHARED): doctor uses them.
 export { readCommands, repositories } from "./project.mjs";
+export { isGateRunner } from "./test-runs.mjs";
 export { coveredLanguages, isSource, LANGS, mainLanguages, SECURITY_TOOLS, securityProgram, STARTER_RULES } from "./languages.mjs";
 export { foldTasks, LISTS, openTasks, readTasks, releaseOf, TASKS_STORE, taskText, touchedTasks } from "./task-store.mjs";
 import { isLizard, lizardToSarif, parseLizard } from "./lizard2sarif.mjs";

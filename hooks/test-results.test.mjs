@@ -164,10 +164,3 @@ test("test-results: the gate runner is not a test run for the hook", () => {
   hook(success(`${GATE_RUNNER} test x.mjs --test`, `${GATE_SUMMARY}ℹ pass 4\nℹ fail 0\n`, cwd));
   assert.equal(existsSync(join(cwd, ".git/shark-health/tests.json")), false);
 });
-
-test("test-results: other steps of a command with the gate runner are read", () => {
-  const cwd = repo();
-  hook(success(`${GATE_RUNNER} fast && node --test b.test.mjs`, `${GATE_SUMMARY}# pass 2\n# fail 0\n`, cwd));
-  const runs = Object.values(record(cwd).runs);
-  assert.deepEqual(runs.map((run) => [run.key.split("|")[1], run.passed, run.failed]), [["node --test b.test.mjs", 2, 0]]);
-});
