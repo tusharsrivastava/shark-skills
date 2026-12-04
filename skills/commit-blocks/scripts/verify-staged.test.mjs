@@ -157,6 +157,16 @@ describe("verify-staged", () => {
     dirs.push(plain);
     assert.equal(run(plain, "node --test").status, 2);
   });
+  test("verify-staged: refuses the gate runner", () => {
+    const dir = repo();
+    write(dir, { "a.mjs": "export const a = 2;\n" });
+    git(dir, "add", "-A");
+    const r = run(dir, 'node "/kit/skills/code-health/scripts/health.mjs" gate fast');
+    assert.equal(r.status, 2);
+    assert.match(r.stderr, /give the row text, not the gate runner: verify-staged runs the command in a temporary worktree/);
+    assert.equal(git(dir, "worktree", "list").split("\n").length, 1);
+    assert.deepEqual(record(dir), []);
+  });
   test("the call itself is no test run of the working folder", () => {
     const dir = repo();
     assert.equal(recordTestRun(dir, `node ${SCRIPT} "node --test"`, "ℹ pass 1\nℹ fail 0\n", { exit: "ok" }), null);

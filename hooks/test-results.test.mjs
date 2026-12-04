@@ -153,3 +153,21 @@ test("exitOf: ok, failed, and unknown for a background run, an interrupt or a ti
   assert.equal(exitOf({ hook_event_name: "PostToolUse", tool_input: {}, tool_response: { backgroundTaskId: "b1" } }), null);
   assert.equal(exitOf({ hook_event_name: "PostToolUse", tool_input: {}, tool_response: { interrupted: true } }), null);
 });
+
+const GATE_RUNNER = `node "${fileURLToPath(new URL("../skills/code-health/scripts/health.mjs", import.meta.url))}" gate`;
+const GATE_SUMMARY = "shark gate gate:fast: passed. 1 step ok.\n  step 1: ok (0.1 s): node --test a.test.mjs\n  tests: green (whole). This is the test state of the code as it is now.\n";
+
+test("test-results: the gate runner is not a test run for the hook", () => {
+  const cwd = repo();
+  const background = { hook_event_name: "PostToolUse", tool_name: "Bash", tool_input: { command: `${GATE_RUNNER} full`, run_in_background: true }, tool_response: { backgroundTaskId: "b1", backgroundOutputPath: join(cwd, "out.txt") }, cwd };
+  assert.deepEqual([hook(background).status, existsSync(join(cwd, ".git/shark-health/background.json")), existsSync(join(cwd, ".git/shark-health/tests.json"))], [0, false, false]);
+  hook(success(`${GATE_RUNNER} test x.mjs --test`, `${GATE_SUMMARY}ℹ pass 4\nℹ fail 0\n`, cwd));
+  assert.equal(existsSync(join(cwd, ".git/shark-health/tests.json")), false);
+});
+
+test("test-results: other steps of a command with the gate runner are read", () => {
+  const cwd = repo();
+  hook(success(`${GATE_RUNNER} fast && node --test b.test.mjs`, `${GATE_SUMMARY}# pass 2\n# fail 0\n`, cwd));
+  const runs = Object.values(record(cwd).runs);
+  assert.deepEqual(runs.map((run) => [run.key.split("|")[1], run.passed, run.failed]), [["node --test b.test.mjs", 2, 0]]);
+});

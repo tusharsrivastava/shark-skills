@@ -22,6 +22,8 @@ import { isMain } from "../../code-health/scripts/main.mjs";
 const MAX_OUTPUT = 256 * 1024 * 1024;
 const USAGE = 'verify-staged: usage: verify-staged.mjs [--setup <command>] "<test command>"';
 
+const GATE_RUNNER = /\bhealth\.mjs["']?\s+gate\b/;
+
 const stop = (text) => ({ code: 2, error: `verify-staged: ${text}` });
 
 // A git hook sets GIT_DIR and GIT_INDEX_FILE: in the worktree they would point at the wrong repository.
@@ -79,6 +81,7 @@ function optionsOf(argv) {
 export function main(argv, cwd = process.cwd()) {
   const options = optionsOf(argv);
   if (!options) return { code: 2, error: USAGE };
+  if (GATE_RUNNER.test(options.command)) return stop("give the row text, not the gate runner: verify-staged runs the command in a temporary worktree.");
   const project = loadProject(cwd);
   if (!project.gitDir) return stop("not a git repository.");
   const tmp = realpathSync(mkdtempSync(join(tmpdir(), "verify-staged-")));

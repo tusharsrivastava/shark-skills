@@ -298,7 +298,7 @@ function canBeWhole(step, row, runner, { rows, steps }) {
 /** The test run of one step, or null: its name (nameOf), the kind of its summary, and what it covers. */
 function testOf(step, rows, steps) {
   const { words, raw, dir } = step;
-  if (/\bverify-staged\.mjs\b/.test(raw)) return null; // it runs tests on the staged part, and records them itself
+  if (/\bverify-staged\.mjs\b/.test(raw) || /\bhealth\.mjs["']?\s+gate\b/.test(raw)) return null; // these record their own runs
   const row = rowOf(step, rows);
   const { runner, kind, size } = runnerOf(textOf(words));
   if (!row && !runner) return null;
