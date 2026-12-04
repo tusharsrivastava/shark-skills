@@ -1,7 +1,8 @@
 # Record the shark-overdrive demo
 
 `assets/overdrive.gif` shows one short story: the side pane with a good grade and three decisions waiting, a design
-document in the reader, two failing tests that drop the grade to C, Claude's fix, and the grade back at A+.
+document in the reader, two failing tests that drop the grade to C, Claude's fix, the grade back at A+, a decision in
+the prompt, and a click on the ship row.
 
 ## Before you record
 
@@ -22,7 +23,7 @@ Use paths outside your home, for the kit and for the project. Claude Code prints
 the code-health Stop hook prints the full path of the kit and of the project (`Run: cd "<project>" && node
 "<kit>/skills/..."`). A path in your home shows your user name and folder layout in the GIF. The script copies `assets/demo/overdrive/`, adds the starter security rules
 and three entries to the decisions store (two questions, one default), turns on the fullscreen TUI for that folder,
-and commits. Two tests fail on purpose: `splitEvenly` drops the leftover cents. The tests print TAP, so the pass and
+and commits two times: the first commit is tagged `v0.1.0`, so the ship row shows "next 0.1.1". Two tests fail on purpose: `splitEvenly` drops the leftover cents. The tests print TAP, so the pass and
 fail counts stay in the output even when Claude pipes it through `tail`.
 
 Start Claude Code in the folder once without recording and answer the folder-trust question, so that it does not
@@ -30,40 +31,44 @@ show in the recording.
 
 ## Record
 
-Record a tmux session, so that a script (or you, from a second terminal) can type into it at a steady pace:
+One script records the whole story:
 
 ```bash
-echo "set -g status off" > /tmp/rec-tmux.conf
-asciinema rec --headless --window-size 120x44 --idle-time-limit 2 demo.cast \
-  -c "tmux -L rec -f /tmp/rec-tmux.conf new-session -s rec -x 120 -y 44 'cd /tmp/demo/ledger && claude --plugin-dir /tmp/shark --plugin-dir /tmp/shark/mods/shark-overdrive --permission-mode acceptEdits --allowedTools \"Bash(npm test:*)\" \"Bash(node:*)\" Read Grep Glob mcp__shark-overdrive__show_document'"
+bash assets/demo/record-overdrive-demo.sh /tmp/shark /tmp/demo/ledger demo.cast
 ```
 
-The tmux file `-f` does two things. It keeps your own tmux theme out of the GIF (a theme can show your LAN address).
-It turns off the tmux status bar: with the bar, the pane gets 43 rows, not 44, and the Project block loses a row.
+It runs Claude Code in a tmux session that asciinema records (`--headless`, 126 x 44), types each step, and waits
+until the screen is still for some seconds before the next step. Then it cleans the cast. What it does, and why:
 
-120 x 44 is the smallest size that keeps the side pane docked with every row of its blocks: under 110 columns
-the pane moves below the chat, and under about 44 rows Code health drops rows. Then type each line with
-`tmux -L rec send-keys -t rec`. Wait for each answer and for the pane to settle before the
-next line.
+- **126 x 44.** Under 110 columns the pane moves below the chat; under 126 the ship row is cut. Under about 44 rows
+  Code health drops rows. A tmux file turns off the status bar (with the bar the pane gets 43 rows) and keeps your own
+  tmux theme out of the GIF (a theme can show your LAN address).
+- **No `CLAUDE_*` session variables.** Started from inside a Claude Code session, the demo Claude takes that session's
+  variables, runs as its child, and shows that session's title on the prompt border. The launcher removes every
+  `CLAUDE_*` variable except `CLAUDE_CONFIG_DIR` and `CLAUDE_BASE_CONFIG`.
+- **The ship click** is a mouse click on the state text of the row, sent as an SGR mouse sequence with
+  `tmux send-keys -l`.
+- **ctrl+c** clears the decision line of step 5 before the click of step 6.
+- **The cleaned cast** has no `command` field in the header (it holds local paths) and no last 3 events (tmux exits
+  and clears the screen). Its no-break spaces (U+00A0, which Claude Code prints after `❯` and `⎿`) are plain spaces:
+  the Nerd Font draws a figure for them. The start-up events have no delay, so the first frame shows the docked board,
+  not a black screen.
 
-| # | Type | What the viewer sees |
+| # | Step | What the viewer sees |
 | --- | --- | --- |
-| 1 | `/shark-pane` | The board docks: the Session block, Code health A+, and three questions in the Project block. |
-| 2 | `show me docs/design.md` | The reader draws the flowchart, the rules table, the zones board and the timeline. Page up and down once. |
-| 3 | `run the tests` | 2 of 6 fail. The tests row turns red and the grade drops to `C · 2 failing tests`. |
+| 1 | `/shark-pane` | The board is docked: the Session block with the ship row, Code health A+, and three questions in the Project block. |
+| 2 | `show me docs/design.md` | The reader draws the flowchart, the rules table, the zones board and the timeline. Page down and up two times. |
+| 3 | `run the tests` | 2 of 6 fail. The gate row turns red and the grade drops to `C · 2 failing tests`. |
 | 4 | `fix splitEvenly so the split tests pass, then run the tests` | Claude edits `src/money.js`; 6 of 6 pass. The grade goes back to A+. |
 | 5 | `ctrl+x tab`, then `1` | The first decision goes to the prompt as "Explain decision D-… (…)". |
-
-Stop with `tmux -L rec kill-server`.
+| 6 | ctrl+c, then a click on the ship row | The prompt asks "Explain the ship status (next 0.1.1 · not ready: not bench tested) …". |
 
 ## Make the GIF
-
-Cut the last events (tmux prints "[server exited]") and the header's `command` field, which holds local paths. Then:
 
 ```bash
 # Monokai colours on a black background
 THEME=000000,f8f8f2,000000,f92672,a6e22e,f4bf75,66d9ef,ae81ff,a1efe4,f8f8f2,75715e,f92672,a6e22e,f4bf75,66d9ef,ae81ff,a1efe4,f9f8f5
-agg --font-family "JetBrainsMono Nerd Font Mono" --font-size 14 --speed 1.5 --idle-time-limit 2 \
+agg --quiet --font-family "JetBrainsMono Nerd Font Mono" --font-size 14 --speed 1.5 --idle-time-limit 2 \
   --last-frame-duration 5 --theme "$THEME" demo.cast assets/overdrive.gif
 ```
 

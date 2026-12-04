@@ -80,16 +80,17 @@ What is new in 0.4.0, what changed and the known limits: see the
 ## See it in action
 
 <p align="center">
-  <img alt="shark-overdrive: the side pane grades the code A+, a design document opens in the reader with its diagrams, two failing tests drop the grade to C, Claude fixes them and the grade goes back to A+, then a waiting decision goes to the prompt" src="assets/overdrive.gif" width="100%">
+  <img alt="shark-overdrive: the side pane grades the code A+, a design document opens in the reader with its diagrams, two failing tests drop the grade to C, Claude fixes them and the grade goes back to A+, a waiting decision goes to the prompt, then a click on the ship row asks why the release is not ready" src="assets/overdrive.gif" width="100%">
   <br>
   <sub>A real session, recorded with <a href="https://asciinema.org">asciinema</a>.</sub>
 </p>
 
-What happens in those 59 seconds:
+What happens in those 67 seconds:
 
 1. **`/shark-pane` docks the board.** Code health grades the project (quality, architecture, security, known
    issues, tests). Project has three tabs: Questions lists the decisions that only you can make, Todo
-   the next tasks, Backlog the wishes. Session shows tool activity, the last gate and the changed files.
+   the next tasks, Backlog the wishes. Session shows tool activity, the last gate, the changed files and the ship
+   status of the next release.
 2. **"show me docs/design.md" opens the reader.** The flowchart, the tables, a rule board and a timeline are drawn
    in the terminal, and a band lets you comment section by section.
 3. **"run the tests": 2 of 6 fail.** shark records the run, and the grade drops to C. A
@@ -99,9 +100,11 @@ What happens in those 59 seconds:
    row for each check (`analyze:full` and `arch:check`), so no check is missing.
 5. **Press `1` in Questions.** The prompt now asks Claude to explain that decision: the options, the trade-offs, and
    a recommendation. Press `a` instead to answer it.
+6. **Click the ship row.** It says "next 0.1.1 · not ready: not bench tested". The click puts a question in the
+   prompt: why each factor holds, and how you can override a judgement.
 
-The pane only shows what shark's own scripts produce: the grade, the last test run, and the decisions store in
-`.shark/decisions.jsonl`. So the pane, the command line and CI always agree.
+The pane only shows what shark's own scripts produce: the grade, the last test run, the ship status, and the decisions
+store in `.shark/decisions.jsonl`. So the pane, the command line and CI always agree.
 
 ## Getting started (2-minute setup)
 
