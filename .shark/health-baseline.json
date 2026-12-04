@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "files": {},
+  "allow": [
+    {
+      "id": "a53ca1f69193",
+      "reason": "A rule test case on purpose: the ruleid line that sec-unsafe-deserialize must flag (rules/cases, excluded from analyze:full).",
+      "at": "2026-12-04T12:43:35.048Z"
+    }
+  ]
+}
