@@ -126,5 +126,7 @@ drawn in the chat, and the side pane with the live state of the repository.
    At 180 columns the boxes show their full labels; a label has at most 21 characters.
 2. Record it with asciinema, and ask: "Print the mermaid block of `assets/demo/architecture-flow.md` as your whole
    reply: the block only, with no other text."
-3. Render the last frame with agg at `--font-size 24`, then crop the first row (the reply bullet) and the rows from the
+3. When the reply ends, press `ctrl+x tab`, then `w` two times (the Project block shows Backlog), then `ctrl+x tab`
+   again, so that the prompt has the keys and the pane shows no focus frame.
+4. Render the last frame with agg at `--font-size 24`, then crop the first row (the reply bullet) and the rows from the
    "done" line down (`ffmpeg -vf crop=2621:1460:0:46`).
