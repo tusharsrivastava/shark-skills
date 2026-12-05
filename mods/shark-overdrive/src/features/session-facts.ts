@@ -8,7 +8,9 @@ export const facts = {
   working: false,
   needsYou: null as string | null,
   /** The music player: `null` when the setting is off, else its settings and the last answer of the player. */
-  music: null as null | { playlist: string; cache: string; answer: PlayerAnswer | null },
+  music: null as null | { playlist: string; cache: string; answer: PlayerAnswer | null; frame: number },
+  /** True once this copy of the mod has started the player work, from `session.start` or from its first board draw. */
+  isMusicStarted: false,
 }
 
 /** Gives the mode word of the status line and the panel header. */

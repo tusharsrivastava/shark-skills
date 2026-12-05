@@ -118,7 +118,7 @@ async function readPaneData($: Engine, state: PaneState): Promise<PaneData> {
 /** Chooses how the album art is drawn, and reads its pixels for the quadrants and for the mood. The last file read stays in memory. */
 async function musicArt($: Engine): Promise<ArtDraw | null> {
   if (facts.music === null) return null
-  const art = musicView(facts.music.answer).art
+  const art = musicView(facts.music.answer, facts.music.frame).art
   if (art === null) return null
   const pictures = picturesAllowed(readerMode, (await $.env.get('TERM_PROGRAM')) ?? '', (await $.env.get('TERM')) ?? '')
   if (artPixels?.path !== art.rgba || artPixels.pixels === null) artPixels = { path: art.rgba, pixels: await playerArtPixels($, art.rgba) }
@@ -161,7 +161,7 @@ function drawPane($: Engine, e: PaneInput, data: PaneData) {
   }
 
   const hm = healthModel(grades)
-  const music = facts.music === null ? null : musicView(facts.music.answer)
+  const music = facts.music === null ? null : musicView(facts.music.answer, facts.music.frame)
   const lay = layoutOf({
     placement: e.props.placement,
     layout: layoutNow(),

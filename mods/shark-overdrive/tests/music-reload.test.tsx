@@ -1,6 +1,6 @@
 import type { On } from 'claude-code'
 import { describe, expect, mock, test } from 'claude-code/testing'
-import { PANE, PLAYER, ok, player, settle, status, verbOf } from './music-harness'
+import { PANE, PID, PLAYER, ok, player, settle, status, verbOf } from './music-harness'
 import { MUTED } from '../src/ui/palette'
 
 const START = { cwd: '/w', surface: 'terminal', isInteractive: true } as const
@@ -88,12 +88,15 @@ describe('the music part after an options reload', () => {
   test('an options reload with music off runs no player and no spinner clock', { ...OFF, plugins: [TICKS] }, async ($, on) => {
     const clock = mock.clock(on)
     const fake = player(on, () => ok(status()))
-    const ui = await $.ui.mount(PANE)
-    await clock.advance(2 * POLL_MS)
-    await settle(clock)
-    expect(await ui.find({ type: 'Text', text: /^music/ })).toBeUndefined()
-    await ui.unmount()
-    expect(fake.runs).toEqual([])
+    for (let i = 0; i < 3; i += 1) {
+      const ui = await $.ui.mount(PANE)
+      await clock.advance(2 * POLL_MS)
+      await settle(clock)
+      expect(await ui.find({ type: 'Text', text: /^music/ })).toBeUndefined()
+      await ui.unmount()
+    }
+    expect(fake.runs).toHaveLength(1)
+    expect(fake.runs[0]).toMatchObject({ argv: ['node', PLAYER, 'send', 'leave', PID], timeoutMs: 1000 })
     expect(ticks(fake)).toBe(0)
   })
 })

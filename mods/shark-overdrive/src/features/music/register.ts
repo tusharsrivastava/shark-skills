@@ -5,20 +5,23 @@
 import type { CommandRunInput, EngineInterface as Engine, On } from 'claude-code'
 import { facts } from '../session-facts'
 import { playerEnsure, playerLeave, playerPlay, playerSend, playerStatus, type PlayerAnswer } from '../../kit/player'
-import { commandPlan, summaryOf, USAGE_TEXT } from '../../model/music'
+import { commandPlan, SPINNER_FRAMES, summaryOf, USAGE_TEXT } from '../../model/music'
 
 const COMMAND = 'shark-music'
 const BOARD_PANE = 'shark-board'
 const POLL_MS = 2000
 const LEAVE_MS = 1000
+const SPIN_MS = 250
 const LEAVE_REASONS: readonly string[] = ['prompt_input_exit', 'logout', 'other', 'unload']
 
 let poll: { cancel: () => void } | undefined
+let spin: { cancel: () => void } | undefined
 let isEnsuring = false
 
 function setAnswer($: Engine, answer: PlayerAnswer) {
   if (facts.music === null) return
   facts.music.answer = answer
+  spin?.cancel()
   $.ui.invalidate('ui.render')
 }
 
@@ -44,6 +47,15 @@ function ensureLater($: Engine) {
   })
 }
 
+function spinOnce($: Engine) {
+  if (facts.music === null || facts.music.answer !== null) {
+    spin?.cancel()
+    return
+  }
+  facts.music.frame = (facts.music.frame + 1) % SPINNER_FRAMES.length
+  $.ui.invalidate('ui.render')
+}
+
 async function pollOnce($: Engine) {
   if (isEnsuring || facts.music === null) return
   try {
@@ -63,6 +75,17 @@ async function answerCommand($: Engine, e: CommandRunInput) {
   return { text: summaryOf(answer) }
 }
 
+/** Starts the answer, the poll and the spinner of this copy, without waiting for the player. */
+function startPlayer($: Engine) {
+  if (facts.music === null) return
+  facts.music.frame = 0
+  ensureLater($)
+  poll?.cancel()
+  poll = $.clock.every(POLL_MS, () => void pollOnce($))
+  spin?.cancel()
+  spin = $.clock.every(SPIN_MS, () => spinOnce($))
+}
+
 /**
  * Runs at the session start, from the one `session.start` hook of the mod. With `music` on it registers the command,
  * starts the player without waiting, and starts the poll. With `music` off it runs one `leave` for an interactive session.
@@ -70,16 +93,38 @@ async function answerCommand($: Engine, e: CommandRunInput) {
  * @param isInteractive - False for a `-p` run and the SDK: they start no player and no poll.
  */
 export async function startMusic($: Engine, isInteractive: boolean) {
+  facts.isMusicStarted = true
   if (facts.music === null) {
     if (isInteractive) void playerLeave($, LEAVE_MS)
     return
   }
   await registerCommand($)
-  if (!isInteractive) return
-  ensureLater($)
-  poll?.cancel()
-  poll = $.clock.every(POLL_MS, () => void pollOnce($))
+  if (isInteractive) startPlayer($)
 }
+
+/** Starts this copy at its first board draw when no `session.start` did: an options reload makes such a copy. */
+function startOnDraw($: Engine) {
+  if (facts.isMusicStarted) return
+  facts.isMusicStarted = true
+  if (facts.music === null) void playerLeave($, LEAVE_MS)
+  else startPlayer($)
+}
+
+function registerCopy(on: On, music: typeof facts.music) {
+  facts.music = music
+  facts.isMusicStarted = false
+  on('ui.render', { component: 'Pane', requestId: BOARD_PANE }, async ($, e, next) => {
+    startOnDraw($)
+    return next(e)
+  }).catch(($, e, next) => next(e))
+}
+
+/**
+ * Registers a copy with the `music` setting off: its first board draw sends one `leave`.
+ *
+ * @param on - The engine's event registrar.
+ */
+export const registerMusicOff = (on: On) => registerCopy(on, null)
 
 /**
  * Registers the music feature: the session end hook and the `/shark-music` command.
@@ -90,7 +135,7 @@ export async function startMusic($: Engine, isInteractive: boolean) {
  * @param cache - The `musicCache` setting.
  */
 export const registerMusic = (on: On, playlist: string, cache: string) => {
-  facts.music = { playlist, cache, answer: null }
+  registerCopy(on, { playlist, cache, answer: null, frame: 0 })
 
   on('session.end', async ($, e, next) => {
     if (LEAVE_REASONS.includes(e.reason)) await playerLeave($, LEAVE_MS)

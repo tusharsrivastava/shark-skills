@@ -9,6 +9,7 @@ export type PlayerAnswer =
   | { kind: 'bad-command' }
   | { kind: 'failed' }
 
+export const SPINNER_FRAMES = '⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏'
 export const STOPPED_TEXT = 'Music stopped. Run /shark-music play.'
 export const UNREADABLE_TEXT = 'Music status unreadable.'
 export const USAGE_TEXT = 'Usage: /shark-music play, pause, next, volume N, playlist X, shuffle on or off, status.'
@@ -37,6 +38,8 @@ export type MusicView = {
   controls: { toggle: 'pause' | 'play' } | null
   credit: string | null
   art: { png: string; rgba: string } | null
+  /** True while the answer is not known: the head is the spinner, drawn in the muted colour. */
+  isLoading: boolean
   /** The status behind the rows, or null when the player gave none. */
   status: MusicStatus | null
 }
@@ -47,14 +50,15 @@ const CREDIT_ROW = 'Music by Purrple Cat · purrplecat.com'
  * Gives the rows of the music part for the last answer of the player.
  *
  * @param answer - The last answer, or null before the first one.
+ * @param frame - The spinner frame while the answer is null. Example: 3.
  * @example
  * ```ts
- * musicView(null).head // 'music  —'
+ * musicView(null, 0).head // 'music  ⠋'
  * ```
  */
-export function musicView(answer: PlayerAnswer | null): MusicView {
-  const bare = { detail: null, isError: false, controls: null, credit: null, art: null, status: null }
-  if (answer === null) return { ...bare, head: 'music  —' }
+export function musicView(answer: PlayerAnswer | null, frame = 0): MusicView {
+  const bare = { detail: null, isError: false, controls: null, credit: null, art: null, status: null, isLoading: false }
+  if (answer === null) return { ...bare, head: `music  ${SPINNER_FRAMES[frame % SPINNER_FRAMES.length]}`, isLoading: true }
   if (answer.kind === 'down') return { ...bare, head: 'music  stopped', detail: STOPPED_TEXT, controls: { toggle: 'play' } }
   if (answer.kind !== 'status') return { ...bare, head: 'music  —', detail: UNREADABLE_TEXT, controls: { toggle: 'play' } }
   const s = answer.status
@@ -65,6 +69,7 @@ export function musicView(answer: PlayerAnswer | null): MusicView {
     controls: { toggle: s.state === 'playing' ? 'pause' : 'play' },
     credit: s.credit === null ? null : CREDIT_ROW,
     art: s.art === null ? null : { png: s.art.png, rgba: s.art.rgba },
+    isLoading: false,
     status: s,
   }
 }

@@ -69,7 +69,7 @@ describe('the music player at the start of a session', () => {
     await settle(clock)
     expect(fake.runs).toHaveLength(1)
     const ui = await $.ui.mount(PANE)
-    expect((await ui.find({ type: 'Text', text: 'music  —' }))?.text).toBe('music  —')
+    expect((await ui.find({ type: 'Text', text: /^music/ }))?.text).toMatch(/^music\s+[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏]$/)
     await ui.unmount()
   })
 

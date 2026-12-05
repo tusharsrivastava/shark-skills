@@ -165,7 +165,7 @@ function plainRows(el: El, d: MusicData): RenderChildren {
   const { Text } = el
   const { view } = d
   return [
-    <Text key="music-head" wrap="truncate-end">{view.head}</Text>,
+    <Text key="music-head" wrap="truncate-end" color={view.isLoading ? MUTED : undefined}>{view.head}</Text>,
     view.detail === null ? null : <Text key="music-detail" wrap="truncate-end">{view.detail}</Text>,
     view.controls === null ? null : keys(el, d),
   ]
