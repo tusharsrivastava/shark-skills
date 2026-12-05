@@ -416,7 +416,7 @@ const KEYWORDS = new Map([
   ...["then", "do", "time"].map((name) => [name, {}]),
 ]);
 
-const newList = ({ moves }) => ({ moves, isNot: false, before: ";", isOnlyCd: true, isUnsure: false, isGone: false, isMoved: false, passed: undefined });
+const newList = ({ moves }) => ({ moves, isNot: false, before: ";", isOnlyCd: true, isUnsure: false, isGone: false, isMoved: false, isSure: true, passed: undefined });
 
 /** Walks the tokens of a command, in the order of the text, and gives each step its folder. */
 class Walker {
@@ -436,7 +436,7 @@ class Walker {
     this.steps = [];
     this.made = new Map();
     this.namedSteps = 0;
-    this.notRun = new Set();
+    this.mayNotRun = new Set();
     this.vars = new Map();
     this.isVarsOff = false;
   }
@@ -513,7 +513,7 @@ class Walker {
     const words = this.resolvedWords(command);
     const env = Object.fromEntries(own.map(({ raw, value }) => [raw.match(/^\w+/)[0], value === null ? null : value.replace(ASSIGNMENT, "")]));
     this.track(tokens, own, command, after);
-    if (this.list.isGone) this.notRun.add(this.steps.length);
+    if (!this.isSureToRun()) this.mayNotRun.add(this.steps.length);
     this.steps.push({ words, env, raw: tokens.map((t) => t.raw).join(" "), dir: this.isBlind ? null : this.dir });
     if (CHANGES.has(words[0])) this.change(words, after);
     else this.list.isOnlyCd = false;
@@ -586,11 +586,11 @@ class Walker {
   }
 
   /**
-   * Whether an earlier step of the command makes the folder: a step of the maker table. A step after a `cd` to a
-   * missing folder in its list does not run, so it makes nothing.
+   * Whether an earlier step of the command makes the folder: a step of the maker table. Only a step that surely runs
+   * makes one (isSureToRun).
    */
   isMade(dir) {
-    for (; this.namedSteps < this.steps.length; this.namedSteps++) if (!this.notRun.has(this.namedSteps)) this.addMade(this.steps[this.namedSteps]);
+    for (; this.namedSteps < this.steps.length; this.namedSteps++) if (!this.mayNotRun.has(this.namedSteps)) this.addMade(this.steps[this.namedSteps]);
     const parts = folderPartsOf(dir);
     return parts.length > 0 && parts.reduce((node, part) => node?.get(part), this.made) !== undefined;
   }
@@ -603,6 +603,15 @@ class Walker {
     }
   }
 
+  /**
+   * Whether the step now read surely runs: no `||` before it in its list, a `&&` only after steps that are each a `cd`
+   * to a known folder, and the same for each group and subshell around it; never in an if, a loop or a function.
+   * Each frame keeps `isSkippable` for itself and the frames around it, so the check reads the top frame only.
+   */
+  isSureToRun() {
+    return !this.isFunction && this.list.isSure && !(this.frames.at(-1)?.isSkippable ?? false);
+  }
+
   /** Notes in a list that a step of it changed the folder. */
   markChange(list) {
     list.isMoved = true;
@@ -612,12 +621,19 @@ class Walker {
   operator(op) {
     if (op === "(") return this.open("shell");
     if (op === ")") return this.close("shell", op);
+    this.noteSure(op);
     this.list.before = op;
     if (op === "||") this.afterBars();
     if (isInList(op)) return;
     if (op === "&" && this.moves !== this.list.moves) this.dir = null;
     else this.endList();
     this.list = newList(this);
+  }
+
+  /** Notes whether the steps after an operator surely run: never after `||`; after `&&` only when each step before it is a `cd` to a known folder. */
+  noteSure(op) {
+    if (op === "||") this.list.isSure = false;
+    if (op === "&&") this.list.isSure &&= this.list.isOnlyCd && !this.list.isGone;
   }
 
   /** Starts the steps after `||`: they run only when the list before them failed. */
@@ -642,7 +658,8 @@ class Walker {
 
   open(kind) {
     const isFunction = this.isFunction && kind !== "loop";
-    this.frames.push({ kind, isFunction, dir: this.dir, moves: this.moves, list: this.list, loop: this.loops });
+    const isSkippable = (this.frames.at(-1)?.isSkippable ?? false) || !["group", "shell"].includes(kind) || isFunction || !this.list.isSure;
+    this.frames.push({ kind, isFunction, isSkippable, dir: this.dir, moves: this.moves, list: this.list, loop: this.loops });
     const isMoving = kind === "loop" && this.moving.has(this.loops++);
     if (isFunction || isMoving) this.dir = null;
     this.isFunction = false;

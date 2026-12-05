@@ -416,6 +416,21 @@ describe("a cd to a folder that is not there", () => {
     assert.deepEqual(dirsOf("cd /nope && mkdir new; cd /nope/new; p"), [null]);
     assert.deepEqual(dirsOf("cd /nope && git init n; cd /nope; p"), [null]);
   });
+  // CI 2026-12-05, the fuzz oracle with seed -331224747: a maker that the shell can skip makes nothing for sure.
+  test("a maker step that the shell can skip makes nothing", () => {
+    assert.deepEqual(dirsOf("false && mkdir new; cd new; p"), [null]);
+    assert.deepEqual(dirsOf("true && false && mkdir new; cd new; p"), [null]);
+    assert.deepEqual(dirsOf("if false; then mkdir new; fi; cd new; p"), [null]);
+    assert.deepEqual(dirsOf("for i in; do mkdir new; done; cd new; p"), [null]);
+    assert.deepEqual(dirsOf("false || mkdir new; cd new; p"), [null]);
+    assert.deepEqual(dirsOf("false && { mkdir new; }; cd new; p"), [null]);
+    assert.deepEqual(dirsOf("x=$(cd /nope && pwd) && mkdir -p new/x; cd new/x || p"), [null]);
+  });
+  test("a maker step that surely runs still makes its folder", () => {
+    assert.deepEqual(dirsOf("cd sub && mkdir new; cd new; p"), ["/A/work/sub/new"]);
+    assert.deepEqual(dirsOf("( mkdir new ); cd new; p"), ["/A/work/new"]);
+    assert.deepEqual(dirsOf("mkdir new | true; cd new; p"), ["/A/work/new"]);
+  });
 });
 
 describe("a cd that the shell can skip", () => {
