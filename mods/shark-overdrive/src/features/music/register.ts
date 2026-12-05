@@ -106,8 +106,12 @@ export async function startMusic($: Engine, isInteractive: boolean) {
 function startOnDraw($: Engine) {
   if (facts.isMusicStarted) return
   facts.isMusicStarted = true
-  if (facts.music === null) void playerLeave($, LEAVE_MS)
-  else startPlayer($)
+  if (facts.music === null) {
+    void playerLeave($, LEAVE_MS)
+    return
+  }
+  void registerCommand($)
+  startPlayer($)
 }
 
 function registerCopy(on: On, music: typeof facts.music) {

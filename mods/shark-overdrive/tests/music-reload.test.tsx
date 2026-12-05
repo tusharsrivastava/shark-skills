@@ -73,6 +73,17 @@ describe('the music part after an options reload', () => {
     expect(ticks(fake)).toBeGreaterThan(0)
   })
 
+  test('an options reload that turns music on registers /shark-music', ON, async ($, on) => {
+    const clock = mock.clock(on)
+    const fake = player(on, () => ok(status()))
+    for (let i = 0; i < 3; i += 1) {
+      const ui = await $.ui.mount(PANE)
+      await settle(clock)
+      await ui.unmount()
+    }
+    expect(fake.commands).toEqual(['shark-music'])
+  })
+
   test('a session start with the board drawn runs one ensure', ON, async ($, on) => {
     const clock = mock.clock(on)
     const fake = player(on, () => ok(status()))
