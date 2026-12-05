@@ -162,6 +162,47 @@ test('live reconnects on resume', async () => {
   }
 })
 
+test('a long pause starts both children again at the position', async () => {
+  const t = setup({ FAKE_FF_FOREVER: '1' })
+  let skew = 0
+  const now = () => performance.now() + skew
+  const handle = startTrack({ bins: t.bins, source: 'song.mp3', isLive: false, volume: 100, onEnd: () => {}, now })
+  try {
+    await waitFor(() => total(t.reads()) > 0)
+    await sleep(500)
+    handle.pause()
+    const at = handle.positionSec()
+    const [oldPlayer] = t.starts('ffplay')
+    const [oldDecoder] = t.starts('ffmpeg')
+    skew += 31_000
+    handle.resume()
+    await waitFor(() => t.starts('ffmpeg').length === 2 && t.starts('ffplay').length === 2)
+    assert.equal(t.starts('ffmpeg')[1].ss, at.toFixed(3))
+    assert.equal(t.starts('ffmpeg')[0].ss, null)
+    await waitFor(() => !alive(oldPlayer.pid) && !alive(oldDecoder.pid))
+    assert.ok(Math.abs(handle.positionSec() - at) < 0.5)
+  } finally {
+    await handle.stop()
+    t.cleanEnv()
+  }
+})
+
+test('a short pause keeps both children', async () => {
+  const t = setup({ FAKE_FF_FOREVER: '1' })
+  const handle = startTrack({ bins: t.bins, source: 'song.mp3', isLive: false, volume: 100, onEnd: () => {} })
+  try {
+    await waitFor(() => total(t.reads()) > 0)
+    handle.pause()
+    handle.resume()
+    await sleep(300)
+    assert.equal(t.starts('ffmpeg').length, 1)
+    assert.equal(t.starts('ffplay').length, 1)
+  } finally {
+    await handle.stop()
+    t.cleanEnv()
+  }
+})
+
 test('spawn failure ends as failed', async () => {
   const t = setup()
   const ends = []

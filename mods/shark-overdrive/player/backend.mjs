@@ -2,7 +2,7 @@
 import { spawn } from 'node:child_process'
 import { accessSync, constants } from 'node:fs'
 import { delimiter, join } from 'node:path'
-import { allowedBytes, scaleSamples } from './pcm.mjs'
+import { BYTE_RATE, allowedBytes, scaleSamples } from './pcm.mjs'
 
 /** @typedef {{ ffmpeg: string, ffplay: string }} Bins  absolute paths of the two programs */
 /** @typedef {{ kind: 'ended' } | { kind: 'failed', child: 'ffmpeg' | 'ffplay', code: number | null, signal: string | null }} TrackEnd */
@@ -11,6 +11,8 @@ const TICK_MS = 20
 const READ_AHEAD_BYTES = 176_400
 const TERM_GRACE_MS = 1000
 const STOP_CAP_MS = 1500
+const LONG_PAUSE_MS = 30_000
+const PLAY_ARGS = ['-v', 'error', '-nodisp', '-autoexit', '-fflags', 'nobuffer', '-probesize', '32', '-analyzeduration', '0', '-f', 's16le', '-ar', '44100', '-ch_layout', 'stereo', '-i', 'pipe:0']
 
 /**
  * Finds `ffmpeg` and `ffplay` on a PATH value, with no shell.
@@ -93,6 +95,7 @@ function terminate(/** @type {Proc} */ proc) {
 export function startTrack({ bins, source, isLive, volume, onEnd, now = () => performance.now() }) {
   let currentVolume = volume
   let paused = false
+  let pausedAtMs = 0
   let stopped = false
   let finished = false
   let started = false
@@ -109,17 +112,25 @@ export function startTrack({ bins, source, isLive, volume, onEnd, now = () => pe
   /** @type {Promise<void> | null} */
   let stopPromise = null
 
-  const player = launch(
-    bins.ffplay,
-    ['-v', 'error', '-nodisp', '-autoexit', '-fflags', 'nobuffer', '-probesize', '32', '-analyzeduration', '0', '-f', 's16le', '-ar', '44100', '-ch_layout', 'stereo', '-i', 'pipe:0'],
-    ['pipe', 'ignore', 'ignore'],
-  )
+  /** @type {Proc} */
+  let player = startPlayer()
   /** @type {Proc} */
   let decoder = startDecoder()
   const timer = setInterval(pump, TICK_MS)
 
-  function startDecoder() {
-    const proc = launch(bins.ffmpeg, ['-v', 'error', '-i', source, '-f', 's16le', '-ar', '44100', '-ac', '2', '-'], ['ignore', 'pipe', 'ignore'])
+  function startPlayer() {
+    const proc = launch(bins.ffplay, PLAY_ARGS, ['pipe', 'ignore', 'ignore'])
+    proc.exit.then(({ code, signal }) => {
+      if (player !== proc || proc.intentional) return
+      if (code === 0 && stdinClosed) conclude({ kind: 'ended' })
+      else conclude({ kind: 'failed', child: 'ffplay', code, signal })
+    })
+    return proc
+  }
+
+  function startDecoder(seekSec = 0) {
+    const seek = seekSec > 0 ? ['-ss', seekSec.toFixed(3)] : []
+    const proc = launch(bins.ffmpeg, ['-v', 'error', ...seek, '-i', source, '-f', 's16le', '-ar', '44100', '-ac', '2', '-'], ['ignore', 'pipe', 'ignore'])
     proc.child.stdout?.on('data', (/** @type {Buffer} */ chunk) => {
       if (decoder !== proc) return
       queue.push(chunk)
@@ -136,17 +147,34 @@ export function startTrack({ bins, source, isLive, volume, onEnd, now = () => pe
     return proc
   }
 
-  player.exit.then(({ code, signal }) => {
-    if (code === 0 && stdinClosed) conclude({ kind: 'ended' })
-    else conclude({ kind: 'failed', child: 'ffplay', code, signal })
-  })
-
   async function conclude(/** @type {TrackEnd} */ end) {
     if (finished || stopped) return
     finished = true
     clearInterval(timer)
     if (end.kind === 'failed') await Promise.all([terminate(player), terminate(decoder)])
     if (!stopped) onEnd(end)
+  }
+
+  function retire(/** @type {Proc} */ proc) {
+    proc.intentional = true
+    retired.push(terminate(proc))
+  }
+
+  function restartDecoder(seekSec = 0) {
+    retire(decoder)
+    queue = []
+    queued = 0
+    decoderDone = false
+    decoder = startDecoder(seekSec)
+  }
+
+  function restartBoth() {
+    const atSec = clockMs() / 1000
+    retire(player)
+    stdinClosed = false
+    player = startPlayer()
+    written = Math.floor((atSec * BYTE_RATE) / 4) * 4
+    restartDecoder(isLive ? 0 : atSec)
   }
 
   const clockMs = () => clockBaseMs + (started && !paused ? now() - clockSinceMs : 0)
@@ -196,20 +224,15 @@ export function startTrack({ bins, source, isLive, volume, onEnd, now = () => pe
       if (paused || stopped || finished) return
       if (started) clockBaseMs += now() - clockSinceMs
       paused = true
+      pausedAtMs = now()
     },
     resume() {
       if (!paused || stopped || finished) return
+      const long = now() - pausedAtMs > LONG_PAUSE_MS
       paused = false
       clockSinceMs = now()
-      if (isLive) {
-        const old = decoder
-        old.intentional = true
-        retired.push(terminate(old))
-        queue = []
-        queued = 0
-        decoderDone = false
-        decoder = startDecoder()
-      }
+      if (long && started) restartBoth()
+      else if (isLive) restartDecoder()
     },
     setVolume(next) {
       currentVolume = next
@@ -229,7 +252,7 @@ export function startTrack({ bins, source, isLive, volume, onEnd, now = () => pe
 /**
  * @typedef {object} TrackHandle
  * @property {() => void} pause            stops the writes and the audio clock at once; a second call does nothing
- * @property {() => void} resume           restarts the writes and the clock; isLive: restarts ffmpeg and drops the unwritten PCM
+ * @property {() => void} resume           restarts the writes and the clock; after a pause of more than 30 s it starts ffmpeg (at the position) and ffplay again; isLive: restarts ffmpeg and drops the unwritten PCM
  * @property {(volume: number) => void} setVolume  integer 0..100; applies from the next write
  * @property {() => number} positionSec    the audio clock in seconds, a float
  * @property {() => Promise<void>} stop    SIGTERM both children, SIGKILL after 1000 ms; a second call gives the same promise

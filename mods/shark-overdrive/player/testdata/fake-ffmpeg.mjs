@@ -26,7 +26,7 @@ function writeArt() {
 }
 
 function decode() {
-  log({ ev: 'start', source: input })
+  log({ ev: 'start', source: input, ss: argv.includes('-ss') ? argv[argv.indexOf('-ss') + 1] : null })
   const seconds = Number(process.env.FAKE_FF_SECONDS ?? 5)
   const forever = process.env.FAKE_FF_FOREVER === '1'
   const frame = Buffer.alloc(4)
