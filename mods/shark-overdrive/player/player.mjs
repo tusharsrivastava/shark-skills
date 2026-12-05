@@ -121,6 +121,8 @@ async function ensure(argv, env) {
   if (!(await startOrFind(where, ['--playlist', playlist, '--cache', cache]))) return 3
   const joined = await askDaemon(where.socket, join.cmd, join.args, ASK_MS)
   if (joined.down) return 3
+  const setting = await askDaemon(where.socket, 'default-playlist', [playlist], ASK_MS)
+  if (setting.down) return 3
   return sendAndPrint(where.socket, 'cache', [cache])
 }
 

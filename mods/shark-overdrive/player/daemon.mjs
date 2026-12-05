@@ -31,6 +31,7 @@ const GRAMMAR = {
   quit: (a) => a.length === 0,
   volume: (a) => a.length === 1 && isInt(a[0]),
   playlist: (a) => a.length === 1 && isPlaylistValue(a[0]),
+  'default-playlist': (a) => a.length === 1 && a[0] !== 'default' && isPlaylistValue(a[0]),
   shuffle: (a) => a.length === 1 && (a[0] === 'on' || a[0] === 'off'),
   cache: (a) => a.length === 1 && CACHE_SETTINGS.includes(a[0]),
 }
@@ -297,7 +298,8 @@ async function listen(server, socketPath) {
  */
 function createEngine(ctx) {
   const { dir, note, deps, userAgent } = ctx
-  const settingPlaylist = ctx.playlist || DEFAULT_PLAYLIST
+  let settingPlaylist = ctx.playlist || DEFAULT_PLAYLIST
+  let sourceIsDefault = true
   const lofijazzBase = ctx.lofijazzBase ?? DEFAULT_LOFIJAZZ_BASE
   const coverBase = ctx.coverBase ?? DEFAULT_COVER_BASE
   const loadEnv = { fetchImpl: deps.fetchImpl, userAgent, lofijazzBase }
@@ -369,7 +371,7 @@ function createEngine(ctx) {
   const wrap = (/** @type {number} */ p) => (order.length ? (p + 1) % order.length : 0)
 
   /** @param {number} p */
-  const beginTrack = async (p) => {
+  const beginTrack = async (p, paused = false) => {
     await releaseHandle()
     pos = p
     const index = order[p]
@@ -381,7 +383,8 @@ function createEngine(ctx) {
     art = null
     errorCode = null
     handle = deps.startTrack({ bins, source: playSource, isLive: entry.isLive, volume, onEnd: (/** @type {any} */ end) => void enqueue(() => onTrackEnd(token, end)) })
-    state = 'playing'
+    if (paused) handle.pause()
+    state = paused ? 'paused' : 'playing'
     void deps
       .artFor({ bins, artDir: path.join(dir, 'art'), url: entry.url, input: playSource, coverBase, userAgent, fetchImpl: deps.fetchImpl })
       .then((/** @type {any} */ found) => {
@@ -399,13 +402,14 @@ function createEngine(ctx) {
   const onTrackEnd = async (token, end) => {
     if (token !== trackToken) return
     handle = null
+    const wasPaused = state === 'paused'
     if (end.kind === 'ended') {
       failures = 0
-      return beginTrack(wrap(pos))
+      return beginTrack(wrap(pos), wasPaused)
     }
     failures++
     note('track-failed', `child=${end.child} code=${end.code} signal=${end.signal} count=${failures}`)
-    if (failures < MAX_FAILURES) return beginTrack(wrap(pos))
+    if (failures < MAX_FAILURES) return beginTrack(wrap(pos), wasPaused)
     failures = 0
     state = 'idle'
     current = null
@@ -414,7 +418,7 @@ function createEngine(ctx) {
   }
 
   /** @param {string} value */
-  const replaceSource = async (value) => {
+  const replaceSource = async (value, keepPaused = false) => {
     const loaded = await loadPlaylist(value === 'default' ? settingPlaylist : value, loadEnv)
     if (!('source' in loaded)) {
       errorCode = loaded.code
@@ -422,7 +426,7 @@ function createEngine(ctx) {
       return false
     }
     if (loaded.skipped > 0) note('playlist-skipped', `${loaded.skipped} entries skipped in ${loaded.source.id}`)
-    const wasPlaying = state === 'playing'
+    const before = state
     await releaseHandle()
     source = loaded.source
     entries = loaded.entries
@@ -431,9 +435,17 @@ function createEngine(ctx) {
     pos = 0
     state = 'idle'
     errorCode = null
+    sourceIsDefault = value === 'default'
     reorder()
-    if (wasPlaying && ensureBackend()) await beginTrack(0)
+    const resumes = before === 'playing' || (keepPaused && before === 'paused')
+    if (resumes && ensureBackend()) await beginTrack(0, before === 'paused')
     return true
+  }
+
+  const setDefaultPlaylist = async (/** @type {string} */ value) => {
+    if (value === settingPlaylist) return
+    settingPlaylist = value
+    if (sourceIsDefault) await replaceSource('default', true)
   }
 
   const play = async () => {
@@ -491,6 +503,7 @@ function createEngine(ctx) {
     next,
     volume: (a) => setVolume(a[0]),
     playlist: (a) => replaceSource(a[0]),
+    'default-playlist': (a) => setDefaultPlaylist(a[0]),
     shuffle: (a) => {
       shuffle = a[0] === 'on'
       reorder()

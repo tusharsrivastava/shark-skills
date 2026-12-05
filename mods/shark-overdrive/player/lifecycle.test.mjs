@@ -210,6 +210,17 @@ describe('CLI lifecycle with real processes', () => {
     assert.equal((await w.cli(['status', '--json'])).code, 3, 'no daemon was started')
   })
 
+  test('ensure sends the playlist setting to a running daemon', async () => {
+    const w = world()
+    const a = w.claude()
+    await w.ensure(a)
+    const lofi = path.join(HERE, 'testdata', 'lofi.m3u8')
+    const again = await w.cli(['ensure', '--playlist', lofi, '--cache', 'off'], { CLAUDE_PID: String(a), CLAUDE_CODE_SESSION_ID: 'again' })
+    const status = JSON.parse(again.stdout)
+    assert.equal(status.source.id, lofi)
+    assert.equal(status.source.tracks, 2)
+  })
+
   test('a new daemon is idle', async () => {
     const w = world()
     const r = await w.ensure(w.claude())

@@ -11,6 +11,8 @@ import { makeDoubles } from './testdata/doubles.mjs'
 
 const TESTDATA = path.join(path.dirname(fileURLToPath(import.meta.url)), 'testdata')
 const THREE = path.join(TESTDATA, 'three.m3u')
+const LOFI_FILE = path.join(TESTDATA, 'lofi.m3u8')
+const WHOLE_NIGHT_FILE = path.join(TESTDATA, 'the-whole-night.m3u8')
 const ONE = 'http://127.0.0.1:9/one.mp3'
 
 /** @type {Array<() => Promise<void> | void>} */
@@ -251,6 +253,56 @@ describe('daemon with doubles', () => {
     const reply = await send('playlist', 'default')
     assert.equal(reply.status.source.id, 'lofijazz:the-whole-night')
     assert.equal(reply.status.error, null)
+  })
+
+  test('default playlist follows the setting', async () => {
+    const doubles = makeDoubles()
+    const { send } = await boot(doubles)
+    await send('play')
+    const same = await send('default-playlist', THREE)
+    assert.equal(doubles.calls.startTrack.length, 1, 'the same value changes nothing')
+    assert.equal(same.status.source.id, THREE)
+    const switched = await send('default-playlist', LOFI_FILE)
+    assert.equal(switched.status.source.id, LOFI_FILE)
+    assert.equal(switched.status.track.index, 0)
+    assert.equal(switched.status.state, 'playing')
+    assert.equal(doubles.handles[0].stopped, true)
+    assert.equal((await send('playlist', THREE)).status.source.id, THREE)
+    assert.equal((await send('playlist', 'default')).status.source.id, LOFI_FILE)
+    await send('playlist', THREE)
+    const kept = await send('default-playlist', WHOLE_NIGHT_FILE)
+    assert.equal(kept.status.source.id, THREE)
+    assert.equal((await send('playlist', 'default')).status.source.id, WHOLE_NIGHT_FILE)
+  })
+
+  test('default playlist keeps paused and idle states', async () => {
+    const doubles = makeDoubles()
+    const { send } = await boot(doubles)
+    assert.equal((await send('default-playlist', LOFI_FILE)).status.state, 'idle')
+    await send('play')
+    await send('pause')
+    const reply = await send('default-playlist', WHOLE_NIGHT_FILE)
+    assert.equal(reply.status.state, 'paused')
+    assert.equal(reply.status.source.id, WHOLE_NIGHT_FILE)
+    assert.equal(doubles.handles.at(-1).paused, true)
+  })
+
+  test('failure while paused stays paused', async () => {
+    const doubles = makeDoubles()
+    const { send } = await boot(doubles)
+    await send('play')
+    await send('pause')
+    doubles.fireEnd(0, { kind: 'failed', child: 'ffmpeg', code: 1, signal: null })
+    await until(() => doubles.calls.startTrack.length === 2)
+    const { status } = await send('status')
+    assert.equal(status.state, 'paused')
+    assert.equal(status.track.index, 1)
+    assert.equal(doubles.handles[1].paused, true)
+  })
+
+  test('first volume is 70', async () => {
+    const { send } = await boot(makeDoubles())
+    assert.equal((await send('status')).status.volume, 70)
   })
 
   test('a bad request gets bad-command', async () => {
