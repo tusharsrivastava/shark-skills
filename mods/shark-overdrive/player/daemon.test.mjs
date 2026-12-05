@@ -7,6 +7,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, test } from 'node:test'
 import { fileURLToPath } from 'node:url'
+import { startTrack } from './backend.mjs'
 import { askDaemon, parseCommand, startDaemon } from './daemon.mjs'
 import { makeDoubles } from './testdata/doubles.mjs'
 
@@ -383,5 +384,167 @@ describe('the watch command', () => {
     await send('volume', '10')
     await until(() => first.lines.length === 2 && second.lines.length === 2)
     assert.equal(second.lines[1].status.volume, 10)
+  })
+})
+
+/**
+ * Serves the stream cases on a local port. `seen` records each request; `live` counts the bytes of the endless body.
+ * Routes: /live (icy stream), /redirect (302 to /live), /list.m3u (one line, /live), /file.mp3 (audio with a length), /missing (404), /hang (no answer).
+ */
+async function streamServer() {
+  /** @type {Array<{ url: string | undefined, agent: string | undefined }>} */
+  const seen = []
+  const live = { bytes: 0, closed: false }
+  const server = http.createServer((req, res) => {
+    seen.push({ url: req.url, agent: req.headers['user-agent'] })
+    const host = `http://${req.headers.host}`
+    if (req.url === '/live') {
+      res.writeHead(200, { 'Content-Type': 'audio/mpeg', 'icy-name': 'Test FM', 'icy-br': '128' })
+      const pump = setInterval(() => {
+        live.bytes += 1024
+        res.write(Buffer.alloc(1024))
+      }, 5)
+      res.on('close', () => {
+        clearInterval(pump)
+        live.closed = true
+      })
+    } else if (req.url === '/redirect') res.writeHead(302, { Location: '/live' }).end()
+    else if (req.url === '/list.m3u') res.writeHead(200, { 'Content-Type': 'audio/x-mpegurl' }).end(`${host}/live\n`)
+    else if (req.url === '/lengthless.m3u') res.writeHead(200, { 'Content-Type': 'audio/x-mpegurl' }).end(`${host}/file.mp3\n`)
+    else if (req.url === '/known.m3u') res.writeHead(200, { 'Content-Type': 'audio/x-mpegurl' }).end(`#EXTINF:113,Known\n${host}/live\n`)
+    else if (req.url === '/file.mp3') res.writeHead(200, { 'Content-Type': 'audio/mpeg', 'Content-Length': 10 }).end(Buffer.alloc(10))
+    else if (req.url === '/hang.m3u') res.writeHead(200, { 'Content-Type': 'audio/x-mpegurl' }).end(`${host}/hang\n`)
+    else if (req.url === '/hang') return
+    else if (req.url === '/missing.m3u') res.writeHead(200, { 'Content-Type': 'audio/x-mpegurl' }).end(`${host}/missing\n`)
+    else res.writeHead(404).end()
+  })
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', () => resolve(undefined)))
+  cleanups.push(() => {
+    server.closeAllConnections()
+    server.close()
+  })
+  const { port } = /** @type {any} */ (server.address())
+  return { base: `http://127.0.0.1:${port}`, seen, live }
+}
+
+describe('direct stream urls', () => {
+  test('a bare stream url is one live entry', async () => {
+    const web = await streamServer()
+    const { send } = await boot(makeDoubles())
+    const { status } = await send('playlist', `${web.base}/live`)
+    assert.equal(status.error, null)
+    assert.equal(status.source.tracks, 1)
+    assert.equal(status.source.title, 'Test FM')
+    const played = (await send('play')).status
+    assert.equal(played.track.isLive, true)
+    assert.equal(played.track.title, 'Test FM')
+    await until(() => web.live.closed)
+    assert.ok(web.live.bytes <= 65_536, `body bytes sent: ${web.live.bytes}`)
+  })
+
+  test('a bare stream url follows a redirect', async () => {
+    const web = await streamServer()
+    const doubles = makeDoubles()
+    const { send } = await boot(doubles)
+    await send('playlist', `${web.base}/redirect`)
+    await send('play')
+    assert.equal(doubles.calls.startTrack[0].source, `${web.base}/live`)
+    assert.equal(doubles.calls.startTrack[0].isLive, true)
+  })
+
+  test('an entry with no length is probed and found live', async () => {
+    const web = await streamServer()
+    const doubles = makeDoubles()
+    const { send } = await boot(doubles)
+    await send('playlist', `${web.base}/list.m3u`)
+    const { status } = await send('play')
+    assert.equal(status.track.isLive, true)
+    assert.equal(status.track.title, 'Test FM')
+    assert.equal(doubles.calls.startTrack[0].isLive, true)
+  })
+
+  test('a file entry with no length stays a file', async () => {
+    const web = await streamServer()
+    const { send } = await boot(makeDoubles())
+    await send('playlist', `${web.base}/lengthless.m3u`)
+    const { status } = await send('play')
+    assert.equal(status.track.isLive, false)
+    assert.equal(status.track.title, 'file.mp3')
+  })
+
+  test('an entry with a length is not probed', async () => {
+    const web = await streamServer()
+    const { send } = await boot(makeDoubles())
+    await send('playlist', `${web.base}/known.m3u`)
+    const { status } = await send('play')
+    assert.equal(status.track.isLive, false)
+    assert.deepEqual(web.seen.map((r) => r.url), ['/known.m3u'])
+  })
+
+  test('a failed probe keeps the entry a file', async () => {
+    const web = await streamServer()
+    const { send } = await boot(makeDoubles())
+    await send('playlist', `${web.base}/missing.m3u`)
+    const { status } = await send('play')
+    assert.equal(status.track.isLive, false)
+    assert.equal(status.error, null)
+    assert.equal(status.state, 'playing')
+  })
+
+  test('a probe that times out keeps the entry a file', { timeout: 15_000 }, async () => {
+    const web = await streamServer()
+    const { socketPath, send } = await boot(makeDoubles())
+    await send('playlist', `${web.base}/hang.m3u`)
+    const reply = /** @type {any} */ (await askDaemon(socketPath, 'play', [], 9000))
+    assert.equal(reply.down, false)
+    assert.equal(reply.status.track.isLive, false)
+    assert.equal(reply.status.error, null)
+    assert.equal(reply.status.state, 'playing')
+  })
+
+  test('a local playlist is not probed', async () => {
+    const web = await streamServer()
+    const { send } = await boot(makeDoubles())
+    await send('play')
+    assert.deepEqual(web.seen, [])
+  })
+
+  test('probes name the player', async () => {
+    const web = await streamServer()
+    const { send } = await boot(makeDoubles())
+    await send('playlist', `${web.base}/live`)
+    await send('playlist', `${web.base}/list.m3u`)
+    await send('play')
+    assert.deepEqual(web.seen.map((r) => r.url), ['/live', '/list.m3u', '/live'])
+    assert.deepEqual([...new Set(web.seen.map((r) => r.agent))], ['test/0'])
+  })
+
+  test('a probed live entry resumes with no seek', async () => {
+    const web = await streamServer()
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sm-live-'))
+    const log = path.join(dir, 'log.jsonl')
+    for (const name of ['ffmpeg', 'ffplay']) fs.symlinkSync(path.join(TESTDATA, `fake-${name}.mjs`), path.join(dir, name))
+    process.env.FAKE_FF_LOG = log
+    process.env.FAKE_FF_FOREVER = '1'
+    cleanups.push(() => {
+      delete process.env.FAKE_FF_LOG
+      delete process.env.FAKE_FF_FOREVER
+    })
+    let skew = 0
+    const now = () => performance.now() + skew
+    const doubles = makeDoubles({ detectResult: { bins: { ffmpeg: path.join(dir, 'ffmpeg'), ffplay: path.join(dir, 'ffplay') } } })
+    doubles.deps.startTrack = (/** @type {any} */ opts) => startTrack({ ...opts, now })
+    const { send } = await boot(doubles)
+    cleanups.push(() => fs.rmSync(dir, { recursive: true, force: true }))
+    const starts = () => (fs.existsSync(log) ? fs.readFileSync(log, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)) : []).filter((l) => l.p === 'ffmpeg' && l.ev === 'start')
+    await send('playlist', `${web.base}/list.m3u`)
+    await send('play')
+    await until(() => starts().length === 1)
+    await sleep(500)
+    await send('pause')
+    skew += 31_000
+    await send('play')
+    await until(() => starts().length === 2)
+    assert.equal(starts()[1].ss, null)
   })
 })

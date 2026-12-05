@@ -3,7 +3,8 @@ import fs from 'node:fs'
 import net from 'node:net'
 import path from 'node:path'
 import { musicDir } from './paths.mjs'
-import { LIMITS, sourceOf, parsePlaylist, order as orderOf } from './playlist.mjs'
+import { LIMITS, liveEntry, needsProbe, sourceOf, parsePlaylist, streamEntry, order as orderOf } from './playlist.mjs'
+import { LoadError, getFollowing, probeLive, readStreamHeaders } from './probe.mjs'
 import { clampVolume } from './pcm.mjs'
 import { capBytes } from './cache-plan.mjs'
 import { creditFor, errorOf } from './status-text.mjs'
@@ -150,29 +151,18 @@ function createWatchers(statusOf) {
   }
 }
 
-class LoadError extends Error {
-  /** @param {string} code @param {string} detail */
-  constructor(code, detail) {
-    super(detail)
-    this.code = code
+/**
+ * @param {string} location @param {{ fetchImpl: typeof fetch, userAgent: string }} env
+ * @returns {Promise<{ stream: { url: string, name: string | null } } | { text: string }>} A bare audio stream, or the playlist text.
+ */
+async function fetchSource(location, env) {
+  const { res, url } = await getFollowing(location, env, LIMITS.fetchMs)
+  const info = readStreamHeaders(res.headers)
+  if (info.isAudio || info.hasIcy) {
+    void res.body?.cancel().catch(() => {})
+    return { stream: { url, name: info.name } }
   }
-}
-
-/** @param {string} location @param {typeof fetch} fetchImpl @param {string} userAgent */
-async function fetchPlaylistText(location, fetchImpl, userAgent) {
-  let url = location
-  for (let hop = 0; hop <= LIMITS.redirects; hop++) {
-    const res = await fetchImpl(url, { redirect: 'manual', headers: { 'User-Agent': userAgent }, signal: AbortSignal.timeout(LIMITS.fetchMs) })
-    if (res.status >= 300 && res.status < 400) {
-      const next = new URL(res.headers.get('location') ?? '', url)
-      if (!/^https?:$/.test(next.protocol)) throw new LoadError('playlist-unreadable', `redirect to ${next.protocol}`)
-      url = next.href
-      continue
-    }
-    if (res.status !== 200) throw new LoadError('playlist-unreadable', `http ${res.status} for ${url}`)
-    return readLimited(res)
-  }
-  throw new LoadError('playlist-unreadable', `more than ${LIMITS.redirects} redirects for ${location}`)
+  return { text: await readLimited(res) }
 }
 
 /** @param {Response} res */
@@ -210,10 +200,15 @@ async function loadPlaylist(value, { fetchImpl, userAgent, lofijazzBase }) {
   const src = sourceOf(value, lofijazzBase)
   if (!src) return { code: 'playlist-unreadable', detail: `not a playlist source: ${value}` }
   try {
-    const text = /^https?:\/\//i.test(src.location) ? await fetchPlaylistText(src.location, fetchImpl, userAgent) : readPlaylistFile(src.location)
+    const remote = /^https?:\/\//i.test(src.location)
+    const got = remote ? await fetchSource(src.location, { fetchImpl, userAgent }) : { text: readPlaylistFile(src.location) }
+    if ('stream' in got) {
+      const entry = streamEntry(got.stream.url, got.stream.name)
+      return { source: { kind: src.kind, id: src.id, title: entry.title }, entries: [entry], skipped: 0 }
+    }
     const ext = path.extname(src.location.split(/[?#]/)[0]).toLowerCase()
-    const base = /^https?:\/\//i.test(src.location) ? src.location : path.dirname(src.location)
-    const parsed = parsePlaylist(text, { base, ext })
+    const base = remote ? src.location : path.dirname(src.location)
+    const parsed = parsePlaylist(got.text, { base, ext })
     const title = parsed.title ?? lastSegment(src.location)
     return { source: { kind: src.kind, id: src.id, title }, entries: parsed.entries, skipped: parsed.skipped }
   } catch (/** @type {any} */ e) {
@@ -465,12 +460,23 @@ function createEngine(ctx) {
 
   const wrap = (/** @type {number} */ p) => (order.length ? (p + 1) % order.length : 0)
 
+  /** @param {number} index @returns {Promise<any>} The entry at the index, marked live when its headers say so. */
+  const probed = async (index) => {
+    const entry = entries[index]
+    if (!needsProbe(entry)) return entry
+    const { live, name } = await probeLive(entry.url, { fetchImpl: deps.fetchImpl, userAgent })
+    if (!live) return entry
+    entries[index] = liveEntry(entry, name)
+    note('probe-live', entries[index].url)
+    return entries[index]
+  }
+
   /** @param {number} p */
   const beginTrack = async (p, paused = false) => {
     await releaseHandle()
     pos = p
     const index = order[p]
-    const entry = entries[index]
+    const entry = await probed(index)
     const token = trackToken
     const lofijazz = source.kind === 'lofijazz'
     const playSource = lofijazz ? cache.sourceFor(entry.url) : entry.url

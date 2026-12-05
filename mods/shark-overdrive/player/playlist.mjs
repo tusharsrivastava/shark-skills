@@ -200,6 +200,36 @@ function entryOf(url, item) {
   }
 }
 
+/**
+ * Tells whether an entry has no known length and may be a live stream.
+ * @param {Entry} entry - One playlist entry.
+ * @returns {boolean} True for an `http(s)` entry that is not live and has no duration.
+ */
+export function needsProbe(entry) {
+  return !entry.isLive && entry.durationSec === null && HTTP.test(entry.url)
+}
+
+/**
+ * Marks an entry live. An entry without a name of its own takes the stream name.
+ * @param {Entry} entry - One playlist entry.
+ * @param {string | null} name - The `icy-name` of the stream, or null.
+ * @returns {Entry} A copy of the entry with `isLive` true.
+ */
+export function liveEntry(entry, name) {
+  const unnamed = entry.artist === null && entry.title === lastSegment(entry.url)
+  return { ...entry, isLive: true, title: unnamed && name ? name : entry.title }
+}
+
+/**
+ * Makes the one live entry of a bare stream URL.
+ * @param {string} url - The final URL of the stream.
+ * @param {string | null} name - The `icy-name` of the stream, or null.
+ * @returns {Entry} An entry titled with the name, or with the last path segment.
+ */
+export function streamEntry(url, name) {
+  return liveEntry({ url, title: lastSegment(url), artist: null, durationSec: null, isLive: true }, name)
+}
+
 /** @param {string} location */
 function lastSegment(location) {
   const withoutQuery = location.split(/[?#]/)[0]

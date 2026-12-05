@@ -1,7 +1,7 @@
 // @ts-check
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { LIMITS, order, parsePlaylist, sourceOf } from './playlist.mjs'
+import { LIMITS, liveEntry, needsProbe, order, parsePlaylist, sourceOf, streamEntry } from './playlist.mjs'
 
 const BASE = 'https://host.example/lists/a.m3u'
 
@@ -102,4 +102,26 @@ test('sources are urls or absolute paths', () => {
   assert.equal(sourceOf('lists/a.m3u', base), null)
   assert.equal(sourceOf('ftp://x/a.m3u', base), null)
   assert.equal(sourceOf('', base), null)
+})
+
+test('only an http entry with no length needs a probe', () => {
+  const [bare, timed, live, local] = [
+    parsePlaylist('http://h/a\n', { base: BASE, ext: 'm3u' }).entries[0],
+    parsePlaylist('#EXTINF:113,A\nhttp://h/a\n', { base: BASE, ext: 'm3u' }).entries[0],
+    parsePlaylist('#EXTINF:-1,A\nhttp://h/a\n', { base: BASE, ext: 'm3u' }).entries[0],
+    parsePlaylist('a.mp3\n', { base: '/music', ext: 'm3u' }).entries[0],
+  ]
+  assert.deepEqual([bare, timed, live, local].map(needsProbe), [true, false, false, false])
+})
+
+test('a live entry takes the stream name only when it has no title', () => {
+  const [bare, named] = parsePlaylist('http://h/a\n#EXTINF:0,Mine\nhttp://h/b\n', { base: BASE, ext: 'm3u' }).entries
+  assert.deepEqual(liveEntry(bare, 'Test FM'), { url: 'http://h/a', title: 'Test FM', artist: null, durationSec: null, isLive: true })
+  assert.equal(liveEntry(named, 'Test FM').title, 'Mine')
+  assert.equal(liveEntry(bare, null).title, 'a')
+})
+
+test('a stream entry is titled by the name or the last path segment', () => {
+  assert.equal(streamEntry('http://h/x/lofi?k=1', null).title, 'lofi')
+  assert.deepEqual(streamEntry('http://h/lofi', 'Lofi'), { url: 'http://h/lofi', title: 'Lofi', artist: null, durationSec: null, isLive: true })
 })
