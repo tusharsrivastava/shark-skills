@@ -70,6 +70,12 @@ function afterOlder(run, old) {
   return failed;
 }
 
+/**
+ * Whether a run says nothing (no counts, no exit code of its own, no failure) and a green run of the same code in
+ * `runs` covers it: then it does not go into the record (D-20261205-2699, a narrowing of D-20261129-29e5).
+ */
+export const isCoveredSilence = (run, runs) => !isCounted(run) && !isRed(run) && [...runs.values()].some((old) => hasRun(old) && !isRed(old) && covers(old, run));
+
 /** Whether a run goes into the record in place of the run `old` of its key (or none): a pending run, and a run that says nothing, replace a counted or a red run. */
 function isKept(run, old) {
   const isPending = run.pending === true && !isRed(run) && old && isCounted(old);
@@ -78,7 +84,7 @@ function isKept(run, old) {
 
 /**
  * Folds a run into the runs of a record, a Map from the key of a run to the run. A green run removes the red runs that it
- * covers. A run is stored under its key, but a run that says nothing replaces no red run, and a pending run (a background start) replaces no counted run, and a red run with a
+ * covers, and a run that says nothing does not go in over a green run that covers it. A run is stored under its key, but a run that says nothing replaces no red run, and a pending run (a background start) replaces no counted run, and a red run with a
  * test result is not replaced by one that can be dismissed.
  * Returns the new runs and the keys that the run cleared; `runs` does not change.
  */
@@ -87,7 +93,7 @@ export function fold(runs, run) {
   const cleared = clearedBy(run, next);
   for (const key of cleared) next.delete(key);
   const old = next.get(run.key);
-  if (isKept(run, old) && isTestRun(run)) next.set(run.key, afterOlder(run, old));
+  if (isKept(run, old) && isTestRun(run) && !isCoveredSilence(run, next)) next.set(run.key, afterOlder(run, old));
   return { runs: next, cleared };
 }
 

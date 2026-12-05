@@ -52,7 +52,7 @@ import { cells, findRoot, isNoneRow, projectFile, projectText, readCommands, rep
 import { readReviewed, recordReviewed, reviewState, signatures } from "./reviewed.mjs";
 import { HAS_GROUPS, shq, WATCHER } from "./shell-group.mjs";
 import { isOnlyStep, isTestKey, readTestSteps, rowsOf } from "./test-runs.mjs";
-import { foldAll, gateRunOf, isCounted, isDismissable, isDismissed, isDoubt, isRed, isTestRun, reasonsOf, stateOf, verdictOf } from "./test-record.mjs";
+import { foldAll, gateRunOf, isCounted, isCoveredSilence, isDismissable, isDismissed, isDoubt, isRed, isTestRun, reasonsOf, stateOf, verdictOf } from "./test-record.mjs";
 // Other skills reach languages.mjs through this shared file (.dependency-cruiser.cjs, SHARED): doctor uses them.
 export { readCommands, repositories } from "./project.mjs";
 export { isGateRunner } from "./test-runs.mjs";
@@ -1593,7 +1593,7 @@ function recordRuns(project, found, ms) {
   const fresh = found.map(({ root: _root, ...run }) => ({ ms, ...run, at: Date.now(), code }));
   const before = new Map(Object.entries(readRecord(project)?.runs ?? {}).filter(([, old]) => old.code === code && old.key));
   const { runs, cleared } = foldAll(before, fresh);
-  const tests = fresh.filter(isTestRun);
+  const tests = fresh.filter((run) => isTestRun(run) && !isCoveredSilence(run, before));
   if (!tests.length) return cleared.length ? showAfter(project, runs) : null;
   return saveRecord(project, shownRun(tests), runs);
 }

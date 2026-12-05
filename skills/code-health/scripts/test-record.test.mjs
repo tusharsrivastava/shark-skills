@@ -60,7 +60,8 @@ const TABLE = {
     redExit: ["redExit", "green+redExit", "green+redExit", "green+redExit", "green+redExit", "green+redExit"],
     green: ["green", "green+green", "green+green", "green+green", "green+green", "green+green"],
     none: ["none", "green+none", "green+none", "green+none", "green+none", "green+none"],
-    cut: ["cut", "green+cut", "green+cut", "green+cut", "green+cut", "green+cut"],
+    // D-20261205-2699: a run that says nothing does not replace a green run of the same code that covers it.
+    cut: ["green", "green+cut", "green+cut", "green+cut", "green+cut", "green+cut"],
   },
   "none known": {
     red: ["red", "none+red", "none+red", "none+red", "none+red", "none+red"],
@@ -314,4 +315,28 @@ describe("R0 the record of each kind runs the same fold", () => {
       });
     });
   }
+});
+
+// Bench go-gin-p3, 2026-12-05 (T-20261205-2233, D-20261205-2699): the gate runner recorded the step green; the same
+// command then ran the step again with no result that the kit can read, and that run became the shown run.
+describe("a run that says nothing after a green run of the same code", () => {
+  const shown = (dir) => {
+    const { runs: _runs, ...top } = JSON.parse(readFileSync(join(dir, ".git/shark-health/tests.json"), "utf8"));
+    return top;
+  };
+  test("does not replace the green run that covers it, also with another text of the same step", () => {
+    const dir = repo();
+    recordTestRun(dir, "pytest 'a/b'", GREEN, { exit: "ok" });
+    recordTestRun(dir, "pytest a/b; echo done", "", { exit: "ok" });
+    assert.deepEqual([shown(dir).passed, shown(dir).cut], [3, undefined]);
+  });
+  test("a red run, or a run of other paths, still replaces it", () => {
+    const dir = repo();
+    recordTestRun(dir, "pytest 'a/b'", GREEN, { exit: "ok" });
+    recordTestRun(dir, "pytest a; echo done", "", { exit: "ok" });
+    assert.equal(shown(dir).cut, true, "pytest a is wider than a/b");
+    recordTestRun(dir, "pytest 'a/b'", GREEN, { exit: "ok" });
+    recordTestRun(dir, "pytest a/b; echo done", "==== 1 failed in 0.10s ====\n", { exit: "ok" });
+    assert.equal(shown(dir).failed, 1);
+  });
 });
