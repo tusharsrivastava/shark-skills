@@ -86,3 +86,5 @@
 {"v":1,"at":"2026-12-05T08:17:01.275Z","id":"T-20261202-3f1e","op":"close","reason":"fast-check properties on stepsOf (no throw, linear time, bash folders) in shell.test.mjs; they found the maker defect (32c5667)","commit":"319c6f3"}
 {"v":1,"at":"2026-12-05T08:17:03.095Z","id":"T-20261205-e264","op":"close","reason":"touchesStore matches tasks.mjs too, so the board refreshes after a task change","commit":"f08d120"}
 {"v":1,"at":"2026-12-05T08:17:05.221Z","id":"T-20261205-2233","op":"close","reason":"D-20261205-2699: a run that says nothing does not replace a covering green run of the same code","commit":"9d5b5f6"}
+{"v":1,"at":"2026-12-05T09:13:57.265Z","id":"T-20261202-45c6","op":"move","list":"next","top":true}
+{"v":1,"at":"2026-12-05T09:22:56.041Z","id":"T-20261202-45c6","op":"close","reason":"grade-follow tests get timeoutMs 20000; the mod timers already use the mocked clock, the rest is real engine work (about 2 s idle)"}
