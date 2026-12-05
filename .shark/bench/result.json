@@ -1,6 +1,7 @@
 {
- "code": "41be693e648f19c3c5ab82b5",
- "ranAt": "2026-12-05T09:03:44.799Z",
+ "code": "6363149c3d1335ea2f386d30",
+ "skip": "(\\.test\\.mjs$|/testdata/|^evals/|/rules/cases/|^mods/[^/]+/tests/)",
+ "ranAt": "2026-12-05T10:37:10.989Z",
  "passed": true,
  "cases": [
   {
