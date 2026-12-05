@@ -27,13 +27,17 @@ const TONES: Record<Exclude<Tone, 'mood' | 'fill'>, string> = {
 }
 const MOOD_SHARE = 0.6
 const MOOD_FLOOR = 0.25
-const MOOD_LIFT = 0.35
+const MOOD_STEPS = 20
 
-/** Gives the accent of the playing track: the mean colour of the art mixed into violet, lifted when dark. */
+/** Gives the accent of the playing track: the mean colour of the art mixed into violet, lifted toward bright until it is not dark. */
 export function moodColour(pixels: Uint8Array | null): string {
   if (pixels === null) return VIOLET
   const mixed = mix(VIOLET, meanColour(pixels), MOOD_SHARE)
-  return luminance(mixed) < MOOD_FLOOR ? mix(mixed, BRIGHT, MOOD_LIFT) : mixed
+  for (let step = 0; step <= MOOD_STEPS; step += 1) {
+    const lifted = mix(mixed, BRIGHT, step / MOOD_STEPS)
+    if (luminance(lifted) >= MOOD_FLOOR) return lifted
+  }
+  return BRIGHT
 }
 
 /** Gives the colour of a run of text for the mood of the track. */

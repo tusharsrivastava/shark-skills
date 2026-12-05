@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'claude-code/testing'
 import { barSegs, luminance, progressSegs, quadrantCell, volumeSegs } from '../src/model/music'
 import { moodColour, paint } from '../src/views/board/music'
-import { AMBER, DEEP, MUTED, VIOLET } from '../src/ui/palette'
+import { AMBER, BRIGHT, DEEP, MUTED, VIOLET } from '../src/ui/palette'
 import { mix } from '../src/ui/braille'
 import { status } from './music-harness'
 
@@ -41,7 +41,12 @@ describe('the art in quadrants', () => {
 
 describe('the mood colour', () => {
   test('dark art lifts the mood', () => {
-    expect(luminance(moodColour(art('#101010')))).toBeGreaterThanOrEqual(0.25)
+    const mood = moodColour(art('#101010'))
+    expect(luminance(mood)).toBeGreaterThanOrEqual(0.25)
+    const base = mix(VIOLET, '#101010', 0.6)
+    const step = [...Array(21).keys()].find(i => mix(base, BRIGHT, i / 20) === mood)!
+    expect(step).toBeGreaterThan(0)
+    expect(luminance(mix(base, BRIGHT, (step - 1) / 20))).toBeLessThan(0.25)
   })
 
   test('no art mood is violet', () => {

@@ -140,10 +140,12 @@ export function meanColour(pixels: Uint8Array): string {
   return meanOf(Array.from({ length: pixels.length / 4 }, (_, i) => pixelAt(pixels, i % ART_WIDTH, Math.floor(i / ART_WIDTH))))
 }
 
-/** Gives the luminance of a `#rrggbb` colour from 0 to 1: the weights of Rec. 709 on the sRGB values. */
+const linear = (c: number) => (c / 255 <= 0.04045 ? c / 255 / 12.92 : ((c / 255 + 0.055) / 1.055) ** 2.4)
+
+/** Gives the WCAG relative luminance of a `#rrggbb` colour, from 0 to 1. */
 export function luminance(hex: string): number {
-  const [r, g, b] = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16))
-  return (0.2126 * r! + 0.7152 * g! + 0.0722 * b!) / 255
+  const [r, g, b] = [1, 3, 5].map(i => linear(parseInt(hex.slice(i, i + 2), 16)))
+  return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!
 }
 
 /** The colour roles of the music part. The view maps each one to a colour of the palette. */
