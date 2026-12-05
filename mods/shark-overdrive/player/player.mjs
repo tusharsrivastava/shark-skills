@@ -106,8 +106,20 @@ async function gone(socket, lock) {
 }
 
 /** Stops a daemon of another build with `quit`. After WAIT_MS it removes the stale socket and lock, unless a daemon of this build answers. */
-async function retire(socket, lock, build) {
-  await askDaemon(socket, 'quit', [], ASK_MS)
+/**
+ * Stops a daemon of another build and waits until it is gone. The daemon decides: `quit <build>` stops it only when its
+ * build differs, so a late call cannot stop a new daemon of this build. A daemon from before builds answers
+ * `bad-command`, and then a plain `quit` stops it.
+ *
+ * @param {string} socket - The control socket path.
+ * @param {string} lock - The lock file path.
+ * @param {string} build - The build of this CLI.
+ * @returns {Promise<void>} Resolves when the old daemon is gone, or when a daemon of this build answers.
+ */
+export async function retire(socket, lock, build) {
+  const answer = await askDaemon(socket, 'quit', [build], ASK_MS)
+  if (!answer.down && answer.ok === false && answer.code === 'bad-command') await askDaemon(socket, 'quit', [], ASK_MS)
+  else if (!answer.down && answer.status?.build === build) return
   const until = Date.now() + WAIT_MS
   while (Date.now() < until && !(await gone(socket, lock))) await sleep(POLL_MS)
   if (!(await gone(socket, lock))) await clearStale(lock, socket, build)

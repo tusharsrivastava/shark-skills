@@ -8,7 +8,7 @@ import { afterEach, describe, test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import net from 'node:net'
 import { socketPath } from './paths.mjs'
-import { clearStale } from './player.mjs'
+import { clearStale, retire } from './player.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const PLAYER = path.join(HERE, 'player.mjs')
@@ -313,6 +313,58 @@ describe('a daemon of another build', () => {
     assert.equal((await w.ensure(a, { SHARK_MUSIC_BUILD: 'same' })).code, 0)
     assert.equal(w.lockPid(), daemon)
     assert.ok(alive(daemon))
+  })
+
+  test('a quit that names the build of the daemon leaves it running', async () => {
+    const w = world()
+    await w.ensure(w.claude(), { SHARK_MUSIC_BUILD: 'new' })
+    const daemon = w.lockPid()
+    const r = await w.cli(['send', 'quit', 'new'], { SHARK_MUSIC_BUILD: 'new' })
+    assert.equal(r.code, 0, r.stderr)
+    await new Promise((resolve) => setTimeout(resolve, 500))
+    assert.equal(alive(daemon), true)
+    assert.equal(w.lockPid(), daemon)
+  })
+
+  test('a quit that names another build stops the daemon', async () => {
+    const w = world()
+    await w.ensure(w.claude(), { SHARK_MUSIC_BUILD: 'old' })
+    const daemon = w.lockPid()
+    await w.cli(['send', 'quit', 'new'], { SHARK_MUSIC_BUILD: 'new' })
+    const until = Date.now() + 3000
+    while (alive(daemon) && Date.now() < until) await new Promise((resolve) => setTimeout(resolve, 50))
+    assert.equal(alive(daemon), false)
+  })
+
+  test('a late retire does not stop a new daemon of its own build', async () => {
+    const w = world()
+    await w.ensure(w.claude(), { SHARK_MUSIC_BUILD: 'new' })
+    const daemon = w.lockPid()
+    const socket = socketPath({ dataDir: w.dataDir, uid: os.userInfo().uid, tmpdir: os.tmpdir(), platform: process.platform })
+    await retire(socket, path.join(w.music, 'daemon.lock'), 'new')
+    assert.equal(alive(daemon), true)
+    assert.equal(w.lockPid(), daemon)
+  })
+
+  test('a daemon that refuses quit with a build gets a plain quit', async () => {
+    const w = world()
+    const socket = socketPath({ dataDir: w.dataDir, uid: os.userInfo().uid, tmpdir: os.tmpdir(), platform: process.platform })
+    /** @type {string[]} */
+    const quits = []
+    const server = net.createServer((sock) => {
+      sock.on('error', () => {})
+      sock.once('data', (chunk) => {
+        const request = JSON.parse(String(chunk))
+        if (request.cmd === 'quit') quits.push(request.args.join(' '))
+        const refused = request.cmd === 'quit' && request.args.length > 0
+        const reply = refused ? { ok: false, code: 'bad-command' } : { ok: true, status: OLD_STATUS.status }
+        sock.end(`${JSON.stringify(reply)}\n`, () => request.cmd === 'quit' && !refused && server.close())
+      })
+    })
+    await new Promise((resolve) => server.listen(socket, () => resolve(undefined)))
+    cleanups.push(() => server.close())
+    await retire(socket, path.join(w.music, 'daemon.lock'), 'new')
+    assert.deepEqual(quits, ['new', ''])
   })
 
   test('a daemon with no build is replaced', async () => {

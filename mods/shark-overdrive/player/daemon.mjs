@@ -31,7 +31,7 @@ const GRAMMAR = {
   pause: (a) => a.length === 0,
   next: (a) => a.length === 0,
   status: (a) => a.length === 0,
-  quit: (a) => a.length === 0,
+  quit: (a) => a.length <= 1,
   watch: (a) => a.length === 0,
   volume: (a) => a.length === 1 && isInt(a[0]),
   playlist: (a) => a.length === 1 && isPlaylistValue(a[0]),
@@ -664,7 +664,7 @@ function createEngine(ctx) {
       persist()
       return { stop: sessions.mayStop() }
     },
-    quit: () => ({ stop: true }),
+    quit: (a) => (a[0] !== undefined && a[0] === ctx.build ? {} : { stop: true }),
     status: () => {},
   }
 
