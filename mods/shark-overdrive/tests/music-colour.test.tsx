@@ -101,7 +101,7 @@ describe('the music part draws layout B', () => {
   test('the keys carry the symbols', ON, async ($, on) => {
     const ui = await board($, on, () => ok(status()))
     const keys = await Promise.all(['music-toggle', 'music-next', 'music-vol-down', 'music-vol-up'].map(async key => (await ui.find({ key }))?.props))
-    expect(keys.map(p => p?.label)).toEqual(['▮▮', '⏭', '−', '+'])
+    expect(keys.map(p => p?.label)).toEqual(['▮▮', '»', '−', '+'])
     expect(keys.every(p => p?.dimColor === true)).toBe(true)
     await ui.unmount()
   })

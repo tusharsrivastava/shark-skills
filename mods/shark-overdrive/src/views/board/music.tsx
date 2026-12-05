@@ -90,7 +90,7 @@ function keys(el: El, d: MusicData): RenderChildren {
   return (
     <Box key="music-keys" flexDirection="row" gap={1}>
       <Button key="music-toggle" hotkey="m" plain dimColor label={TOGGLE_LABEL[toggle]} onPress={d.onKey('m')} />
-      <Button key="music-next" hotkey="n" plain dimColor label="⏭" onPress={d.onKey('n')} />
+      <Button key="music-next" hotkey="n" plain dimColor label="»" onPress={d.onKey('n')} />
       <Button key="music-vol-down" hotkey="[" plain dimColor label="−" onPress={d.onKey('[')} />
       <Button key="music-vol-up" hotkey="]" plain dimColor label="+" onPress={d.onKey(']')} />
     </Box>
