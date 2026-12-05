@@ -77,10 +77,20 @@ function lockHolderGone(lock) {
   }
 }
 
-/** @param {string} lock @param {string} socket */
-function clearStale(lock, socket) {
+/**
+ * Removes the socket and the lock of a daemon that does not answer, or that is of another build.
+ *
+ * @param {string} lock - The path of `daemon.lock`.
+ * @param {string} socket - The socket path.
+ * @param {string} build - The build id of this launcher.
+ * @returns {Promise<boolean>} false when a daemon of this build answers: nothing is removed and the caller joins it.
+ */
+export async function clearStale(lock, socket, build) {
+  const probe = await askDaemon(socket, 'status', [], 500)
+  if (!probe.down && probe.status?.build === build) return false
   fs.rmSync(socket, { force: true })
   fs.rmSync(lock, { force: true })
+  return true
 }
 
 /** @param {string[]} serveArgs */
@@ -95,12 +105,12 @@ async function gone(socket, lock) {
   return (await askDaemon(socket, 'status', [], 500)).down && !fs.existsSync(lock)
 }
 
-/** Stops a daemon of another build with `quit`. After WAIT_MS it removes the stale socket and lock. */
-async function retire(socket, lock) {
+/** Stops a daemon of another build with `quit`. After WAIT_MS it removes the stale socket and lock, unless a daemon of this build answers. */
+async function retire(socket, lock, build) {
   await askDaemon(socket, 'quit', [], ASK_MS)
   const until = Date.now() + WAIT_MS
   while (Date.now() < until && !(await gone(socket, lock))) await sleep(POLL_MS)
-  if (!(await gone(socket, lock))) clearStale(lock, socket)
+  if (!(await gone(socket, lock))) await clearStale(lock, socket, build)
 }
 
 /** @returns {Promise<boolean>} true when a daemon of this build answers after the lock protocol of section 3.4. */
@@ -110,7 +120,7 @@ async function startOrFind({ music, socket }, serveArgs, build) {
   for (let attempt = 0; attempt < 2; attempt++) {
     const probe = await askDaemon(socket, 'status', [], 500)
     if (!probe.down && probe.status?.build === build) return true
-    if (!probe.down) await retire(socket, lock)
+    if (!probe.down) await retire(socket, lock, build)
     let spawned = false
     try {
       fs.closeSync(fs.openSync(lock, 'wx'))
@@ -120,7 +130,7 @@ async function startOrFind({ music, socket }, serveArgs, build) {
       if (e?.code !== 'EEXIST') throw e
     }
     if (await waitForSocket(socket, spawned ? undefined : () => lockHolderGone(lock))) return true
-    clearStale(lock, socket)
+    if (!(await clearStale(lock, socket, build))) return true
   }
   return false
 }

@@ -65,3 +65,35 @@ export function openLog(musicDir) {
     } catch {}
   }
 }
+
+/**
+ * Names the file at a path by its device and inode.
+ *
+ * @param {string} file - The path to look at.
+ * @returns {string | null} `<dev>:<ino>`, or null when nothing is at the path.
+ */
+export function fileIdentity(file) {
+  try {
+    const { dev, ino } = fs.statSync(file, { bigint: true })
+    return `${dev}:${ino}`
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Removes the lock file only when it holds the given pid.
+ *
+ * @param {string} lock - The path of `daemon.lock`.
+ * @param {number} pid - The pid that must be in the lock.
+ * @returns {boolean} true when the lock was removed.
+ */
+export function removeLockOf(lock, pid) {
+  try {
+    if (Number.parseInt(fs.readFileSync(lock, 'utf8'), 10) !== pid) return false
+    fs.rmSync(lock, { force: true })
+    return true
+  } catch {
+    return false
+  }
+}

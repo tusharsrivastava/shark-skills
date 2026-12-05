@@ -554,3 +554,39 @@ describe('direct stream urls', () => {
     assert.equal(starts()[1].ss, null)
   })
 })
+
+describe('a daemon and its socket path', () => {
+  /** Replaces the socket file at the path of the daemon with a socket of the test. @param {string} socketPath */
+  async function takePath(socketPath) {
+    fs.rmSync(socketPath)
+    const taken = net.createServer()
+    await new Promise((resolve) => taken.listen(socketPath, () => resolve(undefined)))
+    cleanups.push(() => void taken.close())
+  }
+
+  test('a daemon whose path was taken stops itself', async () => {
+    const { daemon, socketPath } = await boot(makeDoubles())
+    await takePath(socketPath)
+    const stopped = await Promise.race([daemon.closed.then(() => true), sleep(3000).then(() => false)])
+    assert.equal(stopped, true, 'daemon stops within 3000 ms')
+    assert.equal(fs.existsSync(socketPath), true, 'the other socket stays')
+  })
+
+  test('a stopping daemon removes only its own socket and lock', async () => {
+    const { daemon, socketPath, tmp } = await boot(makeDoubles())
+    const lock = path.join(tmp, 'music', 'daemon.lock')
+    await takePath(socketPath)
+    fs.writeFileSync(lock, '1')
+    await daemon.close()
+    await daemon.closed
+    assert.equal(fs.existsSync(socketPath), true, 'the other socket stays')
+    assert.equal(fs.readFileSync(lock, 'utf8'), '1', 'the lock of another pid stays')
+  })
+
+  test('a normal stop removes the socket and the lock', async () => {
+    const { daemon, socketPath, tmp } = await boot(makeDoubles())
+    await daemon.close()
+    assert.equal(fs.existsSync(socketPath), false)
+    assert.equal(fs.existsSync(path.join(tmp, 'music', 'daemon.lock')), false)
+  })
+})

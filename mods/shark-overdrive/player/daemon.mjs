@@ -8,7 +8,7 @@ import { LoadError, getFollowing, probeLive, readStreamHeaders } from './probe.m
 import { clampVolume } from './pcm.mjs'
 import { capBytes } from './cache-plan.mjs'
 import { creditFor, errorOf } from './status-text.mjs'
-import { DEFAULT_VOLUME, loadState, openLog, saveState } from './state.mjs'
+import { DEFAULT_VOLUME, fileIdentity, loadState, openLog, removeLockOf, saveState } from './state.mjs'
 
 export const DEFAULT_LOFIJAZZ_BASE = 'https://lofijazz.com/playlists/'
 export const DEFAULT_PLAYLIST = 'lofijazz:the-whole-night'
@@ -17,6 +17,7 @@ const MAX_FAILURES = 3
 const EMPTY_GRACE_MS = 5000
 const REQUEST_LIMIT = 65_536
 const POSITION_MS = 1000
+const SELF_CHECK_MS = 2000
 const CACHE_SETTINGS = ['off', '50', '100', '200']
 
 const isInt = (/** @type {string} */ s) => /^-?\d+$/.test(s)
@@ -308,21 +309,33 @@ export async function startDaemon(opts) {
   let timer
   /** @type {NodeJS.Timeout | undefined} */
   let positionTimer
+  /** @type {NodeJS.Timeout | undefined} */
+  let selfTimer
+  const files = createFiles(opts.socketPath, path.join(dir, 'daemon.lock'), note)
 
-  const shutdown = () =>
+  /** @param {{ orphan: boolean }} how An orphan removes neither the socket path nor the lock. */
+  const stop = ({ orphan }) =>
     engine.enqueue(async () => {
       if (stopped) return
       stopped = true
       clearInterval(timer)
       clearInterval(positionTimer)
+      clearInterval(selfTimer)
       await engine.release()
       for (const c of conns) c.destroy()
-      await new Promise((resolve) => server.close(resolve))
-      fs.rmSync(opts.socketPath, { force: true })
-      fs.rmSync(path.join(dir, 'daemon.lock'), { force: true })
+      const ownPath = files.ownsPath()
+      await closeServer(server, opts.socketPath, ownPath)
+      if (!orphan) files.removeOwn(ownPath)
       engine.persist()
       resolveClosed()
     })
+  const shutdown = () => stop({ orphan: false })
+
+  const selfCheck = () => {
+    if (stopped || files.ownsPath()) return
+    note('path-taken', 'the socket path is not mine; stopping')
+    void stop({ orphan: true })
+  }
 
   /** @param {{ cmd: string, args: string[] }} cmd @returns {Promise<{ reply: object, stop: boolean }>} */
   const execute = async (cmd) => {
@@ -369,11 +382,52 @@ export async function startDaemon(opts) {
     return { close: async () => {}, closed: Promise.resolve(), ready: Promise.resolve(), owner: false }
   }
   if (process.platform !== 'win32') fs.chmodSync(opts.socketPath, 0o600)
-  fs.writeFileSync(path.join(dir, 'daemon.lock'), String(process.pid))
+  files.claim()
   hooks.onEmpty = () => void shutdown()
-  timer = setInterval(() => engine.enqueue(() => engine.tick()), opts.pruneMs)
+  timer = setInterval(() => {
+    selfCheck()
+    void engine.enqueue(() => engine.tick())
+  }, opts.pruneMs)
+  selfTimer = setInterval(selfCheck, SELF_CHECK_MS)
   positionTimer = setInterval(watchers.tick, POSITION_MS)
   return { close: shutdown, closed, ready: engine.ready, owner: true }
+}
+
+/**
+ * The socket path and the lock of one daemon, with the identity that proves they are its own.
+ *
+ * @param {string} socketPath @param {string} lock @param {(code: string, detail: string) => void} note
+ */
+function createFiles(socketPath, lock, note) {
+  /** @type {string | null} */
+  let boundIdentity = null
+  const ownsPath = () => process.platform === 'win32' || fileIdentity(socketPath) === boundIdentity
+  return {
+    ownsPath,
+    claim() {
+      boundIdentity = fileIdentity(socketPath)
+      fs.writeFileSync(lock, String(process.pid))
+    },
+    removeOwn(/** @type {boolean} */ ownPath) {
+      if (ownPath) fs.rmSync(socketPath, { force: true })
+      else note('socket-not-own', 'left the socket path in place')
+      if (!removeLockOf(lock, process.pid)) note('lock-not-own', 'left the lock in place')
+    },
+  }
+}
+
+/**
+ * Closes the server. `server.close` unlinks the path that it bound, so a path of another socket moves aside while it runs.
+ *
+ * @param {net.Server} server @param {string} socketPath @param {boolean} ownPath
+ */
+function closeServer(server, socketPath, ownPath) {
+  const parked = `${socketPath}.${process.pid}.parked`
+  const foreign = !ownPath && fileIdentity(socketPath) !== null
+  if (foreign) fs.renameSync(socketPath, parked)
+  const closed = new Promise((resolve) => server.close(resolve))
+  if (foreign) fs.renameSync(parked, socketPath)
+  return closed
 }
 
 /** @param {net.Server} server @param {string} socketPath */

@@ -1,6 +1,6 @@
 // @ts-check
 import assert from 'node:assert/strict'
-import { spawn } from 'node:child_process'
+import { execFileSync, spawn } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -8,6 +8,7 @@ import { afterEach, describe, test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import net from 'node:net'
 import { socketPath } from './paths.mjs'
+import { clearStale } from './player.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const PLAYER = path.join(HERE, 'player.mjs')
@@ -39,6 +40,15 @@ async function until(check, ms) {
     await sleep(25)
   }
   return check()
+}
+
+/** @param {string} playlist @returns {number[]} The pids of the `serve` processes that run with this playlist path. */
+function daemonPids(playlist) {
+  try {
+    return execFileSync('pgrep', ['-f', `player.mjs serve --playlist ${playlist}`], { encoding: 'utf8' }).split('\n').filter(Boolean).map(Number)
+  } catch {
+    return []
+  }
 }
 
 /** Makes a data folder, an env without any real plugin data, and a way to run the CLI. */
@@ -340,17 +350,46 @@ describe('a daemon of another build', () => {
   })
 
   test('two launchers replace an old daemon once', async () => {
+    for (let round = 0; round < 5; round++) {
+      const w = world()
+      const playlist = path.join(w.dataDir, 'three.m3u')
+      fs.copyFileSync(THREE, playlist)
+      const [a, b, c] = [w.claude(), w.claude(), w.claude()]
+      const ensure = (/** @type {number} */ pid, /** @type {string} */ build) => w.cli(['ensure', '--playlist', playlist, '--cache', 'off'], { CLAUDE_PID: String(pid), CLAUDE_CODE_SESSION_ID: `s-${pid}`, SHARK_MUSIC_BUILD: build })
+      await ensure(a, 'old')
+      const oldDaemon = w.lockPid()
+      const [rb, rc] = await Promise.all([ensure(b, 'new'), ensure(c, 'new')])
+      assert.equal(rb.code, 0, `round ${round}: ${rb.stderr}`)
+      assert.equal(rc.code, 0, `round ${round}: ${rc.stderr}`)
+      assert.notEqual(w.lockPid(), oldDaemon)
+      assert.ok(await until(() => daemonPids(playlist).length === 1, 3000), `round ${round}: one daemon, found ${daemonPids(playlist)}`)
+      const status = JSON.parse((await w.cli(['status', '--json'])).stdout)
+      assert.equal(status.build, 'new')
+      assert.equal(status.sessions, 3)
+    }
+  })
+
+  test('a launcher does not remove a live daemon of its build', async () => {
     const w = world()
-    const [a, b, c] = [w.claude(), w.claude(), w.claude()]
-    await w.ensure(a, { SHARK_MUSIC_BUILD: 'old' })
-    const oldDaemon = w.lockPid()
-    const [rb, rc] = await Promise.all([w.ensure(b, { SHARK_MUSIC_BUILD: 'new' }), w.ensure(c, { SHARK_MUSIC_BUILD: 'new' })])
-    assert.equal(rb.code, 0, rb.stderr)
-    assert.equal(rc.code, 0, rc.stderr)
-    assert.notEqual(w.lockPid(), oldDaemon)
-    const status = JSON.parse((await w.cli(['status', '--json'])).stdout)
-    assert.equal(status.build, 'new')
-    assert.equal(status.sessions, 3)
+    assert.equal((await w.ensure(w.claude(), { SHARK_MUSIC_BUILD: 'new' })).code, 0)
+    const daemon = w.lockPid()
+    const lock = path.join(w.music, 'daemon.lock')
+    const socket = socketPath({ dataDir: w.dataDir, uid: os.userInfo().uid, tmpdir: os.tmpdir(), platform: process.platform })
+    fs.writeFileSync(lock, '999999999')
+    assert.equal(await clearStale(lock, socket, 'new'), false)
+    assert.equal(fs.existsSync(socket), true, 'socket stays')
+    assert.equal(fs.existsSync(lock), true, 'lock stays')
+    assert.equal(JSON.parse((await w.cli(['status', '--json'])).stdout).build, 'new')
+    assert.ok(alive(daemon))
+  })
+
+  test('the lock names the daemon', async () => {
+    const w = world()
+    const playlist = path.join(w.dataDir, 'three.m3u')
+    fs.copyFileSync(THREE, playlist)
+    const a = w.claude()
+    await w.cli(['ensure', '--playlist', playlist, '--cache', 'off'], { CLAUDE_PID: String(a), CLAUDE_CODE_SESSION_ID: 's' })
+    assert.deepEqual(daemonPids(playlist), [w.lockPid()])
   })
 
   test('a daemon that does not quit is replaced', async () => {
