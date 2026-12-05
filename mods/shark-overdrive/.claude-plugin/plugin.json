@@ -132,6 +132,16 @@
         "200"
       ],
       "default": "200"
+    },
+    "musicView": {
+      "type": "string",
+      "title": "Music view",
+      "description": "The music part while a track plays: full (four rows with the album art) or compact (two rows, no art). The key z on the board switches it.",
+      "options": [
+        "full",
+        "compact"
+      ],
+      "default": "full"
     }
   },
   "types": "./types/index.d.ts"

@@ -68,6 +68,7 @@ export const config = (options: PluginOptions) => {
     music: value('music') as boolean,
     musicPlaylist: value('musicPlaylist') as string,
     musicCache: value('musicCache') as 'off' | '50' | '100' | '200',
+    musicView: value('musicView') as 'full' | 'compact',
   }
 }
 
@@ -76,7 +77,7 @@ export function register(on: On, options: PluginOptions) {
   registerSettings(on, options)
   if (cfg.renderDiagrams) registerDiagrams(on, cfg.icons)
   registerReader(on, cfg.icons, cfg.reader, cfg.readerShowFiles)
-  registerBoard(on, { layout: cfg.layout, openAtStart: cfg.panesOnStartup, order: parseSections(cfg.dockSections), icons: cfg.icons, reader: cfg.reader })
+  registerBoard(on, { layout: cfg.layout, openAtStart: cfg.panesOnStartup, order: parseSections(cfg.dockSections), icons: cfg.icons, reader: cfg.reader, musicView: cfg.musicView })
   if (cfg.music) registerMusic(on, cfg.musicPlaylist, cfg.musicCache)
   else facts.music = null
 

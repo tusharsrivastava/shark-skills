@@ -62,6 +62,7 @@ Code does not read a mod's options from the project or local settings, so the pa
 | `music` | off | A lofi player under the SESSION rows of the board (needs `ffmpeg` and `ffplay` on `PATH`). Off: no player process starts and no `/shark-music` command exists. |
 | `musicPlaylist` | `lofijazz:the-whole-night` | The source when the player starts: `lofijazz:the-whole-night`, or the path or URL of an `.m3u`, `.m3u8` or `.pls` file. |
 | `musicCache` | `200` | The audio cache in MB for the default playlist: `off`, `50`, `100` or `200`. |
+| `musicView` | `full` | The music part while a track plays: `full` (four rows, with the album art) or `compact` (two rows, no art). The key `z` on the board, or its button, switches it and saves the setting. |
 
 ## Layout of the code
 

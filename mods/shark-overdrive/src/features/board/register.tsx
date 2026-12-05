@@ -8,7 +8,7 @@ import { playerArtPixels, playerPlay, playerSend } from '../../kit/player'
 import { gitFacts } from '../../kit/git'
 import { answerLine, appended, backlogOf, explainAllLine, explainLine, layoutOf, shipLine, startLine, todoOf, touchesStore, type Layout, type Section } from '../../model/board'
 import { prettyModel } from '../../model/format'
-import { artDraw, keyAction, musicRows, musicView, type ArtDraw, type MusicKey } from '../../model/music'
+import { artDraw, keyAction, musicRows, musicView, type ArtDraw, type MusicKey, type MusicViewSetting } from '../../model/music'
 import { picturesAllowed, type ReaderMode } from '../../model/pictures'
 import { isKitUnsupported } from '../../model/health'
 import { oldestRunning, sessionLook } from '../../model/session'
@@ -45,6 +45,7 @@ let startupPending = false
 let startupTries = STARTUP_TRIES
 let I: Icons = iconSet('nerd')
 let readerMode: ReaderMode = 'auto'
+let musicSetting: MusicViewSetting = 'full'
 let artPixels: { path: string; pixels: Uint8Array | null } | undefined
 let idleRedraw: { cancel: () => void } | undefined
 
@@ -167,7 +168,7 @@ function drawPane($: Engine, e: PaneInput, data: PaneData) {
     sections: sectionsNow(),
     hasHandoff: board.handoffPath !== null,
     hasGrades: hm.hasGrades,
-    bodyRows: e.props.scroll.bodyRows - (music === null ? 0 : musicRows(music, art)),
+    bodyRows: e.props.scroll.bodyRows - (music === null ? 0 : 1 + musicRows(music, art, musicSetting)),
   })
   const specs: Record<Section, () => PanelSpec> = {
     waiting: () =>
@@ -200,7 +201,7 @@ function drawPane($: Engine, e: PaneInput, data: PaneData) {
         onShip: () => {
           if (board.ship) void addLine($, shipLine(board.ship, shipText(board.ship).text))
         },
-        music: music === null ? undefined : { view: music, art, width, onKey: key => () => void pressMusic($, key) },
+        music: music === null ? undefined : { view: music, art, width, setting: musicSetting, onKey: key => () => void pressMusic($, key) },
       }),
     health: () =>
       healthPanel(el, I, {
@@ -249,11 +250,12 @@ function drawPane($: Engine, e: PaneInput, data: PaneData) {
 }
 
 /** Hooks the pane drawing, the `/shark-pane` command and the tool-call observers of the board. */
-export type BoardOptions = { layout: Layout; openAtStart: boolean; order: Section[]; icons: string; reader: ReaderMode }
+export type BoardOptions = { layout: Layout; openAtStart: boolean; order: Section[]; icons: string; reader: ReaderMode; musicView: MusicViewSetting }
 
-export const registerBoard = (on: On, { layout, openAtStart, order, icons, reader }: BoardOptions) => {
+export const registerBoard = (on: On, { layout, openAtStart, order, icons, reader, musicView }: BoardOptions) => {
   I = iconSet(icons)
   readerMode = reader
+  musicSetting = musicView
   startupPending = openAtStart
   setBoardOptions(layout, order)
 

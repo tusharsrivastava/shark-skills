@@ -1,5 +1,6 @@
 /** The music part of the SESSION block: the art on the left, the rows of the player on the right. */
-import { creditSegs, luminance, meanColour, progressSegs, quadrantCell, titleSegs, volumeSegs, type ArtDraw, type MusicKey, type MusicView, type Seg, type Tone } from '../../model/music'
+import { compactRowSegs, compactTimeSegs, compactTitleSegs, creditSegs, idleHeadSegs, idleVolumeSegs, luminance, meanColour, musicShape, progressSegs, quadrantCell, titleSegs, volumeSegs, type ArtDraw, type MusicKey, type MusicView, type MusicViewSetting, type Seg, type Tone } from '../../model/music'
+import { MUSIC_VIEW_BUTTON } from '../../model/settings'
 import { mix } from '../../ui/braille'
 import { AMBER, BRIGHT, CORAL, DEEP, MUTED, STEEL, TRACK, VIOLET } from '../../ui/palette'
 import { rule, type El } from '../../ui/panel'
@@ -9,6 +10,8 @@ export type MusicData = {
   view: MusicView
   art: ArtDraw | null
   width: number
+  /** The setting `musicView`: the view while a track plays. */
+  setting: MusicViewSetting
   onKey: (key: MusicKey) => () => void
 }
 
@@ -82,9 +85,15 @@ function line(el: El, key: string, segs: Seg[], mood: string): RenderChildren {
   )
 }
 
+const noop = () => undefined
 const TOGGLE_LABEL = { pause: '▮▮', play: '▶' } as const
 
-function keys(el: El, d: MusicData): RenderChildren {
+function viewButton(el: El, d: MusicData): RenderChildren {
+  const { Button } = el
+  return <Button key={MUSIC_VIEW_BUTTON} hotkey="z" plain dimColor label={d.setting === 'full' ? '▴' : '▾'} onPress={noop} />
+}
+
+function keys(el: El, d: MusicData, extra: RenderChildren = null): RenderChildren {
   const { Box, Button } = el
   const toggle = d.view.controls?.toggle ?? 'play'
   return (
@@ -93,6 +102,7 @@ function keys(el: El, d: MusicData): RenderChildren {
       <Button key="music-next" hotkey="n" plain dimColor label="»" onPress={d.onKey('n')} />
       <Button key="music-vol-down" hotkey="[" plain dimColor label="−" onPress={d.onKey('[')} />
       <Button key="music-vol-up" hotkey="]" plain dimColor label="+" onPress={d.onKey(']')} />
+      {extra}
     </Box>
   )
 }
@@ -106,10 +116,48 @@ function statusRows(el: El, d: MusicData, status: NonNullable<MusicView['status'
     line(el, 'music-progress', progressSegs({ status, width: textWidth(d) }), mood),
     <Box key="music-controls" flexDirection="row" gap={2}>
       {line(el, 'music-volume', vol, mood)}
-      {keys(el, d)}
+      {keys(el, d, viewButton(el, d))}
     </Box>,
     d.view.credit === null ? null : line(el, 'music-credit', creditSegs(), mood),
   ]
+}
+
+/** The two rows of the compact view: icon, title, time and the view button; then the bar, the volume and the credit. */
+function compactRows(el: El, d: MusicData, status: NonNullable<MusicView['status']>, mood: string): RenderChildren {
+  const { Box, Text } = el
+  return [
+    <Box key="music-compact-head" flexDirection="row">
+      <Box key="music-compact-title" flexGrow={1} flexShrink={1} overflow="hidden">
+        {line(el, 'music-title', compactTitleSegs(status), mood)}
+      </Box>
+      <Box key="music-compact-time" flexShrink={0}>
+        {line(el, 'music-time', compactTimeSegs(status), mood)}
+      </Box>
+      <Text key="music-compact-gap"> </Text>
+      {viewButton(el, d)}
+    </Box>,
+    line(el, 'music-bar', compactRowSegs({ status, width: d.width }), mood),
+  ]
+}
+
+/** The two rows of the idle view: the playlist, then the keys to start it and the volume, or the error text. */
+function idleRows(el: El, d: MusicData, status: NonNullable<MusicView['status']>, mood: string): RenderChildren {
+  const { Box, Button, Text } = el
+  const second =
+    status.error !== null ? (
+      line(el, 'music-error', [{ text: status.error.text, tone: 'amber' }], mood)
+    ) : (
+      <Box key="music-hint" flexDirection="row" justifyContent="space-between">
+        <Box flexDirection="row">
+          <Text key="music-hint-indent">{'  '}</Text>
+          <Button key="music-toggle" hotkey="m" plain dimColor label="▶ play" onPress={d.onKey('m')} />
+          <Text key="music-hint-dot" color={MUTED}>{' · '}</Text>
+          <Button key="music-next" hotkey="n" plain dimColor label="» next" onPress={d.onKey('n')} />
+        </Box>
+        {line(el, 'music-volume', idleVolumeSegs(status.volume), mood)}
+      </Box>
+    )
+  return [line(el, 'music-head', idleHeadSegs(status.source), mood), second]
 }
 
 /** The rows of a player that gave no status: the state words, and the key to start it. */
@@ -123,7 +171,14 @@ function plainRows(el: El, d: MusicData): RenderChildren {
   ]
 }
 
-const textWidth = (d: MusicData) => d.width - (d.art === null ? 0 : ART_COLUMNS + GAP)
+const hasArt = (d: MusicData) => d.art !== null && musicShape(d.view, d.setting) === 'full'
+const textWidth = (d: MusicData) => d.width - (hasArt(d) ? ART_COLUMNS + GAP : 0)
+
+function statusView(el: El, d: MusicData, status: NonNullable<MusicView['status']>, mood: string): RenderChildren {
+  const shape = musicShape(d.view, d.setting)
+  if (shape === 'idle') return idleRows(el, d, status, mood)
+  return shape === 'compact' ? compactRows(el, d, status, mood) : statusRows(el, d, status, mood)
+}
 
 function rows(el: El, d: MusicData): RenderChildren {
   const { Box } = el
@@ -131,7 +186,7 @@ function rows(el: El, d: MusicData): RenderChildren {
   const mood = moodColour(d.art?.pixels ?? null)
   return (
     <Box key="music-rows" flexDirection="column" flexGrow={1} flexShrink={1} overflow="hidden">
-      {status === null ? plainRows(el, d) : statusRows(el, d, status, mood)}
+      {status === null ? plainRows(el, d) : statusView(el, d, status, mood)}
     </Box>
   )
 }
@@ -143,7 +198,7 @@ export function musicPart(el: El, d: MusicData): RenderChildren {
     <Box key="music" flexDirection="column">
       {rule(el, 'music-rule', d.width)}
       <Box flexDirection="row" gap={GAP}>
-        {artColumn(el, d.art)}
+        {hasArt(d) ? artColumn(el, d.art) : null}
         {rows(el, d)}
       </Box>
     </Box>

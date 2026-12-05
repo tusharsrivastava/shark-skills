@@ -242,10 +242,86 @@ export const creditSegs = (): Seg[] => [
   { text: ' · purrplecat.com', tone: 'muted' },
 ]
 
-/** Gives the number of rows that the music part and the line above it take. */
-export function musicRows(view: MusicView, art: ArtDraw | null): number {
+/** The setting `musicView`: how the music part looks while a track plays. */
+export type MusicViewSetting = 'full' | 'compact'
+/** What the music part draws now: the rows of a player without status, the idle view, or the view of the setting. */
+export type MusicShape = 'plain' | MusicViewSetting | 'idle'
+
+/** Gives the shape of the music part for the last answer and the setting. */
+export function musicShape(view: MusicView, setting: MusicViewSetting): MusicShape {
+  if (view.status === null) return 'plain'
+  return view.status.state === 'idle' ? 'idle' : setting
+}
+
+/** Gives the name of the source of the idle view: a lofijazz id as words, or the title of a playlist. */
+function sourceName(source: MusicStatus['source']): string {
+  if (source.kind !== 'lofijazz') return source.title
+  const words = source.id.replace(/^lofijazz:/, '').replaceAll('-', ' ')
+  return `${words.charAt(0).toUpperCase()}${words.slice(1)}`
+}
+
+/** Gives row 1 of the idle view: the note, the source name and the track count. */
+export function idleHeadSegs(source: MusicStatus['source']): Seg[] {
+  const tracks = `${source.tracks} ${source.tracks === 1 ? 'track' : 'tracks'}`
+  const kind = source.kind === 'lofijazz' ? ' · lofijazz' : ''
+  return [
+    { text: '♪', tone: 'mood' },
+    { text: ' ' },
+    { text: sourceName(source), tone: 'bright' },
+    { text: `${kind} · ${tracks}`, tone: 'muted' },
+  ]
+}
+
+/** Gives the volume at the right of row 2 of the idle view. */
+export const idleVolumeSegs = (volume: number): Seg[] => [
+  { text: 'vol ', tone: 'muted' },
+  { text: String(volume), tone: 'steel' },
+]
+
+const CREDIT_TAIL: Seg[] = [
+  { text: ' · ', tone: 'muted' },
+  { text: 'Music by ', tone: 'muted' },
+  { text: 'Purrple Cat', tone: 'violet' },
+]
+const compactVolumeSegs = (volume: number): Seg[] => [{ text: ' vol ', tone: 'muted' }, { text: String(volume), tone: 'steel' }]
+
+/** Gives the time at the right of row 1 of the compact view: empty when no track is known. */
+export const compactTimeSegs = (s: MusicStatus): Seg[] => (s.track === null ? [] : timeSegs(s.track))
+
+/** Gives the icon and the title at the left of row 1 of the compact view. */
+export const compactTitleSegs = (s: MusicStatus): Seg[] => [ICONS[s.state], { text: ' ' }, ...titleSegs(s)]
+
+/**
+ * Gives row 2 of the compact view: the bar and the volume, or the error text, then the credit.
+ * The bar shrinks to 4 cells first, then the volume goes. The credit stays.
+ *
+ * @param p - The status and the text width in columns.
+ */
+export function compactRowSegs(p: { status: MusicStatus; width: number }): Seg[] {
+  const { status: s, width } = p
+  const credit = s.credit === null ? [] : CREDIT_TAIL
+  if (s.error !== null) return [{ text: s.error.text, tone: 'amber' }, ...credit]
+  const volume = compactVolumeSegs(s.volume)
+  const room = width - widthOf(credit)
+  const hasVolume = room - widthOf(volume) >= MIN_BAR
+  const barWidth = Math.max(MIN_BAR, room - (hasVolume ? widthOf(volume) : 0))
+  return [...fillBar(s, barWidth), ...(hasVolume ? volume : []), ...credit]
+}
+
+const IDLE_ROWS = 2
+const COMPACT_ROWS = 2
+
+/**
+ * Gives the number of rows that the music part takes, without the line above it.
+ *
+ * @param setting - The setting `musicView`.
+ */
+export function musicRows(view: MusicView, art: ArtDraw | null, setting: MusicViewSetting): number {
+  const shape = musicShape(view, setting)
+  if (shape === 'idle') return IDLE_ROWS
+  if (shape === 'compact') return COMPACT_ROWS
   const text = [view.head, view.detail, view.controls, view.credit].filter(row => row !== null).length
-  return 1 + Math.max(text, art === null ? 0 : ART_ROWS)
+  return Math.max(text, art === null ? 0 : ART_ROWS)
 }
 
 /** Gives the one-line answer of `/shark-music` for an answer of the player. */

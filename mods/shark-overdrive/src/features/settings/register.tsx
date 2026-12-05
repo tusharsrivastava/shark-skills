@@ -5,7 +5,7 @@
 import type { CommandRunInput, EngineInterface as Engine, Hook, On, PluginOptions } from 'claude-code'
 import { iconSet } from '../../ui/icons'
 import { groupPanel, savePanel, settingsHeader, type SettingRow, type Source } from '../../views/settings'
-import { FIELDS, asChoice, fieldKey, fromChoice, nextChoice, type Field, type GroupName, type Value } from '../../model/settings'
+import { FIELDS, MUSIC_VIEW_BUTTON, asChoice, fieldKey, fromChoice, nextChoice, valueOf, type Field, type GroupName, type Value } from '../../model/settings'
 import { pluginKey, readSources, saveToUser } from './store'
 
 const PANE = 'shark-overdrive-settings'
@@ -56,6 +56,13 @@ export async function startSettings($: Engine) {
 
 const save = async ($: Engine, values: Record<string, Value>) => saveToUser($, await pluginKey($), values)
 
+/** Writes the other value of `musicView`. The press of the board button and the key `z` come here, and the engine reloads the mod. */
+async function toggleMusicView($: Engine, options: PluginOptions) {
+  const field = FIELDS.find(f => f.key === 'musicView')!
+  const problem = await save($, { musicView: nextChoice(field, String(valueOf(field, options.musicView))) })
+  if (problem !== '') $.ui.toast(`shark-overdrive: ${problem}`)
+}
+
 const USAGE = [
   `Usage: /${SHORT_COMMAND}                      open the settings pane`,
   `       /${SHORT_COMMAND} <field> <value>      save one value to your user settings`,
@@ -102,6 +109,10 @@ export const registerSettings = (on: On, options: PluginOptions) => {
   )
 
   on('prompt.edit', closeOnTyping)
+  on('ui.press', { element: MUSIC_VIEW_BUTTON }, async ($, e, next) => {
+    await toggleMusicView($, options)
+    return next(e)
+  })
 
   on('ui.render', { component: 'Pane', requestId: PANE }, ($, e) => {
     const el = $.ui.resolve(e)

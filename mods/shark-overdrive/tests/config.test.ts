@@ -17,6 +17,7 @@ const FIELDS: Field[] = [
   { key: 'layout', kind: 'pick', choices: ['auto', 'compact', 'wide', 'mini'], fallback: 'auto' },
   { key: 'music', kind: 'toggle', choices: [], fallback: false },
   { key: 'musicCache', kind: 'pick', choices: ['off', '50', '100', '200'], fallback: '200' },
+  { key: 'musicView', kind: 'pick', choices: ['full', 'compact'], fallback: 'full' },
 ]
 const DOCK_SECTIONS_DEFAULT = 'session,health,waiting'
 
