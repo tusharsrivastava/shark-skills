@@ -1,5 +1,5 @@
 import { describe, expect, mock, test } from 'claude-code/testing'
-import { DOWN, PANE, ok, pixels, player, settle, status, verbOf, type Reply } from './music-harness'
+import { DOWN, PANE, PLAYER, ok, pixels, player, settle, status, verbOf, type Reply } from './music-harness'
 import { DEFAULT_SECTIONS, parseSections } from '../src/model/board'
 import { AMBER } from '../src/ui/palette'
 
@@ -113,11 +113,11 @@ describe('the keys of the music part', () => {
   })
 
   test('m starts the player when the answer is down', ON, async ($, on) => {
-    const { fake, draw } = await board($, on, (verb, n) => (n === 1 ? DOWN : ok(status({ state: verb === 'send play' ? 'playing' : 'idle' }))))
+    const { fake, draw } = await board($, on, (verb, n) => (n === 1 ? DOWN : ok(status({ state: verb === 'play' ? 'playing' : 'idle' }))))
     fake.runs.length = 0
     const ui = await draw()
     await ui.press({ key: 'music-toggle' })
-    expect(verbs(fake)).toEqual(['ensure', 'send play'])
+    expect(fake.runs.map(r => r.argv)).toEqual([['node', PLAYER, 'play', '--playlist', 'lofijazz:the-whole-night', '--cache', '200']])
     expect((await ui.find({ key: 'music-toggle' }))?.props.label).toBe('▮▮')
     await ui.unmount()
   })
@@ -158,28 +158,6 @@ describe('the keys of the music part', () => {
     const hotkeys = (await ui.findAll({ type: 'Button' })).map(b => b.props.hotkey)
     expect(hotkeys).toEqual(expect.arrayContaining(['m', 'n', '[', ']']))
     expect(await ui.findAll({ type: 'Client' })).toEqual([])
-    await ui.unmount()
-  })
-})
-
-describe('the poll of the music part', () => {
-  test('status polls only while the board shows', ON, async ($, on) => {
-    const { clock, fake, draw } = await board($, on, () => ok(status()))
-    const polls = () => verbs(fake).filter(v => v === 'status').length
-    fake.shown.value = true
-    await clock.advance(2000)
-    await settle(clock)
-    await clock.advance(2000)
-    await settle(clock)
-    expect(polls()).toBe(2)
-    fake.shown.value = false
-    await clock.advance(6000)
-    await settle(clock)
-    expect(polls()).toBe(2)
-    fake.shown.value = true
-    const ui = await draw()
-    await ui.press({ key: 'music-next' })
-    expect(polls()).toBe(2)
     await ui.unmount()
   })
 })

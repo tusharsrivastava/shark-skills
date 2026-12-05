@@ -1,9 +1,11 @@
 import { mock } from 'claude-code/testing'
 import type { MusicStatus } from '../types'
 
-/** What the music tests share: a fake `player.mjs` behind `$.process.run`, and a session in which the mod can start. */
+/** What the music tests share: a fake `player.mjs` behind `$.process.run` and `$.process.spawn`, and a session in which the mod can start. */
 export type Use = Parameters<typeof mock.clock>[0]
 export type Run = { argv: string[]; env: Record<string, string> | undefined; timeoutMs: number | undefined }
+export type Spawn = { argv: string[]; env: Record<string, string> | undefined }
+type Piece = { text: string } | { code: number }
 export type Reply = { exitCode: number; stdout: string } | 'hang' | 'reject'
 
 export const ROOT = '/plugin'
@@ -34,6 +36,25 @@ export const status = (over: Partial<MusicStatus> = {}): MusicStatus => ({
 export const ok = (s: MusicStatus): Reply => ({ exitCode: 0, stdout: JSON.stringify(s) })
 export const DOWN: Reply = { exitCode: 3, stdout: '' }
 
+/** A fake watch child: the test says text on its stdout, or ends it with an exit code. */
+function createFeed() {
+  const pieces: Piece[] = []
+  let wake = () => {}
+  const push = (piece: Piece) => {
+    pieces.push(piece)
+    wake()
+  }
+  async function* read(): AsyncGenerator<{ stream: 'stdout'; text: string }, { value: { code: number; signal: null } }> {
+    for (;;) {
+      const piece = pieces.shift()
+      if (piece === undefined) await new Promise<void>(resolve => (wake = resolve))
+      else if ('code' in piece) return { value: { code: piece.code, signal: null } }
+      else yield { stream: 'stdout', text: piece.text }
+    }
+  }
+  return { read, say: (text: string) => push({ text }), end: (code: number) => push({ code }) }
+}
+
 /** The player verb of a run: `ensure`, `status`, or `send` with its words. */
 export const verbOf = (run: Run) => (run.argv[2] === 'send' ? run.argv.slice(2).join(' ') : (run.argv[2] ?? ''))
 
@@ -48,6 +69,8 @@ export function player(on: Use, reply: (run: Run) => Reply, env: Record<string, 
   const reads: string[] = []
   const state: Record<string, unknown> = {}
   const files: Record<string, string | 'reject'> = {}
+  const spawns: Spawn[] = []
+  const feeds: Array<ReturnType<typeof createFeed>> = []
   on('state.get', (_, e) => ({ value: { value: state[e.key], version: 1 } }) as never)
   on('state.set', (_, e) => {
     state[e.key] = (e as { value: unknown }).value
@@ -84,7 +107,16 @@ export function player(on: Use, reply: (run: Run) => Reply, env: Record<string, 
     if (answer === 'reject') throw new Error('timed out')
     return { value: { exitCode: answer.exitCode, stdout: answer.stdout, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
   })
-  return { runs, logs, commands, reads, shown, files }
+  on('process.spawn', async function* (_, e) {
+    spawns.push({ argv: [...e.argv], env: e.env })
+    const feed = createFeed()
+    feeds.push(feed)
+    return (yield* feed.read()) as never
+  })
+  const lastFeed = () => feeds[feeds.length - 1]
+  const say = (text: string) => lastFeed()?.say(text)
+  const end = (code: number) => lastFeed()?.end(code)
+  return { runs, logs, commands, reads, shown, files, spawns, say, end }
 }
 
 export const settle = async (clock: { advance: (ms: number) => Promise<unknown> }) => {

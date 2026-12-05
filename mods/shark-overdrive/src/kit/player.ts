@@ -9,6 +9,7 @@ export type { PlayerAnswer } from '../model/music'
 const ENSURE_MS = 8000
 const STATUS_MS = 3000
 const SEND_MS = 3000
+const WATCH_DOWN_CODE = 3
 const ART_BYTES = 16 * 8 * 4
 
 type Env = { root: string; pid: string; vars: Record<string, string> }
@@ -91,9 +92,53 @@ export function playerEnsure($: Engine, settings: { playlist: string; cache: str
   return call($, { label: 'ensure', args: () => ['ensure', '--playlist', settings.playlist, '--cache', settings.cache], timeoutMs: ENSURE_MS })
 }
 
-/** Asks the player for its status. A failure is not logged, because the board asks again soon. Never rejects. */
+/** Asks the player for its status. A failure is not logged, because the caller asks again. Never rejects. */
 export function playerStatus($: Engine): Promise<PlayerAnswer> {
   return call($, { label: 'status', args: () => ['status', '--json'], timeoutMs: STATUS_MS, quiet: true })
+}
+
+/** Takes the complete lines out of `text` after the unfinished line `rest`, and gives the new unfinished line. */
+function splitLines(rest: string, text: string): { lines: string[]; rest: string } {
+  const parts = (rest + text).split('\n')
+  return { lines: parts.slice(0, -1).filter(part => part !== ''), rest: parts[parts.length - 1] ?? '' }
+}
+
+/** The answer for the end of a watch child: exit 3 means that the daemon stopped. */
+function watchEnd($: Engine, ended: { code: number | null; signal: string | null }): PlayerAnswer {
+  if (ended.code === WATCH_DOWN_CODE) return { kind: 'down' }
+  $.ui.log(`shark-overdrive: music watch ended: code ${String(ended.code)}, signal ${String(ended.signal)}`)
+  return { kind: 'failed' }
+}
+
+/**
+ * Follows the status that the player pushes: one answer for each status line of one `player.mjs watch` child.
+ * The last answer is the end of the child: `down` when the daemon stopped, `failed` for any other end.
+ * Stopping the loop kills the child. A line that is not a status v1 is logged and skipped. Never rejects.
+ */
+export async function* playerWatch($: Engine): AsyncGenerator<PlayerAnswer> {
+  const env = await readEnv($)
+  if (typeof env === 'string') {
+    $.ui.log(`shark-overdrive: music watch failed: ${env}`)
+    return yield { kind: 'failed' }
+  }
+  let rest = ''
+  try {
+    const child = $.process.spawn({ argv: ['node', `${env.root}/player/player.mjs`, 'watch'], env: env.vars })
+    for await (const piece of child) {
+      if (piece.stream !== 'stdout') continue
+      const split = splitLines(rest, piece.text)
+      rest = split.rest
+      for (const text of split.lines) {
+        const parsed = parseStatus(text)
+        if (typeof parsed === 'string') $.ui.log(`shark-overdrive: music watch line skipped: ${parsed}`)
+        else yield parsed
+      }
+    }
+    yield watchEnd($, await child.result)
+  } catch (error) {
+    $.ui.log(`shark-overdrive: music watch failed: ${String(error)}`)
+    yield { kind: 'failed' }
+  }
 }
 
 /**
@@ -111,10 +156,9 @@ export function playerLeave($: Engine, timeoutMs: number): Promise<PlayerAnswer>
   return call($, { label: 'send leave', args: env => ['send', 'leave', env.pid], timeoutMs })
 }
 
-/** Starts the player when needed, then plays. The key `m` and `/shark-music play` use it. Never rejects. */
-export async function playerPlay($: Engine, settings: { playlist: string; cache: string }): Promise<PlayerAnswer> {
-  const ensured = await playerEnsure($, settings)
-  return ensured.kind === 'status' ? playerSend($, ['play']) : ensured
+/** Starts the player when needed, then plays, in one process. The key `m` and `/shark-music play` use it. Never rejects. */
+export function playerPlay($: Engine, settings: { playlist: string; cache: string }): Promise<PlayerAnswer> {
+  return call($, { label: 'play', args: () => ['play', '--playlist', settings.playlist, '--cache', settings.cache], timeoutMs: ENSURE_MS + SEND_MS })
 }
 
 /**

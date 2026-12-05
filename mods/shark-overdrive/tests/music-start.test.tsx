@@ -37,6 +37,7 @@ describe('the music player at the start of a session', () => {
     await settle(clock)
     await clock.advance(10_000)
     expect(fake.runs).toEqual([])
+    expect(fake.spawns).toEqual([])
     expect(fake.commands).toContain('shark-music')
   })
 

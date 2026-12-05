@@ -40,7 +40,7 @@ describe('the /shark-music command', () => {
     expect((await $.command.run({ ...TYPED, args: 'fly' })).text).toBe(USAGE)
     expect(fake.runs).toEqual([])
     await $.command.run({ ...TYPED, args: 'play' })
-    expect(fake.runs.map(r => r.argv.slice(2).join(' '))).toEqual(['ensure --playlist lofijazz:the-whole-night --cache 200', 'send play'])
+    expect(fake.runs.map(r => r.argv.slice(2).join(' '))).toEqual(['play --playlist lofijazz:the-whole-night --cache 200'])
     expect(fake.runs[0]?.argv[1]).toBe(PLAYER)
   })
 

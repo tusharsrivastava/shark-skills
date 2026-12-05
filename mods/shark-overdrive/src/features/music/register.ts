@@ -1,28 +1,45 @@
 /**
- * The music feature: the `/shark-music` command, the join at session start, the leave at session end, and the poll
- * that keeps the board's status fresh. It reads the player only through `kit/player.ts`.
+ * The music feature: the `/shark-music` command, the join at session start, the leave at session end, and the watch
+ * child that keeps the board's status fresh. It reads the player only through `kit/player.ts`.
  */
 import type { CommandRunInput, EngineInterface as Engine, On } from 'claude-code'
 import { facts } from '../session-facts'
-import { playerEnsure, playerLeave, playerPlay, playerSend, playerStatus, type PlayerAnswer } from '../../kit/player'
+import { playerEnsure, playerLeave, playerPlay, playerSend, playerStatus, playerWatch, type PlayerAnswer } from '../../kit/player'
 import { commandPlan, SPINNER_FRAMES, summaryOf, USAGE_TEXT } from '../../model/music'
 
 const COMMAND = 'shark-music'
 const BOARD_PANE = 'shark-board'
-const POLL_MS = 2000
 const LEAVE_MS = 1000
 const SPIN_MS = 250
 const LEAVE_REASONS: readonly string[] = ['prompt_input_exit', 'logout', 'other', 'unload']
 
-let poll: { cancel: () => void } | undefined
 let spin: { cancel: () => void } | undefined
-let isEnsuring = false
+let isWatching = false
 
 function setAnswer($: Engine, answer: PlayerAnswer) {
   if (facts.music === null) return
   facts.music.answer = answer
   spin?.cancel()
   $.ui.invalidate('ui.render')
+  watchLater($)
+}
+
+/** Follows the status that the player pushes, until the watch child ends. One watch for each copy. */
+async function watchPlayer($: Engine) {
+  try {
+    for await (const answer of playerWatch($)) setAnswer($, answer)
+  } catch (error) {
+    $.ui.log(`shark-overdrive: music watch failed: ${String(error)}`)
+  } finally {
+    isWatching = false
+  }
+}
+
+/** Starts the watch when the answer is a status and none runs: a stopped watch starts again only by this rule. */
+function watchLater($: Engine) {
+  if (isWatching || facts.music === null || facts.music.answer?.kind !== 'status') return
+  isWatching = true
+  void watchPlayer($)
 }
 
 async function registerCommand($: Engine) {
@@ -40,11 +57,7 @@ async function registerCommand($: Engine) {
 /** Starts the player without waiting: the session start must not wait for a slow daemon. */
 function ensureLater($: Engine) {
   if (facts.music === null) return
-  isEnsuring = true
-  void playerEnsure($, facts.music).then(answer => {
-    isEnsuring = false
-    setAnswer($, answer)
-  })
+  void playerEnsure($, facts.music).then(answer => setAnswer($, answer))
 }
 
 function spinOnce($: Engine) {
@@ -54,15 +67,6 @@ function spinOnce($: Engine) {
   }
   facts.music.frame = (facts.music.frame + 1) % SPINNER_FRAMES.length
   $.ui.invalidate('ui.render')
-}
-
-async function pollOnce($: Engine) {
-  if (isEnsuring || facts.music === null) return
-  try {
-    if ((await $.ui.panes()).some(pane => pane.id === BOARD_PANE && pane.isShown)) setAnswer($, await playerStatus($))
-  } catch (error) {
-    $.ui.log(`shark-overdrive: music poll failed: ${String(error)}`)
-  }
 }
 
 async function answerCommand($: Engine, e: CommandRunInput) {
@@ -75,22 +79,20 @@ async function answerCommand($: Engine, e: CommandRunInput) {
   return { text: summaryOf(answer) }
 }
 
-/** Starts the answer, the poll and the spinner of this copy, without waiting for the player. */
+/** Starts the answer and the spinner of this copy, without waiting for the player. */
 function startPlayer($: Engine) {
   if (facts.music === null) return
   facts.music.frame = 0
   ensureLater($)
-  poll?.cancel()
-  poll = $.clock.every(POLL_MS, () => void pollOnce($))
   spin?.cancel()
   spin = $.clock.every(SPIN_MS, () => spinOnce($))
 }
 
 /**
  * Runs at the session start, from the one `session.start` hook of the mod. With `music` on it registers the command,
- * starts the player without waiting, and starts the poll. With `music` off it runs one `leave` for an interactive session.
+ * starts the player without waiting, and follows its status with one watch child. With `music` off it runs one `leave` for an interactive session.
  *
- * @param isInteractive - False for a `-p` run and the SDK: they start no player and no poll.
+ * @param isInteractive - False for a `-p` run and the SDK: they start no player and no watch.
  */
 export async function startMusic($: Engine, isInteractive: boolean) {
   facts.isMusicStarted = true
@@ -119,6 +121,7 @@ function registerCopy(on: On, music: typeof facts.music) {
   facts.isMusicStarted = false
   on('ui.render', { component: 'Pane', requestId: BOARD_PANE }, async ($, e, next) => {
     startOnDraw($)
+    watchLater($)
     return next(e)
   }).catch(($, e, next) => next(e))
 }
