@@ -1,4 +1,4 @@
-import { switchScope, nextTab, overviewTab } from './health'
+import { switchScope, nextTab, openTab, overviewTab } from './health'
 import { openBoard, refreshBoardIfOpen } from './open'
 import { layoutNow, sectionsNow, setBoardOptions } from './options'
 import { countCall, refreshBoard, refreshIfTested, rescanHealth } from './refresh'
@@ -222,6 +222,7 @@ function drawPane($: Engine, e: PaneInput, data: PaneData) {
         onRescan: () => void rescanHealth($),
         onScope: () => void gitFacts($).then(git => switchScope($, git?.tree ?? '')),
         onTab: () => void nextTab($),
+        onOpenTab: id => () => void openTab($, id),
         onOverview: () => void overviewTab($),
       }),
   }

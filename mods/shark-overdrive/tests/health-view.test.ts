@@ -114,7 +114,7 @@ describe('the header and the footer of the Health block', () => {
   const at = (g: Grades, height: number | undefined) =>
     healthPanel(el as never, iconSet('plain'), {
       model: healthModel(g), grades: g, health: EMPTY_HEALTH, width: 54, issues: [], height,
-      onFix: () => noop, onFixIssue: () => noop, onDetails: noop, onSetUp: noop, onRescan: noop, onScope: noop, onTab: noop, onOverview: noop,
+      onFix: () => noop, onFixIssue: () => noop, onDetails: noop, onSetUp: noop, onRescan: noop, onScope: noop, onTab: noop, onOpenTab: () => noop, onOverview: noop,
     })
   const text = (x: unknown) => JSON.stringify(x ?? null)
   const one = grades({ '/w/app': graded('C') })
@@ -160,7 +160,7 @@ describe('the green line', () => {
     JSON.stringify(
       healthPanel(el as never, iconSet('plain'), {
         model: m, grades: grades({ '/w/app': graded('C') }), health, width: 60, issues, height: 30,
-        onFix: () => noop, onFixIssue: () => noop, onDetails: noop, onSetUp: noop, onRescan: noop, onScope: noop, onTab: noop, onOverview: noop,
+        onFix: () => noop, onFixIssue: () => noop, onDetails: noop, onSetUp: noop, onRescan: noop, onScope: noop, onTab: noop, onOpenTab: () => noop, onOverview: noop,
       }).area ?? null,
     )
   test('it is hidden while something is queued, and its row goes to the list', async () => {
@@ -206,10 +206,17 @@ describe('the known defects in the empty rows', () => {
 })
 
 describe('the tab row of a workspace', () => {
-  test('the tab row of a workspace is unchanged', async () => {
+  test('the tabs of a workspace are buttons that open their repository, as in the PROJECT block', async () => {
     const two = grades({}, [{ name: 'app', path: '/w/app' }, { name: 'lib', path: '/w/lib' }], '/w/lib')
-    const row = tabRow({ Box: 'Box', Text: 'Text' } as never, two, '/w/lib')
-    const text = (label: string, open: boolean) => ({ type: 'Text', props: open ? { inverse: true, color: ACCENT, dimColor: false } : { inverse: false, dimColor: true }, children: [` ${label} `] })
-    expect(JSON.parse(JSON.stringify(row))).toEqual({ type: 'Box', props: { key: 'tabs', flexDirection: 'row', gap: 1 }, children: [text('overview', false), text('app', false), text('lib', true)] })
+    const row = tabRow({ Box: 'Box', Text: 'Text', Button: 'Button' } as never, two, '/w/lib', () => () => {}) as any
+    const flat = (n: any): any[] => (n === null || typeof n !== 'object' ? [] : [n, ...(n.props?.children ?? n.children ?? []).flatMap?.(flat) ?? []])
+    const parts = (row.props.children ?? row.children).filter(Boolean)
+    const buttons = parts.flatMap(flat).filter((n: any) => n.type === 'Button')
+    expect(buttons.map((b: any) => [b.props.key, b.props.label])).toEqual([['tab-overview', 'overview'], ['tab-/w/app', 'app']])
+    const texts = parts.filter((n: any) => n.type === 'Text')
+    const textOf = (n: any) => [...(n.props?.children ?? n.children ?? [])].flat().join('')
+    const open = texts.find((n: any) => textOf(n) === ' lib ')
+    expect(open.props.backgroundColor).toBeDefined()
+    expect(texts.filter((n: any) => textOf(n) !== ' lib ').length).toBe(2)
   })
 })
