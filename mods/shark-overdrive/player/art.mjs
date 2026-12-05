@@ -74,7 +74,7 @@ export async function artFor({ bins, artDir, url, input, coverBase, userAgent, f
     const png = join(artDir, `${key}.png`)
     const rgba = join(artDir, `${key}.rgba`)
     mkdirSync(artDir, { recursive: true })
-    const have = () => existsSync(png) && existsSync(rgba)
+    const have = () => existsSync(png) && existsSync(rgba) && statSync(rgba).size === RGBA_BYTES
     if (!have() && !(await convert(bins.ffmpeg, input, png, rgba)) && album) {
       const cover = join(artDir, `${album}-96.webp`)
       if ((existsSync(cover) || (await fetchCover(fetchImpl, coverUrl(album, coverBase), userAgent, cover)))) {

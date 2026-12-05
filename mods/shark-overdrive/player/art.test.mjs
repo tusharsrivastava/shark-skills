@@ -2,7 +2,7 @@
 import { test, after, before } from 'node:test'
 import assert from 'node:assert/strict'
 import { createServer } from 'node:http'
-import { mkdtempSync, mkdirSync, existsSync, readFileSync, rmSync, statSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, existsSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -71,6 +71,17 @@ test('embedded cover shown', async () => {
   assert.deepEqual(await t.run(URL_A), art)
   assert.equal(t.runs().length, 2)
   assert.equal(requests.length, 0)
+})
+
+test('an rgba file of the old size is made again', async () => {
+  const t = setup()
+  const first = await t.run(URL_A)
+  assert.ok(first)
+  writeFileSync(first.rgba, Buffer.alloc(256))
+  const art = await t.run(URL_A)
+  assert.ok(art)
+  assert.equal(statSync(art.rgba).size, 512)
+  assert.equal(t.runs().length, 4)
 })
 
 test('site cover fallback', async () => {
