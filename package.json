@@ -1,0 +1,8 @@
+{
+  "name": "shark-skills-dev",
+  "private": true,
+  "description": "Test-only dependencies of the shark kit. The kit itself imports only node: modules.",
+  "devDependencies": {
+    "fast-check": "4.11.0"
+  }
+}

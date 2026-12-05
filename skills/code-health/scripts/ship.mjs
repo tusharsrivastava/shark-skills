@@ -14,7 +14,12 @@ const FACTORS = [
   { id: "quality", holds: (f) => f.quality !== null && f.quality.score < QUALITY_BAR, text: "low code quality", detail: (f) => ({ grade: f.quality.grade }) },
   { id: "defects", holds: (f) => f.defects > 0, text: "known defects", detail: (f) => ({ count: f.defects }) },
   { id: "missing", holds: (f) => f.missing + f.unjudged > 0, text: "missing features", detail: (f) => ({ count: f.missing + f.unjudged, unjudged: f.unjudged }) },
-  { id: "bench", holds: (f) => !f.benchPassed, text: "not bench tested", detail: () => ({}) },
+  {
+    id: "bench",
+    holds: (f) => !f.benchPassed,
+    text: (f) => (f.benchFailed == null ? "not bench tested" : "bench failed"),
+    detail: (f) => (f.benchFailed ? { count: f.benchFailed } : {}),
+  },
   { id: "tag", holds: (f) => !f.mainTagged, text: "main not tagged", detail: () => ({}) },
 ];
 
@@ -59,7 +64,8 @@ export function nextVersion(tag, messages) {
  *
  * @param {object} input `shipped` (the main tag version or "none"), `next`, `commits` (commits after the tag), `sync`
  *   ({ ahead, behind }: the commits that the upstream of the branch lacks, and that the branch lacks), and `facts`:
- *   `quality` ({ score, grade } or null), `defects`, `missing`, `unjudged`, `benchPassed`, `mainTagged`, and `check`
+ *   `quality` ({ score, grade } or null), `defects`, `missing`, `unjudged`, `benchPassed`, `benchFailed` (the cases of a
+ *   failed run of this code that did not pass, or null when no run tested it), `mainTagged`, and `check`
  *   ({ exit }) when a `ship:check` row replaces the table.
  * @returns {{ state: "shipped" | "shippable" | "not-ready" | "not-pushed" | "not-pulled", shipped: string, next: string | null, sync: object, factors: object[], firstFactor: object | null }}
  *   "not-pushed" and "not-pulled" come before the judgement (D-20261203-ff0b); `factors` is the judgement of the local
@@ -78,7 +84,7 @@ export function shipState({ shipped, next, commits, sync = { ahead: 0, behind: 0
 const factorsOf = (facts) =>
   facts.check
     ? facts.check.exit === 0 ? [] : [{ id: "check", text: "ship:check fails" }]
-    : FACTORS.filter((f) => f.holds(facts)).map((f) => ({ id: f.id, text: f.text, ...f.detail(facts) }));
+    : FACTORS.filter((f) => f.holds(facts)).map((f) => ({ id: f.id, text: typeof f.text === "function" ? f.text(facts) : f.text, ...f.detail(facts) }));
 
 /** "not-pushed" when the upstream lacks commits of the branch, else "not-pulled" when the branch lacks commits of it, else null. */
 const syncState = ({ ahead, behind }) => (ahead > 0 ? "not-pushed" : behind > 0 ? "not-pulled" : null);

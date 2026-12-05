@@ -1,0 +1,88 @@
+# shark:code-health starter rules for Rust. Written for shark (MIT); not copied from any rule registry.
+# Each message ends with "Fix: ..." so that the digest can show the fix hint.
+rules:
+  - id: sec-sql-string-concat
+    languages: [rust]
+    severity: ERROR
+    message: >-
+      SQL text built from a value at run time (format!) and passed to a query call.
+      Fix: use a bound parameter, for example sqlx::query("... WHERE id = $1").bind(id).
+    metadata:
+      invariant: injection
+      category: security
+    pattern-either:
+      # A query function of a crate: sqlx::query, sqlx::query_as, diesel::sql_query.
+      - patterns:
+          - pattern-either:
+              - pattern: $Q(&format!(...), ...)
+              - pattern: $Q(format!(...), ...)
+              - patterns:
+                  - pattern-inside: |
+                      let $S = format!(...);
+                      ...
+                  - pattern-either:
+                      - pattern: $Q(&$S, ...)
+                      - pattern: $Q($S, ...)
+          - metavariable-regex:
+              metavariable: $Q
+              regex: ^([\w:]{0,}::)?(query|query_as|query_scalar|sql_query)(::<[^>]{0,}>)?$
+      # A query method of a connection: rusqlite, postgres, tokio-postgres.
+      - patterns:
+          - pattern-either:
+              - pattern: $DB.$M(&format!(...), ...)
+              - patterns:
+                  - pattern-inside: |
+                      let $S = format!(...);
+                      ...
+                  - pattern: $DB.$M(&$S, ...)
+          - metavariable-regex:
+              metavariable: $M
+              regex: ^(execute|query|query_row|query_map|prepare|batch_execute|simple_query)$
+
+  - id: sec-shell-injection
+    languages: [rust]
+    severity: ERROR
+    message: >-
+      A shell runs a command line that is built at run time (sh -c with format!).
+      Fix: start the program directly, and give each argument with .arg(value).
+    metadata:
+      invariant: injection
+      category: security
+    patterns:
+      - pattern-either:
+          - pattern: Command::new($SH).arg("-c").arg(format!(...))
+          - pattern: Command::new($SH).arg("-c").arg(&format!(...))
+          - pattern: Command::new($SH).args(["-c", &format!(...)])
+          - pattern: Command::new($SH).args(&["-c", &format!(...)])
+      - metavariable-regex:
+          metavariable: $SH
+          regex: ^"(/bin/|/usr/bin/)?(sh|bash|zsh|dash)"$
+
+  - id: sec-tls-verify-off
+    languages: [rust]
+    severity: ERROR
+    message: >-
+      An HTTP or TLS client turns off the certificate check or the host name check.
+      Fix: keep the checks on; for a private CA, add its certificate with add_root_certificate.
+    metadata:
+      category: security
+    pattern-either:
+      - pattern: $B.danger_accept_invalid_certs(true)
+      - pattern: $B.danger_accept_invalid_hostnames(true)
+
+  - id: sec-weak-hash-password
+    languages: [rust]
+    severity: WARNING
+    message: >-
+      md5 or sha1 hashes a value whose name says it is a password or a token.
+      Fix: use a password hash (argon2, bcrypt or scrypt), or a constant-time compare for tokens.
+    metadata:
+      category: security
+    patterns:
+      - pattern-either:
+          - pattern: md5::compute($X)
+          - pattern: Md5::digest($X)
+          - pattern: Sha1::digest($X)
+      - metavariable-regex:
+          metavariable: $X
+          regex: (?i).{0,}(passw|pwd|secret|token)

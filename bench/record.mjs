@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 /**
  * Records a product bench run for the ship status (T-20261203-7f07): writes .shark/bench/result.json with the source
- * fingerprint of the kit, so that the ship factor "not bench tested" clears while the source stays the same.
+ * fingerprint of the kit, so that the ship factor "not bench tested" clears while the source stays the same. The
+ * fingerprint leaves out the test files of test-files.cjs, and the record names them as `skip` (D-20261205-dd5f).
  *
  *   node bench/record.mjs bench/results/<stamp>
  *
@@ -12,6 +13,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { BENCH_RESULT, codeFingerprint, loadProject } from "../skills/code-health/scripts/health.mjs";
+import TEST_FILES from "../test-files.cjs";
 
 const BENCH = dirname(fileURLToPath(import.meta.url));
 
@@ -40,7 +42,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   }
   const project = loadProject(resolve(BENCH, ".."));
   const record = recordOf(resolve(folder), benchCases());
-  const out = { code: codeFingerprint(project), ranAt: new Date().toISOString(), ...record };
+  const out = { code: codeFingerprint(project, new RegExp(TEST_FILES)), skip: TEST_FILES, ranAt: new Date().toISOString(), ...record };
   mkdirSync(join(project.root, dirname(BENCH_RESULT)), { recursive: true });
   writeFileSync(join(project.root, BENCH_RESULT), `${JSON.stringify(out, null, 1)}\n`);
   process.stdout.write(`bench: ${out.passed ? "passed" : "not passed"}; ${record.cases.filter((c) => c.passed).length} of ${record.cases.length + record.missing.length} cases${record.missing.length ? `; missing: ${record.missing.join(", ")}` : ""}. Wrote ${BENCH_RESULT}.\n`);

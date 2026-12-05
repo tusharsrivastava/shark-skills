@@ -22,7 +22,7 @@ const MOD = "mods/shark-overdrive/src";
 const FEATURE_REASON =
   "A function that takes `$` cannot be passed in from the entry, because the engine follows `$` across files " +
   "only into function declarations.";
-const TESTS = "(\\.test\\.mjs$|/testdata/|^evals/|/rules/cases/)";
+const TESTS = require("./test-files.cjs");
 
 module.exports = {
   forbidden: [

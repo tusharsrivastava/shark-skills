@@ -38,7 +38,8 @@ function repo(messages, agents = "# p\n") {
   return dir;
 }
 
-const benched = (dir, passed = true) => write(dir, { [BENCH_RESULT]: `${JSON.stringify({ code: codeFingerprint(loadProject(dir)), passed })}\n` });
+const benched = (dir, passed = true, cases = []) =>
+  write(dir, { [BENCH_RESULT]: `${JSON.stringify({ code: codeFingerprint(loadProject(dir)), passed, cases, missing: [] })}\n` });
 const ship = (dir) => shipAnswer(loadProject(dir));
 
 // T-20261202-5970, D-20261203-8d93: one reason (not ready) and its factors, from the other owners and git.
@@ -122,8 +123,33 @@ describe("shipAnswer", () => {
     assert.equal(ship(dir).state, "shippable", "committed with the code that it tested");
     write(dir, { "src.mjs": "export const x = 1;\n" });
     assert.equal(ship(dir).firstFactor?.text, "not bench tested", "the source changed after the bench");
-    benched(dir, false);
-    assert.equal(ship(dir).firstFactor?.text, "not bench tested", "a failed bench");
+  });
+
+  // Owner, 2026-12-05: a test-only change made the green record of the kit stale. A record can name the test files
+  // that its fingerprint leaves out (`skip`); a record without `skip` keeps the full fingerprint.
+  test("a record with skip ignores a change to a skipped file, and not to another source file", () => {
+    const dir = repo(["feat: a"]);
+    const skip = "\\.test\\.mjs$";
+    write(dir, { [BENCH_RESULT]: `${JSON.stringify({ code: codeFingerprint(loadProject(dir), new RegExp(skip)), skip, passed: true, cases: [], missing: [] })}\n` });
+    write(dir, { "a.test.mjs": "export const t = 1;\n" });
+    assert.equal(ship(dir).state, "shippable", "a test file changed");
+    write(dir, { "src.mjs": "export const x = 2;\n" });
+    assert.equal(ship(dir).firstFactor?.text, "not bench tested", "a source file changed");
+  });
+  test("a record without skip counts a test file too", () => {
+    const dir = repo(["feat: a"]);
+    benched(dir);
+    write(dir, { "a.test.mjs": "export const t = 1;\n" });
+    assert.equal(ship(dir).firstFactor?.text, "not bench tested");
+  });
+
+  // Owner, 2026-12-05: "not bench tested" hid a red run of the current code.
+  test("a failed bench run of the current code is bench failed, with the count of the cases that did not pass", () => {
+    const dir = repo(["feat: a"]);
+    benched(dir, false, [{ case: "a", passed: true }, { case: "b", passed: false }, { case: "c", passed: false }]);
+    assert.deepEqual(ship(dir).firstFactor, { id: "bench", text: "bench failed", count: 2 });
+    write(dir, { "src.mjs": "export const x = 1;\n" });
+    assert.deepEqual(ship(dir).firstFactor, { id: "bench", text: "not bench tested" }, "a failed run of older code");
   });
 
   test("handoff --json carries the ship answer for the pane", () => {

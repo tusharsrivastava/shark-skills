@@ -1,7 +1,7 @@
 /**
  * The languages of a project and which security analyzer covers each one, for shark:code-health.
  *
- * The kit ships opengrep starter rules for Python and JS/TS only. For any other language, opengrep runs with no rule,
+ * The kit ships opengrep starter rules for Python, JS/TS, Go and Rust only. For any other language, opengrep runs with no rule,
  * and a Lizard-only row runs no security check at all: the grade then said "security A+" for code nobody checked.
  * securityGaps() names the main languages that no tool in the rows covers, so the grade says "not checked" instead.
  *
@@ -45,7 +45,7 @@ export const LANGS = {
 };
 
 /** The starter rule file of each language that has one. */
-export const STARTER_RULES = { python: "sec-python.yaml", javascript: "sec-javascript.yaml", typescript: "sec-javascript.yaml" };
+export const STARTER_RULES = { python: "sec-python.yaml", javascript: "sec-javascript.yaml", typescript: "sec-javascript.yaml", go: "sec-go.yaml", rust: "sec-rust.yaml" };
 
 const languageOf = (file) => Object.keys(LANGS).find((l) => LANGS[l].test(file));
 
@@ -63,7 +63,7 @@ const RULE_LANG = { js: "javascript", ts: "typescript", golang: "go", py: "pytho
 /**
  * The maintained, openly licensed security analyzer that shark suggests for a language, tested with its real SARIF
  * output (2026-11-29). `file` is the analyze:file command, or null when the tool cannot check one file (gosec reads
- * a file path as a package folder and finds nothing). JS/TS and Python also have the opengrep starter rules.
+ * a file path as a package folder and finds nothing). Python and Go also have the opengrep starter rules.
  */
 export const SECURITY_TOOLS = {
   python: { tool: "bandit", version: "1.9.4", licence: "Apache-2.0", file: "bandit -f sarif -q {file}", full: "bandit -f sarif -q -r ." },

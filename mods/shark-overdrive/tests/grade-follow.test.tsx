@@ -56,6 +56,10 @@ const session = (on: Use, answer: () => object, running: string | null) => {
   })
   return { asked }
 }
+// The mod's timers run on the mocked clock; the time left is real work of the engine (mounts, a session start), about
+// 2 s each when the machine is idle. Under load one test passed the 5 s default once (T-20261202-45c6).
+const ROOM = { timeoutMs: 20_000 }
+
 const settle = async (clock: { advance: (ms: number) => Promise<unknown> }) => {
   for (let i = 0; i < 5; i += 1) await clock.advance(10)
 }
@@ -63,7 +67,7 @@ const settle = async (clock: { advance: (ms: number) => Promise<unknown> }) => {
 describe('a background grade that runs while the pane loses its timers', () => {
   // Both stored marks: the kit's run in the last answer, and the pane's own read that the reload stopped.
   for (const running of [null, '/w']) {
-    test(`a reload with the pane open reads the grade until it is new (own read ${running === null ? 'ended' : 'stopped'})`, async ($, on) => {
+    test(`a reload with the pane open reads the grade until it is new (own read ${running === null ? 'ended' : 'stopped'})`, ROOM, async ($, on) => {
       const clock = mock.clock(on)
       let now: object = RUNNING
       const { asked } = session(on, () => now, running)
@@ -86,7 +90,7 @@ describe('a background grade that runs while the pane loses its timers', () => {
     })
   }
 
-  test('a start without the pane reads no grade', async ($, on) => {
+  test('a start without the pane reads no grade', ROOM, async ($, on) => {
     const clock = mock.clock(on)
     const { asked } = session(on, () => RUNNING, null)
     on('ui.panes', () => ({ value: [] }) as never)
@@ -95,7 +99,7 @@ describe('a background grade that runs while the pane loses its timers', () => {
     expect(asked).toEqual([])
   })
 
-  test('the pane opened during a run follows it too', async ($, on) => {
+  test('the pane opened during a run follows it too', ROOM, async ($, on) => {
     const clock = mock.clock(on)
     let now: object = RUNNING
     const { asked } = session(on, () => now, null)

@@ -1,8 +1,8 @@
 /** Pure rules of the board: decision questions, handoff items, prompt lines, sections and the dock layout. */
 import type { Board, Question, Ship } from '../../types'
 
-/** Tells whether a shell command runs the decisions script, so the store may have changed. */
-export const touchesStore = (command: string) => /\bdecisions\.mjs\b/.test(command)
+/** Tells whether a shell command runs the decisions or the tasks script, so a store can have changed. */
+export const touchesStore = (command: string) => /\b(decisions|tasks)\.mjs\b/.test(command)
 
 /**
  * Reads the handoff file's Next items and Queue from `health.mjs handoff --json`, and gives null without a handoff.

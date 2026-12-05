@@ -199,8 +199,8 @@ It will:
   and end with a summary and action items
 - Check the tools behind the hooks, the guards and the debugger for each language of the project (debug adapters,
   the code-health analyzers, rules and baseline), and install the missing ones at pinned versions after your yes
-- Set up code health for your stack: complexity for almost every language (Lizard), security rules for Python and
-  JS/TS, a tested security analyzer for Go (gosec) and Python (bandit), and the architecture tool you already use
+- Set up code health for your stack: complexity for almost every language (Lizard), security rules for Python,
+  JS/TS, Go and Rust, a tested security analyzer for Go (gosec) and Python (bandit), and the architecture tool you already use
   (dependency-cruiser, import-linter, golangci-lint depguard). A language that nothing checks shows as "not checked",
   never as a good grade
 

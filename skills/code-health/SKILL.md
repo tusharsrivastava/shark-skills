@@ -145,13 +145,13 @@ and budgets win over AGENTS.md, key by key. Git must ignore `.shark/local/` (ini
 `.shark/` (the rules and the baseline) is shared and committed. The older names `AGENTS.local.md` and `CLAUDE.local.md`
 still work when `.shark/local/AGENTS.md` does not exist.
 
-**Security for each language.** The opengrep starter rules cover Python and JS/TS. For another main language, add its
+**Security for each language.** The opengrep starter rules cover Python, JS/TS, Go and Rust. For another main language, add its
 security analyzer to `analyze:full`, or the grade shows security as "not checked for <language>" (never a score for code
 that nothing checked). Tested with real SARIF output (2026-11-29):
 
 | Language | Analyzer (licence) | `analyze:full` | `analyze:file` |
 | --- | --- | --- | --- |
-| Go | gosec 2.30.0 (Apache-2.0) | `gosec -fmt sarif -no-fail ./...` | none: gosec checks whole packages only |
+| Go | gosec 2.30.0 (Apache-2.0), next to the starter rules | `gosec -fmt sarif -no-fail ./...` | none: gosec checks whole packages only |
 | Python | bandit 1.9.4 (Apache-2.0), next to the starter rules | `bandit -f sarif -q -r .` | `bandit -f sarif -q {file}` |
 
 Other languages: write opengrep rules with `references/rule-authoring.md`, or add any tool that writes SARIF (it is

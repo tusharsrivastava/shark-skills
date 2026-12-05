@@ -22,6 +22,7 @@ follow.
 | Debugger MCP server | `.mcp.json` |
 | Hooks | `hooks/hooks.json`, with each script and its `*.test.mjs` (run `node --test hooks/*.test.mjs`) |
 | Eval suite | `evals/`. See [evals/README.md](evals/README.md). A pull request that changes a skill, an agent, a hook or the output style runs the `local` and `bash` evals and commits `evals/attestation.json` (see the eval README). CI checks it. |
+| Test-only packages | `package.json` (devDependencies only, for example `fast-check` in the shell reader tests). Run `npm ci` one time before the tests. The kit itself imports only `node:` modules. |
 | Project template | `AGENTS.md` |
 | Mirror for other tools | `.agents/agents -> ../agents`, `.agents/skills -> ../skills` (relative symlinks) |
 

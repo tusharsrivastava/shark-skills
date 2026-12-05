@@ -1,0 +1,100 @@
+# shark:code-health starter rules for Go. Written for shark (MIT); not copied from any rule registry.
+# Each message ends with "Fix: ..." so that the digest can show the fix hint.
+rules:
+  - id: sec-sql-string-concat
+    languages: [go]
+    severity: ERROR
+    message: >-
+      SQL text built from a value at run time (fmt.Sprintf or concatenation) and passed to a query call.
+      Fix: use a bound parameter, for example db.Query("... WHERE id = $1", id).
+    metadata:
+      invariant: injection
+      category: security
+    paths:
+      # A test builds SQL for its own test database.
+      exclude: ["*_test.go"]
+    patterns:
+      - pattern-either:
+          - pattern: $DB.$Q(fmt.Sprintf(...), ...)
+          - pattern: $DB.$Q($CTX, fmt.Sprintf(...), ...)
+          - pattern: $DB.$Q($A + $B, ...)
+          - pattern: $DB.$Q($CTX, $A + $B, ...)
+          - patterns:
+              - pattern-inside: |
+                  $S := fmt.Sprintf(...)
+                  ...
+              - pattern: $DB.$Q(..., $S, ...)
+          - patterns:
+              - pattern-inside: |
+                  $S := $A + $B
+                  ...
+              - pattern: $DB.$Q(..., $S, ...)
+      - pattern-not: $DB.$Q("..." + "...", ...)
+      - pattern-not: $DB.$Q($CTX, "..." + "...", ...)
+      - metavariable-regex:
+          metavariable: $Q
+          regex: ^(Query|QueryRow|QueryContext|QueryRowContext|Exec|ExecContext|Prepare|PrepareContext|Queryx|QueryRowx|MustExec|Raw)$
+
+  - id: sec-shell-injection
+    languages: [go]
+    severity: ERROR
+    message: >-
+      A shell runs a command line that is built at run time (sh -c with a value that is not a constant).
+      Fix: start the program directly, with each argument as its own value, for example exec.Command("git", "log", ref).
+    metadata:
+      invariant: injection
+      category: security
+    patterns:
+      - pattern-either:
+          - pattern: exec.Command($SH, "-c", $X, ...)
+          - pattern: exec.CommandContext($CTX, $SH, "-c", $X, ...)
+      - pattern-not: exec.Command($SH, "-c", "...", ...)
+      - pattern-not: exec.CommandContext($CTX, $SH, "-c", "...", ...)
+      - metavariable-regex:
+          metavariable: $SH
+          regex: ^"(/bin/|/usr/bin/)?(sh|bash|zsh|dash)"$
+
+  - id: sec-tls-verify-off
+    languages: [go]
+    severity: ERROR
+    message: >-
+      A TLS client turns off the certificate check (InsecureSkipVerify set to true).
+      Fix: keep the check on; for a private CA, put its certificate in tls.Config.RootCAs.
+    metadata:
+      category: security
+    paths:
+      # A test talks to its own httptest server, which has a self-signed certificate.
+      exclude: ["*_test.go"]
+    pattern-either:
+      - pattern: |
+          tls.Config{..., InsecureSkipVerify: true, ...}
+      - pattern: $C.InsecureSkipVerify = true
+
+  - id: sec-weak-hash-password
+    languages: [go]
+    severity: WARNING
+    message: >-
+      md5 or sha1 hashes a value whose name says it is a password or a token.
+      Fix: use a password hash (golang.org/x/crypto/bcrypt, argon2 or scrypt), or subtle.ConstantTimeCompare for tokens.
+    metadata:
+      category: security
+    patterns:
+      - pattern-either:
+          - pattern: md5.Sum($X)
+          - pattern: sha1.Sum($X)
+      - metavariable-regex:
+          metavariable: $X
+          regex: (?i).{0,}(passw|pwd|secret|token)
+
+  - id: sec-html-unescaped
+    languages: [go]
+    severity: WARNING
+    message: >-
+      template.HTML marks a value that is not a constant as safe HTML, so html/template does not escape it.
+      Fix: give the value to the template as a string so that it is escaped, or clean it with an HTML sanitizer first.
+    metadata:
+      invariant: injection
+      category: security
+    patterns:
+      - pattern: template.HTML($X)
+      - pattern-not: template.HTML("...")

@@ -2,7 +2,9 @@
 
 Rules are Opengrep (Semgrep-syntax) YAML files in `.shark/rules/`. The starter rules of this skill (`rules/`) cover
 SQL built from strings, shell commands built from strings, eval of non-constant text, unsafe deserialization, weak
-password hashes, TLS checks turned off and HTML written from values, for Python and JavaScript/TypeScript.
+password hashes, TLS checks turned off and HTML written from values, for Python, JavaScript/TypeScript, Go and Rust.
+Each rule file has its test cases in `rules/cases/`: a `// ruleid:` line before each bad line and an `// ok:` line
+before each good line (`opengrep scan --test`).
 
 ## License rule
 

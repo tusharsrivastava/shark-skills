@@ -52,7 +52,7 @@ import { cells, findRoot, isNoneRow, projectFile, projectText, readCommands, rep
 import { readReviewed, recordReviewed, reviewState, signatures } from "./reviewed.mjs";
 import { HAS_GROUPS, shq, WATCHER } from "./shell-group.mjs";
 import { isOnlyStep, isTestKey, readTestSteps, rowsOf } from "./test-runs.mjs";
-import { foldAll, gateRunOf, isCounted, isDismissable, isDismissed, isDoubt, isRed, isTestRun, reasonsOf, stateOf, verdictOf } from "./test-record.mjs";
+import { foldAll, gateRunOf, isCounted, isCoveredSilence, isDismissable, isDismissed, isDoubt, isRed, isTestRun, reasonsOf, stateOf, verdictOf } from "./test-record.mjs";
 // Other skills reach languages.mjs through this shared file (.dependency-cruiser.cjs, SHARED): doctor uses them.
 export { readCommands, repositories } from "./project.mjs";
 export { isGateRunner } from "./test-runs.mjs";
@@ -1011,15 +1011,21 @@ const SHIP_CHECK_MS = 120_000;
 const mainRefOf = (project) => MAIN_REFS.find((ref) => git(project.root, ["rev-parse", "--verify", "-q", `${ref}^{commit}`])) ?? null;
 
 /**
- * Whether the last bench run passed on the source code as it is now (the product bench, D-20261203-ba14). The result
- * names the source fingerprint, not a commit: a commit of the result file changes no source (T-20261203-7f07).
+ * The last bench run on the source code as it is now (the product bench, D-20261203-ba14): `passed`, and `failed`, the
+ * count of its cases that did not pass, or null when no run tested this code. The result names the source
+ * fingerprint, not a commit: a commit of the result file changes no source (T-20261203-7f07). A result with `skip`, a
+ * pattern of test files, leaves those files out of the fingerprint (D-20261205-dd5f).
  */
-function isBenchPassed(project) {
+function benchOf(project) {
   try {
     const r = JSON.parse(readFileSync(join(project.root, BENCH_RESULT), "utf8"));
-    return r.passed === true && r.code === sourceFingerprint(project);
+    const skip = typeof r.skip === "string" ? new RegExp(r.skip) : null;
+    if (r.code !== sourceFingerprint(project, skip)) return { passed: false, failed: null };
+    if (r.passed === true) return { passed: true, failed: null };
+    const failed = (r.cases ?? []).filter((c) => !c.passed).length + (r.missing ?? []).length;
+    return { passed: false, failed };
   } catch {
-    return false;
+    return { passed: false, failed: null };
   }
 }
 
@@ -1052,13 +1058,15 @@ function shipFacts(project, main) {
   if (check) return { check };
   const { tasks } = readTasks(project.root);
   const items = missingItems(tasks);
+  const bench = benchOf(project);
   return {
     quality: qualityOf(project),
     defects: openTasks(tasks, "queue").length,
     missing: items.filter((t) => t.release === "blocks").length,
     unjudged: items.filter((t) => t.release === null).length,
     items,
-    benchPassed: isBenchPassed(project),
+    benchPassed: bench.passed,
+    benchFailed: bench.failed,
     mainTagged: git(project.root, ["describe", "--tags", "--exact-match", ...VERSION_TAG, main]) !== null,
   };
 }
@@ -1234,9 +1242,17 @@ function settleBackground(project) {
 /**
  * A fingerprint of the source code as it is in the working tree: each source file with its blob id. It is the same
  * before and after a commit or a `git add`, and the same for a text file that changes. Null outside a git repository.
+ * `skip`: a pattern of the paths to leave out, or null for none.
  */
-function sourceFingerprint(project) {
+function sourceFingerprint(project, skip = null) {
   if (!project.gitDir) return null;
+  const blobs = workingBlobs(project);
+  if (skip) for (const path of [...blobs.keys()]) if (skip.test(path)) blobs.delete(path);
+  return fingerprintOf(blobs);
+}
+
+/** Each source file of the working tree with its blob id: the index, with the edited and new files as they are now. */
+function workingBlobs(project) {
   const list = (args) => listed(project, args);
   const blobs = stagedBlobs(project);
   const edited = [...list(["diff", "--name-only", "-z"]), ...list(["ls-files", "--others", "--exclude-standard", "-z"])].filter(isSource);
@@ -1244,11 +1260,14 @@ function sourceFingerprint(project) {
   const present = [...new Set(edited)].filter((p) => existsSync(join(project.root, p)));
   const ids = present.length ? (git(project.root, ["hash-object", "--stdin-paths"], { input: present.join("\n") }) ?? "").trim().split("\n") : [];
   present.forEach((p, i) => blobs.set(p, ids[i]));
-  return fingerprintOf(blobs);
+  return blobs;
 }
 
-/** The source fingerprint of a project, for a record that must name the code it tested (bench/record.mjs). Null outside git. */
-export const codeFingerprint = (project) => sourceFingerprint(project);
+/**
+ * The source fingerprint of a project, for a record that must name the code it tested (bench/record.mjs). Null outside git.
+ * `skip`: a pattern of the paths to leave out, or null for none.
+ */
+export const codeFingerprint = (project, skip = null) => sourceFingerprint(project, skip);
 
 const runFields = ({ name, command = name, passed, failed, cut, failing, exit, at, ms, code }) => ({
   command, passed, failed, ...(cut ? { cut } : {}), ...(cut || failing ? { failing } : {}), ...(exit ? { exit } : {}), at, ...(ms === undefined ? {} : { ms }), code,
@@ -1587,7 +1606,7 @@ function recordRuns(project, found, ms) {
   const fresh = found.map(({ root: _root, ...run }) => ({ ms, ...run, at: Date.now(), code }));
   const before = new Map(Object.entries(readRecord(project)?.runs ?? {}).filter(([, old]) => old.code === code && old.key));
   const { runs, cleared } = foldAll(before, fresh);
-  const tests = fresh.filter(isTestRun);
+  const tests = fresh.filter((run) => isTestRun(run) && !isCoveredSilence(run, before));
   if (!tests.length) return cleared.length ? showAfter(project, runs) : null;
   return saveRecord(project, shownRun(tests), runs);
 }
