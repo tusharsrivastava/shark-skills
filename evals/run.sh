@@ -15,7 +15,7 @@ root="$(cd "$(dirname "$0")/.." && pwd)"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 
-rsync -a --exclude .git --exclude .claude --exclude .config --exclude evals/results "$root/" "$work/plugin/"
+rsync -a --exclude .git --exclude .claude --exclude .config --exclude evals/results --exclude node_modules "$root/" "$work/plugin/"
 style="$work/plugin/output-styles/asd-ste100.md"
 grep -q '^keep-coding-instructions: true$' "$style" || { echo "run.sh: the style frontmatter changed; update run.sh" >&2; exit 1; }
 sed -i.bak 's/^keep-coding-instructions: true$/keep-coding-instructions: true\nforce-for-plugin: true/' "$style"

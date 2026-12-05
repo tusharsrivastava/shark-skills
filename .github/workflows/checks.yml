@@ -18,6 +18,8 @@ jobs:
           node-version: "22"
       - name: The eval attestation matches these files
         run: node evals/attest.mjs verify
+      - name: Test-only packages (fast-check)
+        run: npm ci --ignore-scripts --no-audit --no-fund
       - name: Hook unit tests
         run: node --test hooks/*.test.mjs
       - name: Skill script tests

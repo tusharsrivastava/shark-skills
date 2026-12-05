@@ -4,6 +4,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, statSync } from "node:fs"
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, test } from "node:test";
+import fc from "fast-check";
 import { arithmeticEnd, folderAfter, stepsOf, withoutHeredocs } from "./shell.mjs";
 
 const CWD = "/A/work";
@@ -474,6 +475,9 @@ function scriptMaker(seed) {
   return (folderOfScript) => ((id = 0), (root = folderOfScript), script(2));
 }
 
+/** A test folder 8 levels down in `base`: a script that goes up with `cd ..` stays in `base`. */
+const sandbox = (base, name) => join(base, name, ..."12345678");
+
 const isFolder = (path) => {
   try {
     return statSync(path).isDirectory();
@@ -495,8 +499,9 @@ function bashFolders(command, root) {
 
 /** The probes of a script that the reader knows and bash ran: how many, and the ones where the folders differ. */
 function compareWithBash(command, root) {
-  const real = bashFolders(command, root);
+  // The reader reads the disk before bash runs the command, as the hook does: a mkdir of bash must not help it.
   const steps = stepsOf(command, root, isFolder).filter((s) => s.words[0] === "p");
+  const real = bashFolders(command, root);
   const compared = steps.filter((step) => step.dir !== null && real.has(step.words[1]));
   const wrong = compared.filter((step) => real.get(step.words[1]).size !== 1 || !real.get(step.words[1]).has(step.dir));
   return { total: steps.length, known: compared.length, wrong: wrong.map((step) => ({ command, reader: step.dir, bash: [...real.get(step.words[1])] })) };
@@ -512,13 +517,13 @@ describe("oracle: a known folder is the folder of the shell", { skip: hasBash ? 
       for (const seed of SEEDS) {
         const nextScript = scriptMaker(seed);
         for (let n = 0; n < SCRIPTS; n++) {
-          const root = join(base, `${seed}-${n}`);
+          const root = sandbox(base, `${seed}-${n}`);
           for (const name of ["a/b", "b", "a/a"]) mkdirSync(join(root, name), { recursive: true });
           const result = compareWithBash(nextScript(root), root);
           known += result.known;
           total += result.total;
           wrong.push(...result.wrong);
-          rmSync(root, { recursive: true, force: true });
+          rmSync(join(base, `${seed}-${n}`), { recursive: true, force: true });
         }
       }
       assert.deepEqual(wrong.slice(0, 3), []);
@@ -646,5 +651,104 @@ describe("stepsOf, a literal assignment in the same command", () => {
       ["P=/B; cd $P | cat; git commit -m x", CWD],
       ["P=/B; false || cd $P; git commit -m x", null],
     ]);
+  });
+});
+
+// T-20261202-3f1e: generated commands, with fast-check. A failure prints the seed and the smallest command that fails;
+// give the seed to fc.assert ({ seed, path }) to run that case again.
+const PIECES = [
+  "!", "{", "}", "(", ")", "((", "))", "$(", "`", "${a}", "$a", '"', "'", "\\", "#", "<<A", "<<-A", "A", "\n",
+  ";", ";;", "&", "&&", "||", "|", "|&", "if", "then", "elif", "else", "fi", "while", "until", "for", "in", "do",
+  "done", "case", "esac", "time", "a)", "a=b", "cd", "a", "..", "/b", "-C", "git", "commit", "mkdir", "-p", "f()",
+];
+/** The words that a step can start with; a step of only these words has no command (T-20261202-c4a8). */
+const STEP_KEYWORDS = ["!", "{", "}", "if", "then", "elif", "else", "fi", "while", "until", "do", "done", "time"];
+const keywordSteps = fc.array(fc.constantFrom(...STEP_KEYWORDS), { minLength: 1, maxLength: 3 }).map((list) => list.join(" "));
+const pieces = (maxLength) => fc.array(fc.constantFrom(...PIECES), { minLength: 1, maxLength }).map((list) => list.join(" "));
+const SHELL_CHARS = [..."!{}()$`'\"\\#<>;&| \n\tacdfi=-./*?[]~"];
+const commands = fc.oneof(pieces(40), fc.string({ unit: fc.constantFrom(...SHELL_CHARS), maxLength: 120 }), fc.string({ maxLength: 60 }));
+
+describe("fuzz: generated commands (fast-check)", () => {
+  test("the reader never throws", () => {
+    fc.assert(
+      fc.property(commands, (command) => {
+        stepsOf(command, CWD);
+        stepsOf(command, CWD, () => false);
+        withoutHeredocs(command);
+      }),
+      { numRuns: 3000 },
+    );
+  });
+
+  // The ratio of the growth test above: a linear reader takes about 5 times as long for 5 times the text.
+  const FUZZ_LONG = LONG;
+  const FUZZ_SHORT = SHORT;
+  const repeated = (unit, n) => unit.repeat(Math.ceil(n / unit.length)).slice(0, n);
+  const ratioOf = (unit) => {
+    const run = (command) => () => stepsOf(command, CWD, () => false);
+    const once = () => fastest(run(repeated(unit, FUZZ_LONG))) / Math.max(fastest(run(repeated(unit, FUZZ_SHORT))), FLOOR_MS);
+    let ratio = once();
+    for (let tries = 1; tries < TRIES && ratio >= MAX_RATIO; tries++) ratio = Math.min(ratio, once());
+    return ratio;
+  };
+  test(`a generated text repeated to ${FUZZ_LONG} characters takes at most ${MAX_RATIO} times as long as to ${FUZZ_SHORT}`, () => {
+    fc.assert(
+      fc.property(fc.oneof(pieces(4), keywordSteps), (unit) => {
+        const ratio = ratioOf(`${unit} `);
+        assert.ok(ratio < MAX_RATIO, `${JSON.stringify(unit)}: ${ratio.toFixed(1)} times`);
+      }),
+      { numRuns: 40 },
+    );
+  });
+
+  const FOLDERS = ["a", "b", "a/b", "..", "nope", "/nope", "new", "new/x", ".", "b/"];
+  const scripts = fc.letrec((tie) => ({
+    atom: fc.oneof(
+      { weight: 6, arbitrary: fc.constantFrom(...FOLDERS).map((f) => `cd ${f}`) },
+      { weight: 1, arbitrary: fc.constantFrom(...FOLDERS).map((f) => `! cd ${f}`) },
+      { weight: 1, arbitrary: fc.constantFrom("new", "-p new/x", "a").map((f) => `mkdir ${f} 2>/dev/null`) },
+      { weight: 1, arbitrary: fc.constantFrom(...FOLDERS).map((f) => `cd ${f} | true`) },
+      { weight: 1, arbitrary: fc.constantFrom(...FOLDERS).map((f) => `for i in 1 2; do cd ${f}; p; done`) },
+      { weight: 1, arbitrary: fc.constantFrom(...FOLDERS).map((f) => `x=$(cd ${f} && pwd)`) },
+      { weight: 2, arbitrary: fc.constantFrom("true", "false") },
+      { weight: 4, arbitrary: fc.constant("p") },
+    ),
+    group: fc.oneof(
+      tie("script").map((s) => `( ${s} )`),
+      tie("script").map((s) => `{ ${s}; }`),
+      fc.tuple(tie("script"), tie("script")).map(([a, b]) => `if ${a}; then ${b}; fi`),
+      fc.tuple(tie("script"), tie("script"), tie("script")).map(([a, b, c]) => `if ${a}; then ${b}; else ${c}; fi`),
+      tie("script").map((s) => `! { ${s}; }`),
+    ),
+    part: fc.oneof({ depthSize: "small", withCrossShrink: true }, tie("atom"), tie("group")),
+    script: fc
+      .tuple(tie("part"), fc.array(fc.tuple(fc.constantFrom(" && ", " || ", "; ", "\n", " | "), tie("part")), { maxLength: 4 }))
+      .map(([first, rest]) => first + rest.map(([op, part]) => op + part).join("")),
+  })).script;
+  const numbered = (script) => {
+    let id = 0;
+    return script.replace(/\bp\b(?!\w)/g, () => `p ${id++}`);
+  };
+
+  test("each folder that the reader knows is the PWD of bash", { skip: hasBash ? false : "bash is not installed" }, () => {
+    const base = realpathSync(mkdtempSync(join(tmpdir(), "shell-fuzz-")));
+    let n = 0;
+    try {
+      fc.assert(
+        fc.property(scripts, (script) => {
+          const name = String(n++);
+          const root = sandbox(base, name);
+          for (const name of ["a/b", "b", "a/a"]) mkdirSync(join(root, name), { recursive: true });
+          try {
+            assert.deepEqual(compareWithBash(numbered(script), root).wrong, []);
+          } finally {
+            rmSync(join(base, name), { recursive: true, force: true });
+          }
+        }),
+        { numRuns: 300 },
+      );
+    } finally {
+      rmSync(base, { recursive: true, force: true });
+    }
   });
 });

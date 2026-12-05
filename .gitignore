@@ -222,3 +222,5 @@ CLAUDE.local.md
 .shark/local/
 *.log
 evals/results/
+# Test-only npm packages (package.json devDependencies)
+node_modules/
