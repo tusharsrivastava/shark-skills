@@ -1,7 +1,7 @@
 {
- "code": "52a1c4308726b1bc39951c36",
- "ranAt": "2026-12-04T21:00:12.666Z",
- "passed": true,
+ "code": "71cc8bdaf1ca1961d22a40af",
+ "ranAt": "2026-12-05T08:12:49.517Z",
+ "passed": false,
  "cases": [
   {
    "case": "go-gin-p1",
@@ -13,7 +13,7 @@
   },
   {
    "case": "go-gin-p3",
-   "passed": true
+   "passed": false
   },
   {
    "case": "go-gin-p4",
