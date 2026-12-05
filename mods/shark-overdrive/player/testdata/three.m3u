@@ -1,0 +1,8 @@
+#EXTM3U
+#PLAYLIST:Three tracks
+#EXTINF:100,Artist One - First
+http://127.0.0.1:9/one.mp3
+#EXTINF:200,Artist Two - Second
+http://127.0.0.1:9/two.mp3
+#EXTINF:300,Artist Three - Third
+http://127.0.0.1:9/three.mp3

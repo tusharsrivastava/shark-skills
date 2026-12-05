@@ -1,0 +1,261 @@
+// @ts-check
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import http from 'node:http'
+import os from 'node:os'
+import path from 'node:path'
+import { afterEach, describe, test } from 'node:test'
+import { fileURLToPath } from 'node:url'
+import { askDaemon, parseCommand, startDaemon } from './daemon.mjs'
+import { makeDoubles } from './testdata/doubles.mjs'
+
+const TESTDATA = path.join(path.dirname(fileURLToPath(import.meta.url)), 'testdata')
+const THREE = path.join(TESTDATA, 'three.m3u')
+const ONE = 'http://127.0.0.1:9/one.mp3'
+
+/** @type {Array<() => Promise<void> | void>} */
+const cleanups = []
+afterEach(async () => {
+  while (cleanups.length) await cleanups.pop()?.()
+})
+
+/** @param {any} doubles @param {{ playlist?: string, cache?: string }} [over] */
+async function boot(doubles, over = {}) {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'sm-d-'))
+  const socketPath = path.join(tmp, 's.sock')
+  const daemon = await startDaemon({
+    dataDir: tmp,
+    socketPath,
+    playlist: over.playlist ?? THREE,
+    cache: over.cache ?? '200',
+    pruneMs: 60_000,
+    userAgent: 'test/0',
+    lofijazzBase: `${TESTDATA}/`,
+    deps: doubles.deps,
+  })
+  cleanups.push(async () => {
+    await daemon.close()
+    fs.rmSync(tmp, { recursive: true, force: true })
+  })
+  await daemon.ready
+  const send = async (/** @type {string} */ cmd, /** @type {string[]} */ ...args) => {
+    const reply = await askDaemon(socketPath, cmd, args, 5000)
+    assert.equal(reply.down, false, `daemon answers ${cmd}`)
+    return /** @type {any} */ (reply)
+  }
+  return { send, tmp, daemon }
+}
+
+/** @param {() => Promise<boolean> | boolean} check */
+async function until(check, ms = 3000) {
+  const end = Date.now() + ms
+  while (Date.now() < end) {
+    if (await check()) return
+    await new Promise((resolve) => setTimeout(resolve, 10))
+  }
+  assert.fail('condition not met in time')
+}
+
+describe('command grammar', () => {
+  test('parseCommand accepts the commands of the contract and rejects the rest', () => {
+    assert.deepEqual(parseCommand(['volume', '-5']), { cmd: 'volume', args: ['-5'] })
+    assert.deepEqual(parseCommand(['join', '12', 's1']), { cmd: 'join', args: ['12', 's1'] })
+    for (const bad of [['fly'], ['volume', 'x'], ['join', '0', 's'], ['join', '1.5', 's'], ['shuffle', 'maybe'], ['cache', '75'], ['playlist', 'rel/a.m3u'], ['play', 'now'], []]) {
+      assert.equal(parseCommand(bad), null, bad.join(' '))
+    }
+    assert.ok(parseCommand(['playlist', 'default']))
+    assert.ok(parseCommand(['playlist', 'lofijazz:the-whole-night']))
+  })
+})
+
+describe('daemon with doubles', () => {
+  test('missing tool gives no-backend and no track', async () => {
+    const doubles = makeDoubles({ detectResult: { missing: ['ffplay'] } })
+    const { send } = await boot(doubles)
+    const reply = await send('play')
+    assert.equal(reply.status.state, 'idle')
+    assert.equal(reply.status.error.code, 'no-backend')
+    assert.match(reply.status.error.text, /^Music needs ffplay and ffmpeg/)
+    assert.equal(doubles.calls.startTrack.length, 0)
+    const before = doubles.calls.detect.length
+    await send('play')
+    assert.equal(doubles.calls.detect.length, before + 1, 'detect runs again at each play')
+  })
+
+  test('a backend that appears later is used at the next play', async () => {
+    const doubles = makeDoubles({ detectResult: { missing: ['ffmpeg', 'ffplay'] } })
+    const { send } = await boot(doubles)
+    await send('play')
+    doubles.detectResult = { bins: { ffmpeg: '/f', ffplay: '/p' } }
+    const reply = await send('play')
+    assert.equal(reply.status.state, 'playing')
+    assert.equal(reply.status.error, null)
+  })
+
+  test('cache command sets the cap at once', async () => {
+    const doubles = makeDoubles({ cachedUrls: ['https://purrplecat-audio.pages.dev/audio/album-a/01-cozy.mp3'] })
+    const { send } = await boot(doubles, { playlist: 'lofijazz:lofi' })
+    await send('play')
+    const reply = await send('cache', '50')
+    assert.deepEqual(doubles.calls.setCap, [{ capBytes: 50_000_000, keep: ['/fake/cache/01-cozy.mp3'] }])
+    assert.equal(reply.status.error, null)
+    doubles.setCapResult = { kind: 'failed', code: 'cache-failed' }
+    const failed = await send('cache', 'off')
+    assert.equal(failed.status.error.code, 'cache-failed')
+  })
+
+  test('next stops before it starts', async () => {
+    const doubles = makeDoubles()
+    doubles.stopDelayMs = 60
+    const { send } = await boot(doubles)
+    await send('play')
+    const reply = await send('next')
+    assert.deepEqual(doubles.events, ['startTrack:http://127.0.0.1:9/one.mp3', 'stop-resolved:0', 'startTrack:http://127.0.0.1:9/two.mp3'])
+    assert.equal(reply.status.track.index, 1)
+    assert.equal(reply.status.track.title, 'Second')
+  })
+
+  test('failed playlist keeps the old source', async () => {
+    const server = http.createServer((_, res) => res.writeHead(404).end())
+    await new Promise((resolve) => server.listen(0, '127.0.0.1', () => resolve(undefined)))
+    cleanups.push(() => void server.close())
+    const { port } = /** @type {any} */ (server.address())
+    const doubles = makeDoubles()
+    const { send } = await boot(doubles)
+    const before = (await send('play')).status
+    const reply = await send('playlist', `http://127.0.0.1:${port}/missing.m3u`)
+    assert.equal(reply.status.error.code, 'playlist-unreadable')
+    assert.deepEqual(reply.status.source, before.source)
+    assert.equal(reply.status.track.title, before.track.title)
+    assert.equal(reply.status.state, 'playing')
+    assert.equal(doubles.handles[0].stopped, false)
+  })
+
+  test('three failures stop with track-failed', async () => {
+    const failed = { kind: 'failed', child: 'ffmpeg', code: 1, signal: null }
+    const doubles = makeDoubles({ autoEnd: () => failed })
+    const { send } = await boot(doubles)
+    await send('play')
+    await until(async () => (await send('status')).status.state === 'idle')
+    const { status } = await send('status')
+    assert.equal(status.error.code, 'track-failed')
+    assert.equal(status.track, null)
+    assert.deepEqual(doubles.calls.startTrack.map((c) => c.source), ['http://127.0.0.1:9/one.mp3', 'http://127.0.0.1:9/two.mp3', 'http://127.0.0.1:9/three.mp3'])
+  })
+
+  test('one failure starts the next entry and a normal end resets the count', async () => {
+    const doubles = makeDoubles()
+    const { send } = await boot(doubles)
+    await send('play')
+    doubles.fireEnd(0, { kind: 'failed', child: 'ffplay', code: 1, signal: null })
+    await until(() => doubles.calls.startTrack.length === 2)
+    assert.equal((await send('status')).status.track.index, 1)
+  })
+
+  test('the list wraps at the end', async () => {
+    const doubles = makeDoubles()
+    const { send } = await boot(doubles)
+    await send('play')
+    for (let i = 0; i < 3; i++) {
+      doubles.fireEnd(i, { kind: 'ended' })
+      await until(() => doubles.calls.startTrack.length === i + 2)
+    }
+    assert.equal(doubles.calls.startTrack[3].source, ONE)
+    const { status } = await send('status')
+    assert.equal(status.state, 'playing')
+    assert.equal(status.track.index, 0)
+  })
+
+  test('lofijazz tracks use the cache', async () => {
+    const doubles = makeDoubles({ cachedUrls: ['https://purrplecat-audio.pages.dev/audio/album-a/01-cozy.mp3'] })
+    const { send } = await boot(doubles, { playlist: 'lofijazz:lofi' })
+    const { status } = await send('play')
+    assert.equal(status.source.kind, 'lofijazz')
+    assert.equal(doubles.calls.startTrack[0].source, '/fake/cache/01-cozy.mp3')
+    assert.deepEqual(doubles.calls.prefetch, [{ url: 'https://purrplecat-audio.pages.dev/audio/album-a/02-warm.mp3', keep: ['/fake/cache/01-cozy.mp3'] }])
+    assert.equal(status.credit.text, 'Music by Purrple Cat')
+  })
+
+  test('other playlists do not touch the cache', async () => {
+    const doubles = makeDoubles()
+    const { send } = await boot(doubles)
+    await send('play')
+    assert.deepEqual(doubles.calls.sourceFor, [])
+    assert.deepEqual(doubles.calls.prefetch, [])
+    assert.equal((await send('status')).status.credit, null)
+  })
+
+  test('a prefetch failure shows its error and the track plays on', async () => {
+    const doubles = makeDoubles()
+    doubles.prefetchResult = { kind: 'failed', code: 'network' }
+    const { send } = await boot(doubles, { playlist: 'lofijazz:lofi' })
+    await send('play')
+    await until(async () => (await send('status')).status.error?.code === 'network')
+    assert.equal((await send('status')).status.state, 'playing')
+  })
+
+  test('status art follows artFor', async () => {
+    const art = { png: '/a.png', rgba: '/a.rgba', album: 'x' }
+    const doubles = makeDoubles()
+    doubles.artResults.push(art, null)
+    const { send } = await boot(doubles)
+    await send('play')
+    await until(async () => (await send('status')).status.art !== null)
+    assert.deepEqual((await send('status')).status.art, art)
+    await send('next')
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    const { status } = await send('status')
+    assert.equal(status.art, null)
+    assert.equal(status.error, null)
+  })
+
+  test('pause, play and volume reach the handle', async () => {
+    const doubles = makeDoubles()
+    const { send } = await boot(doubles)
+    await send('play')
+    assert.equal((await send('pause')).status.state, 'paused')
+    assert.equal(doubles.handles[0].paused, true)
+    assert.equal((await send('play')).status.state, 'playing')
+    assert.equal(doubles.handles[0].paused, false)
+    const loud = await send('volume', '150')
+    assert.equal(loud.status.volume, 100)
+    assert.equal(doubles.handles[0].volume, 100)
+    assert.equal((await send('volume', '-5')).status.volume, 0)
+  })
+
+  test('status reports the position of the handle as an integer', async () => {
+    const doubles = makeDoubles()
+    const { send } = await boot(doubles)
+    await send('play')
+    doubles.handles[0].position = 12.9
+    const { status } = await send('status')
+    assert.equal(status.track.positionSec, 12)
+    assert.equal(status.track.artist, 'Artist One')
+    assert.equal(status.track.durationSec, 100)
+    assert.equal(status.source.title, 'Three tracks')
+    assert.equal(status.source.tracks, 3)
+  })
+
+  test('playlist default restores the setting of the daemon', async () => {
+    const { send } = await boot(makeDoubles())
+    assert.equal((await send('playlist', 'lofijazz:lofi')).status.source.id, 'lofijazz:lofi')
+    const reply = await send('playlist', 'default')
+    assert.equal(reply.status.source.id, THREE)
+    assert.equal(reply.status.source.tracks, 3)
+  })
+
+  test('playlist default without a setting gives the lofijazz default', async () => {
+    const { send } = await boot(makeDoubles(), { playlist: '' })
+    assert.equal((await send('status')).status.source.id, 'lofijazz:the-whole-night')
+    await send('playlist', 'lofijazz:lofi')
+    const reply = await send('playlist', 'default')
+    assert.equal(reply.status.source.id, 'lofijazz:the-whole-night')
+    assert.equal(reply.status.error, null)
+  })
+
+  test('a bad request gets bad-command', async () => {
+    const { send } = await boot(makeDoubles())
+    const reply = await send('volume', 'loud')
+    assert.deepEqual({ ok: reply.ok, code: reply.code }, { ok: false, code: 'bad-command' })
+  })
+})

@@ -1,0 +1,553 @@
+// @ts-check
+import fs from 'node:fs'
+import net from 'node:net'
+import path from 'node:path'
+import { musicDir } from './paths.mjs'
+import { LIMITS, sourceOf, parsePlaylist, order as orderOf } from './playlist.mjs'
+import { clampVolume } from './pcm.mjs'
+import { capBytes } from './cache-plan.mjs'
+import { creditFor, errorOf } from './status-text.mjs'
+import { DEFAULT_VOLUME, loadState, openLog, saveState } from './state.mjs'
+
+export const DEFAULT_LOFIJAZZ_BASE = 'https://lofijazz.com/playlists/'
+export const DEFAULT_PLAYLIST = 'lofijazz:the-whole-night'
+export const DEFAULT_COVER_BASE = 'https://lofijazz.com/assets/covers/'
+const MAX_FAILURES = 3
+const EMPTY_GRACE_MS = 5000
+const REQUEST_LIMIT = 65_536
+const CACHE_SETTINGS = ['off', '50', '100', '200']
+
+const isInt = (/** @type {string} */ s) => /^-?\d+$/.test(s)
+const isPid = (/** @type {string} */ s) => /^\d+$/.test(s) && Number(s) > 0
+
+/** @type {Record<string, (args: string[]) => boolean>} */
+const GRAMMAR = {
+  join: (a) => a.length === 2 && isPid(a[0]) && a[1] !== '',
+  leave: (a) => a.length === 1 && isPid(a[0]),
+  play: (a) => a.length === 0,
+  pause: (a) => a.length === 0,
+  next: (a) => a.length === 0,
+  status: (a) => a.length === 0,
+  quit: (a) => a.length === 0,
+  volume: (a) => a.length === 1 && isInt(a[0]),
+  playlist: (a) => a.length === 1 && isPlaylistValue(a[0]),
+  shuffle: (a) => a.length === 1 && (a[0] === 'on' || a[0] === 'off'),
+  cache: (a) => a.length === 1 && CACHE_SETTINGS.includes(a[0]),
+}
+
+/** @param {string} v */
+function isPlaylistValue(v) {
+  return v === 'default' || v.startsWith('lofijazz:') || /^https?:\/\/\S+$/i.test(v) || path.isAbsolute(v)
+}
+
+/**
+ * Checks one command of the control protocol.
+ *
+ * @param {readonly string[]} words - The command name and its arguments, for example `['volume', '50']`.
+ * @returns {{ cmd: string, args: string[] } | null} The command, or null when the syntax is wrong.
+ */
+export function parseCommand(words) {
+  const [cmd, ...args] = words
+  const check = Object.hasOwn(GRAMMAR, cmd ?? '') ? GRAMMAR[cmd] : undefined
+  return check && check(args) ? { cmd, args } : null
+}
+
+/**
+ * Sends one command to a daemon and waits for the one-line reply.
+ *
+ * @param {string} socketPath - The socket or pipe path of the daemon.
+ * @param {string} cmd - The command name.
+ * @param {string[]} args - The command arguments.
+ * @param {number} timeoutMs - The time to wait for the reply, in ms.
+ * @returns {Promise<{ down: true } | { down: false, ok: boolean, status?: any, code?: string }>} Never rejects; `down` is true when no valid reply comes.
+ */
+export function askDaemon(socketPath, cmd, args, timeoutMs) {
+  return new Promise((resolve) => {
+    let done = false
+    let buf = ''
+    const sock = net.connect(socketPath)
+    const finish = (/** @type {any} */ value) => {
+      if (done) return
+      done = true
+      clearTimeout(timer)
+      sock.destroy()
+      resolve(value)
+    }
+    const timer = setTimeout(() => finish({ down: true }), timeoutMs)
+    sock.setEncoding('utf8')
+    sock.on('connect', () => sock.write(`${JSON.stringify({ v: 1, cmd, args })}\n`))
+    sock.on('error', () => finish({ down: true }))
+    sock.on('close', () => finish({ down: true }))
+    sock.on('data', (chunk) => {
+      buf += chunk
+      const end = buf.indexOf('\n')
+      if (end < 0) return
+      try {
+        finish({ down: false, ...JSON.parse(buf.slice(0, end)) })
+      } catch {
+        finish({ down: true })
+      }
+    })
+  })
+}
+
+class LoadError extends Error {
+  /** @param {string} code @param {string} detail */
+  constructor(code, detail) {
+    super(detail)
+    this.code = code
+  }
+}
+
+/** @param {string} location @param {typeof fetch} fetchImpl @param {string} userAgent */
+async function fetchPlaylistText(location, fetchImpl, userAgent) {
+  let url = location
+  for (let hop = 0; hop <= LIMITS.redirects; hop++) {
+    const res = await fetchImpl(url, { redirect: 'manual', headers: { 'User-Agent': userAgent }, signal: AbortSignal.timeout(LIMITS.fetchMs) })
+    if (res.status >= 300 && res.status < 400) {
+      const next = new URL(res.headers.get('location') ?? '', url)
+      if (!/^https?:$/.test(next.protocol)) throw new LoadError('playlist-unreadable', `redirect to ${next.protocol}`)
+      url = next.href
+      continue
+    }
+    if (res.status !== 200) throw new LoadError('playlist-unreadable', `http ${res.status} for ${url}`)
+    return readLimited(res)
+  }
+  throw new LoadError('playlist-unreadable', `more than ${LIMITS.redirects} redirects for ${location}`)
+}
+
+/** @param {Response} res */
+async function readLimited(res) {
+  const chunks = []
+  let total = 0
+  for await (const chunk of /** @type {any} */ (res.body ?? [])) {
+    total += chunk.length
+    if (total > LIMITS.bytes) throw new LoadError('playlist-too-large', `over ${LIMITS.bytes} bytes`)
+    chunks.push(chunk)
+  }
+  return Buffer.concat(chunks).toString('utf8')
+}
+
+/** @param {string} file */
+function readPlaylistFile(file) {
+  if (fs.statSync(file).size > LIMITS.bytes) throw new LoadError('playlist-too-large', `${file} over ${LIMITS.bytes} bytes`)
+  return fs.readFileSync(file, 'utf8')
+}
+
+/** @param {string} location */
+function lastSegment(location) {
+  const parts = location.split(/[\\/]/).filter(Boolean)
+  return parts[parts.length - 1] ?? location
+}
+
+/**
+ * Loads one playlist value to a source and its entries.
+ *
+ * @param {string} value - A path, a URL, or `lofijazz:<name>`.
+ * @param {{ fetchImpl: typeof fetch, userAgent: string, lofijazzBase: string }} env - The fetch function and the fetch settings.
+ * @returns {Promise<{ source: { kind: string, id: string, title: string }, entries: any[], skipped: number } | { code: string, detail: string }>} The loaded list, or the error code and its detail.
+ */
+async function loadPlaylist(value, { fetchImpl, userAgent, lofijazzBase }) {
+  const src = sourceOf(value, lofijazzBase)
+  if (!src) return { code: 'playlist-unreadable', detail: `not a playlist source: ${value}` }
+  try {
+    const text = /^https?:\/\//i.test(src.location) ? await fetchPlaylistText(src.location, fetchImpl, userAgent) : readPlaylistFile(src.location)
+    const ext = path.extname(src.location.split(/[?#]/)[0]).toLowerCase()
+    const base = /^https?:\/\//i.test(src.location) ? src.location : path.dirname(src.location)
+    const parsed = parsePlaylist(text, { base, ext })
+    const title = parsed.title ?? lastSegment(src.location)
+    return { source: { kind: src.kind, id: src.id, title }, entries: parsed.entries, skipped: parsed.skipped }
+  } catch (/** @type {any} */ e) {
+    const code = typeof e?.code === 'string' && e.code.startsWith('playlist-') ? e.code : 'playlist-unreadable'
+    return { code, detail: `${src.id}: ${e?.message ?? e}` }
+  }
+}
+
+/** @param {number} pid */
+function pidAlive(pid) {
+  try {
+    process.kill(pid, 0)
+    return true
+  } catch (/** @type {any} */ e) {
+    return e?.code !== 'ESRCH'
+  }
+}
+
+/**
+ * Starts the daemon: listens on the socket and serves the commands of section 3.2 of the contract.
+ *
+ * @param {object} opts - The daemon options.
+ * @param {string} opts.dataDir - The plugin data folder (the daemon uses `<dataDir>/music`).
+ * @param {string} opts.socketPath - The socket or pipe path.
+ * @param {string} opts.playlist - The playlist value of the settings; `playlist default` restores it.
+ * @param {string} opts.cache - The cache setting: `off`, `50`, `100` or `200`.
+ * @param {number} opts.pruneMs - The time between two prune ticks, in ms.
+ * @param {string} opts.userAgent - The User-Agent of each fetch.
+ * @param {string} [opts.lofijazzBase] - The base URL of the lofijazz playlists.
+ * @param {string} [opts.coverBase] - The base URL of the site covers.
+ * @param {{ detect: Function, startTrack: Function, createCache: Function, artFor: Function, fetchImpl: typeof fetch }} opts.deps - The P2b modules and the fetch function.
+ * @returns {Promise<{ close: () => Promise<void>, closed: Promise<void>, ready: Promise<void>, owner: boolean }>} `owner` is false when another daemon already serves this socket.
+ * @remarks The daemon writes `state.json`, `daemon.log` and `daemon.lock` in the music folder.
+ */
+export async function startDaemon(opts) {
+  const dir = musicDir(opts.dataDir)
+  fs.mkdirSync(dir, { recursive: true })
+  const note = openLog(dir)
+  const hooks = { onEmpty: () => {} }
+  const engine = createEngine({ ...opts, dir, note, hooks })
+  const server = net.createServer()
+  const conns = new Set()
+  let stopped = false
+  let resolveClosed = () => {}
+  const closed = new Promise((resolve) => (resolveClosed = () => resolve(undefined)))
+  /** @type {NodeJS.Timeout | undefined} */
+  let timer
+
+  const shutdown = () =>
+    engine.enqueue(async () => {
+      if (stopped) return
+      stopped = true
+      clearInterval(timer)
+      await engine.release()
+      for (const c of conns) c.destroy()
+      await new Promise((resolve) => server.close(resolve))
+      fs.rmSync(opts.socketPath, { force: true })
+      fs.rmSync(path.join(dir, 'daemon.lock'), { force: true })
+      engine.persist()
+      resolveClosed()
+    })
+
+  const respond = async (/** @type {net.Socket} */ sock, /** @type {string} */ line) => {
+    let reply
+    let stop = false
+    try {
+      const req = JSON.parse(line)
+      const cmd = req?.v === 1 && Array.isArray(req.args) ? parseCommand([req.cmd, ...req.args]) : null
+      if (!cmd) reply = { ok: false, code: 'bad-command' }
+      else if (stopped) reply = { ok: false, code: 'stopping' }
+      else {
+        const result = await engine.dispatch(cmd.cmd, cmd.args)
+        stop = result.stop
+        reply = { ok: true, status: engine.status() }
+      }
+    } catch (/** @type {any} */ e) {
+      note('command-failed', e?.message ?? String(e))
+      reply = { ok: false, code: 'internal' }
+    }
+    sock.end(`${JSON.stringify(reply)}\n`, () => {
+      if (stop) void shutdown()
+    })
+  }
+
+  server.on('connection', (sock) => {
+    conns.add(sock)
+    sock.on('close', () => conns.delete(sock))
+    sock.on('error', () => {})
+    sock.setEncoding('utf8')
+    let buf = ''
+    sock.on('data', (chunk) => {
+      buf += chunk
+      if (buf.length > REQUEST_LIMIT) return void sock.destroy()
+      const end = buf.indexOf('\n')
+      if (end < 0) return
+      const line = buf.slice(0, end)
+      buf = ''
+      sock.removeAllListeners('data')
+      void respond(sock, line)
+    })
+  })
+
+  if (!(await listen(server, opts.socketPath))) {
+    return { close: async () => {}, closed: Promise.resolve(), ready: Promise.resolve(), owner: false }
+  }
+  if (process.platform !== 'win32') fs.chmodSync(opts.socketPath, 0o600)
+  fs.writeFileSync(path.join(dir, 'daemon.lock'), String(process.pid))
+  hooks.onEmpty = () => void shutdown()
+  timer = setInterval(() => engine.enqueue(() => engine.tick()), opts.pruneMs)
+  return { close: shutdown, closed, ready: engine.ready, owner: true }
+}
+
+/** @param {net.Server} server @param {string} socketPath */
+async function listen(server, socketPath) {
+  const once = () =>
+    new Promise((resolve, reject) => {
+      server.once('error', reject)
+      server.listen(socketPath, () => {
+        server.off('error', reject)
+        resolve(undefined)
+      })
+    })
+  try {
+    await once()
+    return true
+  } catch (/** @type {any} */ e) {
+    if (e?.code !== 'EADDRINUSE') throw e
+  }
+  const probe = await askDaemon(socketPath, 'status', [], 1000)
+  if (!probe.down) return false
+  fs.rmSync(socketPath, { force: true })
+  await once()
+  return true
+}
+
+/**
+ * The player state machine. One queue runs every change in order; `status` reads without the queue.
+ *
+ * @param {any} ctx - The options of startDaemon, plus `dir` and `note`.
+ */
+function createEngine(ctx) {
+  const { dir, note, deps, userAgent } = ctx
+  const settingPlaylist = ctx.playlist || DEFAULT_PLAYLIST
+  const lofijazzBase = ctx.lofijazzBase ?? DEFAULT_LOFIJAZZ_BASE
+  const coverBase = ctx.coverBase ?? DEFAULT_COVER_BASE
+  const loadEnv = { fetchImpl: deps.fetchImpl, userAgent, lofijazzBase }
+  const saved = loadState(dir)
+  const startedAt = Date.now()
+  const cache = deps.createCache({ dir: path.join(dir, 'cache'), capBytes: capBytes(ctx.cache), userAgent, fetchImpl: deps.fetchImpl, log: (/** @type {string} */ line) => note('cache', line) })
+
+  /** @type {Map<number, string>} */
+  const pids = new Map(saved.pids.map((r) => [r.pid, r.session]))
+  let joinedOnce = pids.size > 0
+  let volume = saved.volume ?? DEFAULT_VOLUME
+  let shuffle = false
+  let bins = null
+  let errorCode = /** @type {string | null} */ (null)
+  let source = { kind: 'playlist', id: settingPlaylist, title: lastSegment(settingPlaylist) }
+  /** @type {any[]} */
+  let entries = []
+  /** @type {number[]} */
+  let order = []
+  let pos = 0
+  let handle = /** @type {any} */ (null)
+  let current = /** @type {{ entry: any, index: number, source: string } | null} */ (null)
+  let state = 'idle'
+  let art = null
+  let failures = 0
+  let trackToken = 0
+  let tail = Promise.resolve()
+
+  /** @template T @param {() => Promise<T>} fn @returns {Promise<T>} */
+  const enqueue = (fn) => {
+    const run = tail.then(fn)
+    tail = run.then(() => {}, () => {})
+    return run
+  }
+
+  const persist = () => {
+    try {
+      saveState(dir, { v: 1, volume, pids: [...pids].map(([pid, session]) => ({ pid, session })) })
+    } catch (/** @type {any} */ e) {
+      note('state-write', e?.message ?? String(e))
+    }
+  }
+
+  const ensureBackend = () => {
+    if (bins) return true
+    const found = deps.detect(process.env.PATH ?? '', process.platform)
+    if (found.bins) {
+      bins = found.bins
+      if (errorCode === 'no-backend') errorCode = null
+      return true
+    }
+    errorCode = 'no-backend'
+    note('no-backend', `missing ${found.missing.join(', ')}`)
+    return false
+  }
+
+  const reorder = () => {
+    order = orderOf(entries.length, shuffle)
+    pos = current ? Math.max(0, order.indexOf(current.index)) : 0
+  }
+
+  const releaseHandle = async () => {
+    trackToken++
+    const old = handle
+    handle = null
+    if (old) await old.stop()
+  }
+
+  const wrap = (/** @type {number} */ p) => (order.length ? (p + 1) % order.length : 0)
+
+  /** @param {number} p */
+  const beginTrack = async (p) => {
+    await releaseHandle()
+    pos = p
+    const index = order[p]
+    const entry = entries[index]
+    const token = trackToken
+    const lofijazz = source.kind === 'lofijazz'
+    const playSource = lofijazz ? cache.sourceFor(entry.url) : entry.url
+    current = { entry, index, source: playSource }
+    art = null
+    errorCode = null
+    handle = deps.startTrack({ bins, source: playSource, isLive: entry.isLive, volume, onEnd: (/** @type {any} */ end) => void enqueue(() => onTrackEnd(token, end)) })
+    state = 'playing'
+    void deps
+      .artFor({ bins, artDir: path.join(dir, 'art'), url: entry.url, input: playSource, coverBase, userAgent, fetchImpl: deps.fetchImpl })
+      .then((/** @type {any} */ found) => {
+        if (token === trackToken) art = found
+      })
+      .catch((/** @type {any} */ e) => note('art-failed', e?.message ?? String(e)))
+    if (lofijazz) {
+      void cache.prefetch(entries[order[wrap(p)]].url, [playSource]).then((/** @type {any} */ r) => {
+        if (r.kind === 'failed' && token === trackToken) errorCode = r.code
+      })
+    }
+  }
+
+  /** @param {number} token @param {any} end */
+  const onTrackEnd = async (token, end) => {
+    if (token !== trackToken) return
+    handle = null
+    if (end.kind === 'ended') {
+      failures = 0
+      return beginTrack(wrap(pos))
+    }
+    failures++
+    note('track-failed', `child=${end.child} code=${end.code} signal=${end.signal} count=${failures}`)
+    if (failures < MAX_FAILURES) return beginTrack(wrap(pos))
+    failures = 0
+    state = 'idle'
+    current = null
+    art = null
+    errorCode = 'track-failed'
+  }
+
+  /** @param {string} value */
+  const replaceSource = async (value) => {
+    const loaded = await loadPlaylist(value === 'default' ? settingPlaylist : value, loadEnv)
+    if (!('source' in loaded)) {
+      errorCode = loaded.code
+      note(loaded.code, loaded.detail)
+      return false
+    }
+    if (loaded.skipped > 0) note('playlist-skipped', `${loaded.skipped} entries skipped in ${loaded.source.id}`)
+    const wasPlaying = state === 'playing'
+    await releaseHandle()
+    source = loaded.source
+    entries = loaded.entries
+    current = null
+    art = null
+    pos = 0
+    state = 'idle'
+    errorCode = null
+    reorder()
+    if (wasPlaying && ensureBackend()) await beginTrack(0)
+    return true
+  }
+
+  const play = async () => {
+    if (state === 'playing') return
+    if (state === 'paused') {
+      handle.resume()
+      state = 'playing'
+      return
+    }
+    if (!ensureBackend()) return
+    if (!entries.length && !(await replaceSource('default'))) return
+    failures = 0
+    await beginTrack(pos)
+  }
+
+  const next = async () => {
+    if (state === 'idle') return
+    failures = 0
+    await beginTrack(wrap(pos))
+  }
+
+  const setVolume = (/** @type {string} */ raw) => {
+    volume = clampVolume(Number(raw))
+    handle?.setVolume(volume)
+    persist()
+  }
+
+  const setCache = async (/** @type {string} */ setting) => {
+    const result = await cache.setCap(capBytes(setting), current ? [current.source] : [])
+    if (result.kind === 'failed') errorCode = result.code
+  }
+
+  const join = (/** @type {string[]} */ [pid, session]) => {
+    pids.set(Number(pid), session)
+    joinedOnce = true
+    prune()
+    persist()
+  }
+
+  const prune = () => {
+    for (const pid of [...pids.keys()]) if (!pidAlive(pid)) pids.delete(pid)
+  }
+
+  const mayStop = () => pids.size === 0 && (joinedOnce || Date.now() - startedAt > EMPTY_GRACE_MS)
+
+  /** @type {Record<string, (args: string[]) => any>} */
+  const commands = {
+    join: (a) => join(a),
+    play,
+    pause: () => {
+      if (state !== 'playing') return
+      handle.pause()
+      state = 'paused'
+    },
+    next,
+    volume: (a) => setVolume(a[0]),
+    playlist: (a) => replaceSource(a[0]),
+    shuffle: (a) => {
+      shuffle = a[0] === 'on'
+      reorder()
+    },
+    cache: (a) => setCache(a[0]),
+    leave: (a) => {
+      pids.delete(Number(a[0]))
+      persist()
+      return { stop: mayStop() }
+    },
+    quit: () => ({ stop: true }),
+    status: () => {},
+  }
+
+  /** @param {string} cmd @param {string[]} args @returns {Promise<{ stop: boolean }>} */
+  const dispatch = (cmd, args) =>
+    enqueue(async () => {
+      const result = await commands[cmd](args)
+      return { stop: result?.stop === true }
+    })
+
+  const status = () => ({
+    v: 1,
+    state,
+    sessions: pids.size,
+    source: { id: source.id, kind: source.kind, title: source.title, tracks: entries.length },
+    track: current && handle ? { index: current.index, title: current.entry.title, artist: current.entry.artist, durationSec: current.entry.durationSec, positionSec: Math.floor(handle.positionSec()), isLive: current.entry.isLive } : null,
+    volume,
+    shuffle,
+    credit: current ? creditFor(current.entry.url) : null,
+    art,
+    error: errorCode ? errorOf(errorCode, process.platform) : null,
+  })
+
+  ensureBackend()
+  const ready = enqueue(async () => {
+    const loaded = await loadPlaylist(settingPlaylist, loadEnv)
+    if (!('source' in loaded)) {
+      errorCode = errorCode ?? loaded.code
+      return note(loaded.code, loaded.detail)
+    }
+    source = loaded.source
+    entries = loaded.entries
+    reorder()
+  })
+
+  return {
+    enqueue,
+    dispatch,
+    status,
+    persist,
+    ready,
+    tick: async () => {
+      prune()
+      persist()
+      if (mayStop()) ctx.hooks.onEmpty()
+    },
+    release: releaseHandle,
+  }
+}
