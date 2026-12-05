@@ -409,6 +409,12 @@ describe("a cd to a folder that is not there", () => {
   test("a cd that repeats a missing folder does not make it known", () => {
     assert.deepEqual(dirsOf("cd /nope; cd /nope; p"), [null]);
   });
+  // Found by a fuzz oracle (T-20261202-3f1e): the mkdir did not run, so it made neither /nope/new nor /nope.
+  test("a maker step after a cd to a missing folder makes nothing", () => {
+    assert.deepEqual(dirsOf("cd /nope && mkdir new; cd /nope; p"), [null]);
+    assert.deepEqual(dirsOf("cd /nope && mkdir new; cd /nope/new; p"), [null]);
+    assert.deepEqual(dirsOf("cd /nope && git init n; cd /nope; p"), [null]);
+  });
 });
 
 describe("a cd that the shell can skip", () => {

@@ -436,6 +436,7 @@ class Walker {
     this.steps = [];
     this.made = new Map();
     this.namedSteps = 0;
+    this.notRun = new Set();
     this.vars = new Map();
     this.isVarsOff = false;
   }
@@ -512,6 +513,7 @@ class Walker {
     const words = this.resolvedWords(command);
     const env = Object.fromEntries(own.map(({ raw, value }) => [raw.match(/^\w+/)[0], value === null ? null : value.replace(ASSIGNMENT, "")]));
     this.track(tokens, own, command, after);
+    if (this.list.isGone) this.notRun.add(this.steps.length);
     this.steps.push({ words, env, raw: tokens.map((t) => t.raw).join(" "), dir: this.isBlind ? null : this.dir });
     if (CHANGES.has(words[0])) this.change(words, after);
     else this.list.isOnlyCd = false;
@@ -583,9 +585,12 @@ class Walker {
     this.markChange(this.list);
   }
 
-  /** Whether an earlier step of the command makes the folder: a step of the maker table. */
+  /**
+   * Whether an earlier step of the command makes the folder: a step of the maker table. A step after a `cd` to a
+   * missing folder in its list does not run, so it makes nothing.
+   */
   isMade(dir) {
-    for (; this.namedSteps < this.steps.length; this.namedSteps++) this.addMade(this.steps[this.namedSteps]);
+    for (; this.namedSteps < this.steps.length; this.namedSteps++) if (!this.notRun.has(this.namedSteps)) this.addMade(this.steps[this.namedSteps]);
     const parts = folderPartsOf(dir);
     return parts.length > 0 && parts.reduce((node, part) => node?.get(part), this.made) !== undefined;
   }
