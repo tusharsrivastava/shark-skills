@@ -1013,12 +1013,14 @@ const mainRefOf = (project) => MAIN_REFS.find((ref) => git(project.root, ["rev-p
 /**
  * The last bench run on the source code as it is now (the product bench, D-20261203-ba14): `passed`, and `failed`, the
  * count of its cases that did not pass, or null when no run tested this code. The result names the source
- * fingerprint, not a commit: a commit of the result file changes no source (T-20261203-7f07).
+ * fingerprint, not a commit: a commit of the result file changes no source (T-20261203-7f07). A result with `skip`, a
+ * pattern of test files, leaves those files out of the fingerprint (D-20261205-dd5f).
  */
 function benchOf(project) {
   try {
     const r = JSON.parse(readFileSync(join(project.root, BENCH_RESULT), "utf8"));
-    if (r.code !== sourceFingerprint(project)) return { passed: false, failed: null };
+    const skip = typeof r.skip === "string" ? new RegExp(r.skip) : null;
+    if (r.code !== sourceFingerprint(project, skip)) return { passed: false, failed: null };
     if (r.passed === true) return { passed: true, failed: null };
     const failed = (r.cases ?? []).filter((c) => !c.passed).length + (r.missing ?? []).length;
     return { passed: false, failed };
@@ -1240,9 +1242,17 @@ function settleBackground(project) {
 /**
  * A fingerprint of the source code as it is in the working tree: each source file with its blob id. It is the same
  * before and after a commit or a `git add`, and the same for a text file that changes. Null outside a git repository.
+ * `skip`: a pattern of the paths to leave out, or null for none.
  */
-function sourceFingerprint(project) {
+function sourceFingerprint(project, skip = null) {
   if (!project.gitDir) return null;
+  const blobs = workingBlobs(project);
+  if (skip) for (const path of [...blobs.keys()]) if (skip.test(path)) blobs.delete(path);
+  return fingerprintOf(blobs);
+}
+
+/** Each source file of the working tree with its blob id: the index, with the edited and new files as they are now. */
+function workingBlobs(project) {
   const list = (args) => listed(project, args);
   const blobs = stagedBlobs(project);
   const edited = [...list(["diff", "--name-only", "-z"]), ...list(["ls-files", "--others", "--exclude-standard", "-z"])].filter(isSource);
@@ -1250,11 +1260,14 @@ function sourceFingerprint(project) {
   const present = [...new Set(edited)].filter((p) => existsSync(join(project.root, p)));
   const ids = present.length ? (git(project.root, ["hash-object", "--stdin-paths"], { input: present.join("\n") }) ?? "").trim().split("\n") : [];
   present.forEach((p, i) => blobs.set(p, ids[i]));
-  return fingerprintOf(blobs);
+  return blobs;
 }
 
-/** The source fingerprint of a project, for a record that must name the code it tested (bench/record.mjs). Null outside git. */
-export const codeFingerprint = (project) => sourceFingerprint(project);
+/**
+ * The source fingerprint of a project, for a record that must name the code it tested (bench/record.mjs). Null outside git.
+ * `skip`: a pattern of the paths to leave out, or null for none.
+ */
+export const codeFingerprint = (project, skip = null) => sourceFingerprint(project, skip);
 
 const runFields = ({ name, command = name, passed, failed, cut, failing, exit, at, ms, code }) => ({
   command, passed, failed, ...(cut ? { cut } : {}), ...(cut || failing ? { failing } : {}), ...(exit ? { exit } : {}), at, ...(ms === undefined ? {} : { ms }), code,
