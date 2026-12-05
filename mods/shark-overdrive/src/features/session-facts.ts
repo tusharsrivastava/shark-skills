@@ -1,3 +1,5 @@
+import type { PlayerAnswer } from '../kit/player'
+
 /** The session facts that the events set and that the status line and the side panel read. */
 export const facts = {
   operatorOn: false,
@@ -5,6 +7,8 @@ export const facts = {
   sharkAgents: 0,
   working: false,
   needsYou: null as string | null,
+  /** The music player: `null` when the setting is off, else its settings and the last answer of the player. */
+  music: null as null | { playlist: string; cache: string; answer: PlayerAnswer | null },
 }
 
 /** Gives the mode word of the status line and the panel header. */

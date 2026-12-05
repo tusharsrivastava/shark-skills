@@ -7,6 +7,7 @@ import { chartCells, sparkText } from '../../ui/braille'
 import type { Icons } from '../../ui/icons'
 import { ACCENT, AMBER, CORAL, MUTED } from '../../ui/palette'
 import { rowButton, rowHover, type El, type PanelSpec } from '../../ui/panel'
+import { musicPart, type MusicData } from './music'
 import type { RenderChildren } from 'claude-code'
 import type { Activity, Board, Ship, TestRun } from '../../../types'
 
@@ -46,6 +47,8 @@ type SessionData = {
   sonar: RenderChildren
   refresh: RenderChildren
   onShip?: () => void
+  /** The music part; none when the `music` setting is off. */
+  music?: MusicData
 }
 
 const GATE_COLOUR = { green: ACCENT, red: CORAL, stale: AMBER, none: AMBER } as const
@@ -157,6 +160,7 @@ export function sessionPanel(el: El, I: Icons, d: SessionData): PanelSpec {
         {gateLine(el, I, d)}
         {changedLine(el, I, d.board)}
         {next}
+        {d.music === undefined ? null : musicPart(el, d.music)}
       </Box>
     ),
   }

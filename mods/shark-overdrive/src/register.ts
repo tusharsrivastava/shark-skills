@@ -12,6 +12,7 @@ import { makeColors } from './make-colors.js'
 import { operatorMarked, watchMarker } from './features/status/operator'
 import { registerStatus, startTips, type StatusLineMode } from './features/status/register'
 import { registerAgents } from './features/agents/register'
+import { registerMusic, startMusic } from './features/music/register'
 
 /**
  * Registers the shark-overdrive features: the desktop theme, the status line, the spinner words, the tips,
@@ -75,7 +76,9 @@ export function register(on: On, options: PluginOptions) {
   registerSettings(on, options)
   if (cfg.renderDiagrams) registerDiagrams(on, cfg.icons)
   registerReader(on, cfg.icons, cfg.reader, cfg.readerShowFiles)
-  registerBoard(on, cfg.layout, cfg.panesOnStartup, parseSections(cfg.dockSections), cfg.icons)
+  registerBoard(on, cfg.layout, cfg.panesOnStartup, parseSections(cfg.dockSections), cfg.icons, cfg.reader)
+  if (cfg.music) registerMusic(on, cfg.musicPlaylist, cfg.musicCache)
+  else facts.music = null
 
   on('session.start', async ($, e, next) => {
     try {
@@ -95,6 +98,7 @@ export function register(on: On, options: PluginOptions) {
     await startBoard($)
     await startReader($, cfg.readerShowFiles)
     await startTips($)
+    await startMusic($, e.isInteractive)
     facts.operatorOn = facts.manualOperator === await $.session.id() || await operatorMarked($)
     watchMarker($)
     void refreshBoardIfOpen($)
