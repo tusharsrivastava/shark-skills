@@ -2,6 +2,7 @@
 
 export const BYTE_RATE = 176_400
 export const LEAD_SEC = 0.4
+export const SILENCE_LEAD_SEC = 0.1
 
 const FRAME_BYTES = 4
 const EPSILON = 1e-6

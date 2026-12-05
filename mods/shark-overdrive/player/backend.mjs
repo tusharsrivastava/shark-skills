@@ -2,7 +2,7 @@
 import { spawn } from 'node:child_process'
 import { accessSync, constants } from 'node:fs'
 import { delimiter, join } from 'node:path'
-import { BYTE_RATE, allowedBytes, scaleSamples } from './pcm.mjs'
+import { LEAD_SEC, SILENCE_LEAD_SEC, allowedBytes, scaleSamples } from './pcm.mjs'
 
 /** @typedef {{ ffmpeg: string, ffplay: string }} Bins  absolute paths of the two programs */
 /** @typedef {{ kind: 'ended' } | { kind: 'failed', child: 'ffmpeg' | 'ffplay', code: number | null, signal: string | null }} TrackEnd */
@@ -87,7 +87,7 @@ function terminate(/** @type {Proc} */ proc) {
 }
 
 /**
- * Starts ffmpeg and ffplay for one entry and paces the PCM between them. The audio clock starts at the first write.
+ * Starts ffmpeg and ffplay for one entry and paces the PCM between them. The audio clock starts at the first write. A pause feeds silence to ffplay.
  * @param {{ bins: Bins, source: string, isLive: boolean, volume: number, onEnd: (end: TrackEnd) => void, now?: () => number }} opts
  *   source: an http(s) URL or an absolute file path; volume: integer 0..100; now: monotonic ms
  * @returns {TrackHandle}
@@ -101,6 +101,7 @@ export function startTrack({ bins, source, isLive, volume, onEnd, now = () => pe
   let started = false
   let clockBaseMs = 0
   let clockSinceMs = 0
+  let outputSinceMs = 0
   let written = 0
   let queued = 0
   /** @type {Buffer[]} */
@@ -173,11 +174,14 @@ export function startTrack({ bins, source, isLive, volume, onEnd, now = () => pe
     retire(player)
     stdinClosed = false
     player = startPlayer()
-    written = Math.floor((atSec * BYTE_RATE) / 4) * 4
+    written = 0
+    outputSinceMs = now()
     restartDecoder(isLive ? 0 : atSec)
   }
 
   const clockMs = () => clockBaseMs + (started && !paused ? now() - clockSinceMs : 0)
+
+  const outputSec = () => (started ? (now() - outputSinceMs) / 1000 : 0)
 
   function take(/** @type {number} */ n) {
     const parts = []
@@ -202,14 +206,24 @@ export function startTrack({ bins, source, isLive, volume, onEnd, now = () => pe
     if (!started) {
       started = true
       clockSinceMs = now()
+      outputSinceMs = clockSinceMs
     }
     written += n
     player.child.stdin?.write(currentVolume === 100 ? chunk : scaleSamples(chunk, currentVolume))
   }
 
+  function feedSilence() {
+    if (!started || stdinClosed) return
+    const room = allowedBytes(outputSec() - (LEAD_SEC - SILENCE_LEAD_SEC)) - written
+    if (room <= 0) return
+    written += room
+    player.child.stdin?.write(Buffer.alloc(room))
+  }
+
   function pump() {
-    if (paused || stopped || finished) return
-    const room = allowedBytes(clockMs() / 1000) - written
+    if (stopped || finished) return
+    if (paused) return feedSilence()
+    const room = allowedBytes(outputSec()) - written
     const n = Math.min(queued - (queued % 4), room)
     if (n > 0) feed(n)
     if (queued <= READ_AHEAD_BYTES) decoder.child.stdout?.resume()
@@ -251,8 +265,8 @@ export function startTrack({ bins, source, isLive, volume, onEnd, now = () => pe
 
 /**
  * @typedef {object} TrackHandle
- * @property {() => void} pause            stops the writes and the audio clock at once; a second call does nothing
- * @property {() => void} resume           restarts the writes and the clock; after a pause of more than 30 s it starts ffmpeg (at the position) and ffplay again; isLive: restarts ffmpeg and drops the unwritten PCM
+ * @property {() => void} pause            stops the audio and the audio clock at once and feeds silence to ffplay; a second call does nothing
+ * @property {() => void} resume           restarts the audio and the clock; after a pause of more than 30 s it starts ffmpeg (at the position) and ffplay again; isLive: restarts ffmpeg and drops the unwritten PCM
  * @property {(volume: number) => void} setVolume  integer 0..100; applies from the next write
  * @property {() => number} positionSec    the audio clock in seconds, a float
  * @property {() => Promise<void>} stop    SIGTERM both children, SIGKILL after 1000 ms; a second call gives the same promise

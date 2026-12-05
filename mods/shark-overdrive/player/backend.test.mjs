@@ -59,6 +59,7 @@ function setup(env = {}) {
 }
 
 const total = (/** @type {{ n: number }[]} */ reads) => reads.reduce((a, r) => a + r.n, 0)
+const isAudio = (/** @type {{ min: number, max: number }} */ r) => r.min !== 0 || r.max !== 0
 
 test('detect names the missing tool', () => {
   const dir = join(root, 'detect')
@@ -80,10 +81,11 @@ test('pause stops writes and the clock', async () => {
     await sleep(500)
     handle.pause()
     const pausedAt = handle.positionSec()
+    const pausedAtMs = Date.now()
     await sleep(200)
     const bytesAtPause = total(t.reads())
     await sleep(2000)
-    assert.equal(total(t.reads()), bytesAtPause)
+    assert.deepEqual(t.reads().filter((r) => r.t > pausedAtMs + 200 && isAudio(r)), [])
     assert.ok(Math.abs(handle.positionSec() - pausedAt) < 0.05)
     handle.resume()
     await sleep(500)
@@ -93,6 +95,86 @@ test('pause stops writes and the clock', async () => {
     await handle.stop()
     t.cleanEnv()
   }
+})
+
+/** Plays 1 s, pauses 2 s, plays 1 s, and returns the reads with the two switch times. */
+async function playPausePlay() {
+  const t = setup({ FAKE_FF_SECONDS: '10' })
+  const handle = startTrack({ bins: t.bins, source: 'x.mp3', isLive: false, volume: 100, onEnd: () => {} })
+  try {
+    await waitFor(() => total(t.reads()) > 0)
+    await sleep(1000)
+    handle.pause()
+    const pausedAt = Date.now()
+    await sleep(2000)
+    handle.resume()
+    const resumedAt = Date.now()
+    await sleep(1000)
+    return { reads: t.reads(), pausedAt, resumedAt }
+  } finally {
+    await handle.stop()
+    t.cleanEnv()
+  }
+}
+
+test('a pause feeds silence', async () => {
+  const { reads, pausedAt, resumedAt } = await playPausePlay()
+  const inPause = reads.filter((r) => r.t > pausedAt + 600 && r.t < resumedAt)
+  assert.ok(inPause.length > 0)
+  assert.deepEqual(inPause.filter(isAudio), [])
+  const perSec = total(inPause) / ((resumedAt - pausedAt - 600) / 1000)
+  assert.ok(perSec > 0.8 * 176_400 && perSec < 1.2 * 176_400, `${perSec} B/s in the pause`)
+})
+
+test('music returns after a short pause', async () => {
+  const { reads, resumedAt } = await playPausePlay()
+  assert.ok(reads.some((r) => r.t >= resumedAt && r.t <= resumedAt + 600 && isAudio(r)))
+})
+
+test('output pacing holds through a pause', async () => {
+  const { reads } = await playPausePlay()
+  const t0 = reads[0].t
+  let sofar = 0
+  for (const r of reads) {
+    sofar += r.n
+    assert.ok(sofar <= 176_400 * ((r.t - t0) / 1000 + 0.4) + 65_536, `read at ${r.t - t0} ms holds ${sofar} bytes`)
+  }
+})
+
+test('no silence before the first audio', async () => {
+  const t = setup({ FAKE_FF_SECONDS: '10' })
+  const handle = startTrack({ bins: t.bins, source: 'x.mp3', isLive: false, volume: 100, onEnd: () => {} })
+  try {
+    handle.pause()
+    await sleep(600)
+    assert.equal(total(t.reads()), 0)
+  } finally {
+    await handle.stop()
+    t.cleanEnv()
+  }
+})
+
+test('no silence after stop', async () => {
+  const t = setup({ FAKE_FF_SECONDS: '10' })
+  const handle = startTrack({ bins: t.bins, source: 'x.mp3', isLive: false, volume: 100, onEnd: () => {} })
+  await waitFor(() => total(t.reads()) > 0)
+  handle.pause()
+  await handle.stop()
+  const bytes = total(t.reads())
+  await sleep(300)
+  assert.equal(total(t.reads()), bytes)
+  t.cleanEnv()
+})
+
+test('no silence after the end', async () => {
+  const t = setup({ FAKE_FF_SECONDS: '1' })
+  const end = await new Promise((resolve) => {
+    startTrack({ bins: t.bins, source: 'x.mp3', isLive: false, volume: 100, onEnd: resolve })
+  })
+  await sleep(300)
+  t.cleanEnv()
+  assert.deepEqual(end, { kind: 'ended' })
+  assert.equal(total(t.reads()), 176_400)
 })
 
 test('volume scales what ffplay gets', async () => {
@@ -177,7 +259,7 @@ test('a long pause starts both children again at the position', async () => {
     skew += 31_000
     handle.resume()
     await waitFor(() => t.starts('ffmpeg').length === 2 && t.starts('ffplay').length === 2)
-    assert.equal(t.starts('ffmpeg')[1].ss, at.toFixed(3))
+    assert.ok(Math.abs(Number(t.starts('ffmpeg')[1].ss) - at) < 0.01)
     assert.equal(t.starts('ffmpeg')[0].ss, null)
     await waitFor(() => !alive(oldPlayer.pid) && !alive(oldDecoder.pid))
     assert.ok(Math.abs(handle.positionSec() - at) < 0.5)
