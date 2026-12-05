@@ -114,15 +114,14 @@ async function readPaneData($: Engine, state: PaneState): Promise<PaneData> {
   return { ...state, look, model, art: await musicArt($) }
 }
 
-/** Chooses how the album art is drawn, and reads its pixels when half blocks need them. The last file read stays in memory. */
+/** Chooses how the album art is drawn, and reads its pixels for the quadrants and for the mood. The last file read stays in memory. */
 async function musicArt($: Engine): Promise<ArtDraw | null> {
   if (facts.music === null) return null
   const art = musicView(facts.music.answer).art
   if (art === null) return null
   const pictures = picturesAllowed(readerMode, (await $.env.get('TERM_PROGRAM')) ?? '', (await $.env.get('TERM')) ?? '')
-  if (pictures) return artDraw(art, true, null)
   if (artPixels?.path !== art.rgba || artPixels.pixels === null) artPixels = { path: art.rgba, pixels: await playerArtPixels($, art.rgba) }
-  return artDraw(art, false, artPixels.pixels)
+  return artDraw(art, pictures, artPixels.pixels)
 }
 
 /** Does what a music key does for the last answer, then keeps the new answer and draws it. */

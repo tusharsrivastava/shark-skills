@@ -4,6 +4,7 @@ import { CORAL, MUTED, STEEL, TRACK, VIOLET } from '../src/ui/palette'
 
 const START = { cwd: '/w', surface: 'terminal', isInteractive: true } as const
 const ON = { options: { music: true } }
+const TYPESET = { options: { music: true, reader: 'typeset' } }
 const TEXT = { options: { music: true, reader: 'text' } }
 const RGBA = '/data/music/art/night.rgba'
 const ART = { png: '/data/music/art/night.png', rgba: RGBA, album: 'night' }
@@ -85,6 +86,15 @@ describe('the music part draws layout B', () => {
   test('narrow row keeps icon and time', TEXT, async ($, on) => {
     const ui = await board($, on, () => ok(status({ art: ART })), { ...PANE, props: { ...PANE.props, bodyColumns: 24 } })
     expect((await row(ui, PROGRESS))?.text).toBe('▶  1:05 / 1:53')
+    await ui.unmount()
+  })
+
+  test('picture terminal mood follows the art', TYPESET, async ($, on) => {
+    const ui = await board($, on, () => ok(status({ art: ART })))
+    expect(await ui.find({ type: 'Image' })).toBeDefined()
+    const full = await ui.findAll({ type: 'Text', text: /^▰$/ })
+    expect(full).toHaveLength(7)
+    expect(full.every(t => t.props.color !== VIOLET)).toBe(true)
     await ui.unmount()
   })
 

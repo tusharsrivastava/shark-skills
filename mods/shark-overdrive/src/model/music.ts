@@ -69,8 +69,8 @@ export function musicView(answer: PlayerAnswer | null): MusicView {
   }
 }
 
-/** The art as the pane draws it: the PNG as an `Image`, or the 16 x 8 pixels as quadrants. */
-export type ArtDraw = { kind: 'image'; png: string } | { kind: 'blocks'; pixels: Uint8Array }
+/** The art as the pane draws it: the PNG as an `Image`, or the 16 x 8 pixels as quadrants. Both carry the pixels that give the mood. */
+export type ArtDraw = { kind: 'image'; png: string; pixels: Uint8Array | null } | { kind: 'blocks'; pixels: Uint8Array }
 
 /**
  * Chooses how to draw the art: an `Image` where pictures may go out, else quadrants from the pixels, else no art.
@@ -81,7 +81,7 @@ export type ArtDraw = { kind: 'image'; png: string } | { kind: 'blocks'; pixels:
  */
 export function artDraw(art: MusicView['art'], pictures: boolean, pixels: Uint8Array | null): ArtDraw | null {
   if (art === null) return null
-  if (pictures) return { kind: 'image', png: art.png }
+  if (pictures) return { kind: 'image', png: art.png, pixels }
   return pixels === null ? null : { kind: 'blocks', pixels }
 }
 

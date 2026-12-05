@@ -128,7 +128,7 @@ const textWidth = (d: MusicData) => d.width - (d.art === null ? 0 : ART_COLUMNS 
 function rows(el: El, d: MusicData): RenderChildren {
   const { Box } = el
   const { status } = d.view
-  const mood = moodColour(d.art?.kind === 'blocks' ? d.art.pixels : null)
+  const mood = moodColour(d.art?.pixels ?? null)
   return (
     <Box key="music-rows" flexDirection="column" flexGrow={1} flexShrink={1} overflow="hidden">
       {status === null ? plainRows(el, d) : statusRows(el, d, status, mood)}
