@@ -37,6 +37,7 @@ describe("the ship state", () => {
       [{ missing: 1 }, { id: "missing", text: "missing features", count: 1, unjudged: 0 }],
       [{ unjudged: 4 }, { id: "missing", text: "missing features", count: 4, unjudged: 4 }],
       [{ benchPassed: false }, { id: "bench", text: "not bench tested" }],
+      [{ benchPassed: false, benchFailed: 3 }, { id: "bench", text: "bench failed", count: 3 }],
       [{ mainTagged: false }, { id: "tag", text: "main not tagged" }],
     ];
     for (const [facts, factor] of cases) assert.deepEqual(ship(facts).firstFactor, factor, factor.id);

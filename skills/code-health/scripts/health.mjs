@@ -1011,15 +1011,19 @@ const SHIP_CHECK_MS = 120_000;
 const mainRefOf = (project) => MAIN_REFS.find((ref) => git(project.root, ["rev-parse", "--verify", "-q", `${ref}^{commit}`])) ?? null;
 
 /**
- * Whether the last bench run passed on the source code as it is now (the product bench, D-20261203-ba14). The result
- * names the source fingerprint, not a commit: a commit of the result file changes no source (T-20261203-7f07).
+ * The last bench run on the source code as it is now (the product bench, D-20261203-ba14): `passed`, and `failed`, the
+ * count of its cases that did not pass, or null when no run tested this code. The result names the source
+ * fingerprint, not a commit: a commit of the result file changes no source (T-20261203-7f07).
  */
-function isBenchPassed(project) {
+function benchOf(project) {
   try {
     const r = JSON.parse(readFileSync(join(project.root, BENCH_RESULT), "utf8"));
-    return r.passed === true && r.code === sourceFingerprint(project);
+    if (r.code !== sourceFingerprint(project)) return { passed: false, failed: null };
+    if (r.passed === true) return { passed: true, failed: null };
+    const failed = (r.cases ?? []).filter((c) => !c.passed).length + (r.missing ?? []).length;
+    return { passed: false, failed };
   } catch {
-    return false;
+    return { passed: false, failed: null };
   }
 }
 
@@ -1052,13 +1056,15 @@ function shipFacts(project, main) {
   if (check) return { check };
   const { tasks } = readTasks(project.root);
   const items = missingItems(tasks);
+  const bench = benchOf(project);
   return {
     quality: qualityOf(project),
     defects: openTasks(tasks, "queue").length,
     missing: items.filter((t) => t.release === "blocks").length,
     unjudged: items.filter((t) => t.release === null).length,
     items,
-    benchPassed: isBenchPassed(project),
+    benchPassed: bench.passed,
+    benchFailed: bench.failed,
     mainTagged: git(project.root, ["describe", "--tags", "--exact-match", ...VERSION_TAG, main]) !== null,
   };
 }
