@@ -1,6 +1,7 @@
 /** The music part of the SESSION block: the art on the left, the rows of the player on the right. */
-import { pixelHex, type ArtDraw, type MusicKey, type MusicView } from '../../model/music'
-import { AMBER, MUTED } from '../../ui/palette'
+import { creditSegs, luminance, meanColour, progressSegs, quadrantCell, titleSegs, volumeSegs, type ArtDraw, type MusicKey, type MusicView, type Seg, type Tone } from '../../model/music'
+import { mix } from '../../ui/braille'
+import { AMBER, BRIGHT, CORAL, DEEP, MUTED, STEEL, TRACK, VIOLET } from '../../ui/palette'
 import { rule, type El } from '../../ui/panel'
 import type { RenderChildren } from 'claude-code'
 
@@ -15,15 +16,43 @@ const ART_COLUMNS = 8
 const ART_ROWS = 4
 const GAP = 1
 
-function halfBlocks(el: El, pixels: Uint8Array): RenderChildren {
+const TONES: Record<Exclude<Tone, 'mood' | 'fill'>, string> = {
+  bright: BRIGHT,
+  steel: STEEL,
+  amber: AMBER,
+  coral: CORAL,
+  muted: MUTED,
+  track: TRACK,
+  violet: VIOLET,
+}
+const MOOD_SHARE = 0.6
+const MOOD_FLOOR = 0.25
+const MOOD_LIFT = 0.35
+
+/** Gives the accent of the playing track: the mean colour of the art mixed into violet, lifted when dark. */
+export function moodColour(pixels: Uint8Array | null): string {
+  if (pixels === null) return VIOLET
+  const mixed = mix(VIOLET, meanColour(pixels), MOOD_SHARE)
+  return luminance(mixed) < MOOD_FLOOR ? mix(mixed, BRIGHT, MOOD_LIFT) : mixed
+}
+
+/** Gives the colour of a run of text for the mood of the track. */
+export function paint(seg: Seg, mood: string): string | undefined {
+  if (seg.tone === undefined) return undefined
+  if (seg.tone === 'mood') return mood
+  return seg.tone === 'fill' ? mix(DEEP, mood, seg.at ?? 1) : TONES[seg.tone]
+}
+
+function quadrants(el: El, pixels: Uint8Array): RenderChildren {
   const { Box, Text } = el
   return (
     <Box key="music-art" flexDirection="column" width={ART_COLUMNS} flexShrink={0}>
       {Array.from({ length: ART_ROWS }, (_, r) => (
         <Text key={`art-${r}`} wrap="truncate-end">
-          {Array.from({ length: ART_COLUMNS }, (_, c) => (
-            <Text key={`px-${r}-${c}`} color={pixelHex(pixels, c, 2 * r)} backgroundColor={pixelHex(pixels, c, 2 * r + 1)}>▀</Text>
-          ))}
+          {Array.from({ length: ART_COLUMNS }, (_, c) => {
+            const { glyph, fg, bg } = quadrantCell(pixels, c, r)
+            return <Text key={`px-${r}-${c}`} color={fg} backgroundColor={bg}>{glyph}</Text>
+          })}
         </Text>
       ))}
     </Box>
@@ -33,29 +62,72 @@ function halfBlocks(el: El, pixels: Uint8Array): RenderChildren {
 function artColumn(el: El, art: ArtDraw | null): RenderChildren {
   if (art === null) return null
   const Image = (el as El & { Image?: any }).Image
-  if (art.kind === 'blocks') return halfBlocks(el, art.pixels)
+  if (art.kind === 'blocks') return quadrants(el, art.pixels)
   if (Image === undefined) return null
   return <Image key="music-art" source={{ file: art.png, format: 'png' }} columns={ART_COLUMNS} rows={ART_ROWS} alt="album art" />
 }
 
-function rows(el: El, d: MusicData): RenderChildren {
-  const { Box, Text, Button } = el
+function line(el: El, key: string, segs: Seg[], mood: string): RenderChildren {
+  const { Text } = el
+  return (
+    <Text key={key} wrap="truncate-end">
+      {segs.map((seg, i) => (
+        <Text key={`${key}-${i}`} color={paint(seg, mood)} bold={seg.bold}>{seg.text}</Text>
+      ))}
+    </Text>
+  )
+}
+
+const TOGGLE_LABEL = { pause: '▮▮', play: '▶' } as const
+
+function keys(el: El, d: MusicData): RenderChildren {
+  const { Box, Button } = el
+  const toggle = d.view.controls?.toggle ?? 'play'
+  return (
+    <Box key="music-keys" flexDirection="row" gap={1}>
+      <Button key="music-toggle" hotkey="m" plain dimColor label={TOGGLE_LABEL[toggle]} onPress={d.onKey('m')} />
+      <Button key="music-next" hotkey="n" plain dimColor label="⏭" onPress={d.onKey('n')} />
+      <Button key="music-vol-down" hotkey="[" plain dimColor label="−" onPress={d.onKey('[')} />
+      <Button key="music-vol-up" hotkey="]" plain dimColor label="+" onPress={d.onKey(']')} />
+    </Box>
+  )
+}
+
+/** The rows of a player that gave a status: title, progress, volume with the keys, credit. */
+function statusRows(el: El, d: MusicData, status: NonNullable<MusicView['status']>, mood: string): RenderChildren {
+  const { Box } = el
+  const vol = volumeSegs({ volume: status.volume, shuffle: status.shuffle })
+  return [
+    line(el, 'music-title', titleSegs(status), mood),
+    line(el, 'music-progress', progressSegs({ status, width: textWidth(d) }), mood),
+    <Box key="music-controls" flexDirection="row" gap={2}>
+      {line(el, 'music-volume', vol, mood)}
+      {keys(el, d)}
+    </Box>,
+    d.view.credit === null ? null : line(el, 'music-credit', creditSegs(), mood),
+  ]
+}
+
+/** The rows of a player that gave no status: the state words, and the key to start it. */
+function plainRows(el: El, d: MusicData): RenderChildren {
+  const { Text } = el
   const { view } = d
+  return [
+    <Text key="music-head" wrap="truncate-end">{view.head}</Text>,
+    view.detail === null ? null : <Text key="music-detail" wrap="truncate-end">{view.detail}</Text>,
+    view.controls === null ? null : keys(el, d),
+  ]
+}
+
+const textWidth = (d: MusicData) => d.width - (d.art === null ? 0 : ART_COLUMNS + GAP)
+
+function rows(el: El, d: MusicData): RenderChildren {
+  const { Box } = el
+  const { status } = d.view
+  const mood = moodColour(d.art?.kind === 'blocks' ? d.art.pixels : null)
   return (
     <Box key="music-rows" flexDirection="column" flexGrow={1} flexShrink={1} overflow="hidden">
-      <Text key="music-head" wrap="truncate-end">{view.head}</Text>
-      {view.detail === null ? null : (
-        <Text key="music-detail" color={view.isError ? AMBER : undefined} wrap="truncate-end">{view.detail}</Text>
-      )}
-      {view.controls === null ? null : (
-        <Box key="music-keys" flexDirection="row" gap={1}>
-          <Button key="music-toggle" hotkey="m" plain label={view.controls.toggle} onPress={d.onKey('m')} />
-          <Button key="music-next" hotkey="n" plain label="next" onPress={d.onKey('n')} />
-          <Button key="music-vol-down" hotkey="[" plain label="vol-" onPress={d.onKey('[')} />
-          <Button key="music-vol-up" hotkey="]" plain label="vol+" onPress={d.onKey(']')} />
-        </Box>
-      )}
-      {view.credit === null ? null : <Text key="music-credit" color={MUTED} wrap="truncate-end">{view.credit}</Text>}
+      {status === null ? plainRows(el, d) : statusRows(el, d, status, mood)}
     </Box>
   )
 }

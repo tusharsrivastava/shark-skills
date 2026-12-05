@@ -8,7 +8,7 @@ const ON = { options: { music: true } }
 const TEXT = { options: { music: true, reader: 'text' } }
 const RGBA = '/data/music/art/night.rgba'
 const ART = { png: '/data/music/art/night.png', rgba: RGBA, album: 'night' }
-const HALF = '▀▀▀▀▀▀▀▀'
+const FULL = '████████'
 
 type Fake = ReturnType<typeof player>
 type Ui = Awaited<ReturnType<Parameters<Parameters<typeof test>[1]>[0]['ui']['mount']>>
@@ -31,12 +31,13 @@ describe('the music part of the SESSION block', () => {
     const ui = await draw()
     const all = await texts(ui)
     const at = (text: string) => all.findIndex(t => t === text)
-    expect(all[at('music  playing · vol 70') - 1]).toMatch(/^─+$/)
-    expect(at(' changed  no git')).toBeLessThan(at('music  playing · vol 70') - 1)
-    expect(at('music  playing · vol 70')).toBeGreaterThan(-1)
-    expect(at('Purrple Cat - Cozy  1:05 / 1:53')).toBe(at('music  playing · vol 70') + 1)
-    expect(at('Music by Purrple Cat · purrplecat.com')).toBeGreaterThan(at('Purrple Cat - Cozy  1:05 / 1:53'))
-    expect((await ui.find({ key: 'music-toggle' }))?.props.label).toBe('pause')
+    expect(all[at('Cozy') - 1]).toMatch(/^─+$/)
+    expect(at(' changed  no git')).toBeLessThan(at('Cozy') - 1)
+    expect(at('Cozy')).toBeGreaterThan(-1)
+    expect(all.findIndex(t => /^▶ .{0,} 1:05 \/ 1:53$/.test(t))).toBe(at('Cozy') + 2)
+    expect(at('vol ▰▰▰▰▰▰▰▱▱▱ 70')).toBeGreaterThan(at('Cozy'))
+    expect(at('Music by Purrple Cat · purrplecat.com')).toBeGreaterThan(at('vol ▰▰▰▰▰▰▰▱▱▱ 70'))
+    expect((await ui.find({ key: 'music-toggle' }))?.props.label).toBe('▮▮')
     await ui.unmount()
   })
 
@@ -85,11 +86,15 @@ describe('the music part of the SESSION block', () => {
     test(`error text is drawn as given: ${code}`, ON, async ($, on) => {
       const { draw } = await board($, on, () => ok(status({ error: { code: code as never, text: 'T' } })))
       const ui = await draw()
-      expect((await ui.find({ type: 'Text', text: /^T$/ }))?.props.color).toBe(AMBER)
-      expect(await ui.find({ type: 'Text', text: /Cozy/ })).toBeUndefined()
+      const error = await ui.findAll({ type: 'Text', text: /^T$/ })
+      expect(error.map(t => t.props.color)).toContain(AMBER)
       const all = await texts(ui)
-      const head = all.indexOf('music  playing · vol 70')
-      expect(all.slice(head, head + 3)).toEqual(['music  playing · vol 70', 'T', 'Music by Purrple Cat · purrplecat.com'])
+      const vol = all.findIndex(t => t.startsWith('vol '))
+      expect(all.indexOf('Cozy')).toBeGreaterThan(-1)
+      expect(all.indexOf('T')).toBeGreaterThan(all.indexOf('Cozy'))
+      expect(vol).toBeGreaterThan(all.indexOf('T'))
+      expect(all.indexOf('Music by Purrple Cat · purrplecat.com')).toBeGreaterThan(vol)
+      expect(all.some(t => /\d:\d\d \/ /.test(t))).toBe(false)
       expect(await ui.find({ key: 'music-toggle' })).toBeDefined()
       await ui.unmount()
     })
@@ -113,7 +118,7 @@ describe('the keys of the music part', () => {
     const ui = await draw()
     await ui.press({ key: 'music-toggle' })
     expect(verbs(fake)).toEqual(['ensure', 'send play'])
-    expect((await ui.find({ key: 'music-toggle' }))?.props.label).toBe('pause')
+    expect((await ui.find({ key: 'music-toggle' }))?.props.label).toBe('▮▮')
     await ui.unmount()
   })
 
@@ -182,9 +187,9 @@ describe('the poll of the music part', () => {
 describe('the album art', () => {
   test('half blocks without pictures', TEXT, async ($, on) => {
     const { fake, draw } = await board($, on, () => ok(status({ art: ART })))
-    fake.files[RGBA] = pixels([[0, 0, 255, 0, 0], [0, 1, 0, 0, 255]])
+    fake.files[RGBA] = pixels([[0, 0, 255, 0, 0], [1, 0, 255, 0, 0], [0, 1, 0, 0, 255], [1, 1, 0, 0, 255]])
     const ui = await draw()
-    expect(await ui.findAll({ type: 'Text', text: HALF })).toHaveLength(4)
+    expect(await ui.findAll({ type: 'Text', text: FULL })).toHaveLength(3)
     const first = await ui.find({ type: 'Text', text: /^▀$/ })
     expect(first?.props.color).toBe('#ff0000')
     expect(first?.props.backgroundColor).toBe('#0000ff')
@@ -197,7 +202,7 @@ describe('the album art', () => {
     for (const file of ['reject', pixels([], 100)]) {
       fake.files[RGBA] = file
       const ui = await draw()
-      expect(await ui.find({ type: 'Text', text: HALF })).toBeUndefined()
+      expect(await ui.find({ type: 'Text', text: FULL })).toBeUndefined()
       expect(await ui.find({ type: 'Image' })).toBeUndefined()
       await ui.unmount()
     }
@@ -207,7 +212,7 @@ describe('the album art', () => {
     const { draw } = await board($, on, () => ok(status({ art: ART })), 'xterm-kitty')
     const ui = await draw()
     expect((await ui.find({ type: 'Image' }))?.props.alt).toBe('album art')
-    expect(await ui.find({ type: 'Text', text: HALF })).toBeUndefined()
+    expect(await ui.find({ type: 'Text', text: FULL })).toBeUndefined()
     await ui.unmount()
   })
 
@@ -222,7 +227,7 @@ describe('the album art', () => {
     const { fake, draw } = await board($, on, () => ok(status({ art: ART })), 'xterm')
     fake.files[RGBA] = pixels()
     const ui = await draw()
-    expect(await ui.findAll({ type: 'Text', text: HALF })).toHaveLength(4)
+    expect(await ui.findAll({ type: 'Text', text: FULL })).toHaveLength(4)
     await ui.unmount()
   })
 })

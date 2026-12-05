@@ -18,10 +18,10 @@ const input = argv[argv.indexOf('-i') + 1] ?? ''
 
 function writeArt() {
   const fail = process.env.FAKE_FF_ART_FAIL
-  log({ ev: 'art', input, out: last })
+  log({ ev: 'art', input, out: last, vf: argv[argv.indexOf('-vf') + 1] })
   if (fail === 'all' || (fail === 'embedded' && !input.endsWith('.webp'))) process.exit(1)
   if (last.endsWith('.png')) writeFileSync(last, Buffer.from('fake-png'))
-  else writeFileSync(last, Buffer.alloc(256, 0x80))
+  else writeFileSync(last, Buffer.alloc(512, 0x80))
   process.exit(0)
 }
 

@@ -91,10 +91,10 @@ export const settle = async (clock: { advance: (ms: number) => Promise<unknown> 
   for (let i = 0; i < 5; i += 1) await clock.advance(10)
 }
 
-/** The base64 of 8 x 8 RGBA pixels, all black and opaque, with the pixels of `paint` (`[x, y, r, g, b]`) set. */
-export const pixels = (paint: Array<[number, number, number, number, number]> = [], size = 256) => {
+/** The base64 of 16 x 8 RGBA pixels, all black and opaque, with the pixels of `paint` (`[x, y, r, g, b]`) set. */
+export const pixels = (paint: Array<[number, number, number, number, number]> = [], size = 512) => {
   const bytes = new Uint8Array(size)
   for (let i = 3; i < size; i += 4) bytes[i] = 255
-  for (const [x, y, r, g, b] of paint) bytes.set([r, g, b], (y * 8 + x) * 4)
+  for (const [x, y, r, g, b] of paint) bytes.set([r, g, b], (y * 16 + x) * 4)
   return btoa(String.fromCharCode(...bytes))
 }

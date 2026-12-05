@@ -9,7 +9,7 @@ export type { PlayerAnswer } from '../model/music'
 const ENSURE_MS = 8000
 const STATUS_MS = 3000
 const SEND_MS = 3000
-const ART_BYTES = 8 * 8 * 4
+const ART_BYTES = 16 * 8 * 4
 
 type Env = { root: string; pid: string; vars: Record<string, string> }
 type Call = { label: string; args: (env: Env) => string[]; timeoutMs: number; quiet?: true }
@@ -118,10 +118,10 @@ export async function playerPlay($: Engine, settings: { playlist: string; cache:
 }
 
 /**
- * Reads the 8 x 8 RGBA pixels of an album cover file.
+ * Reads the 16 x 8 RGBA pixels of an album cover file.
  *
  * @param rgbaPath - The `art.rgba` path of the last status.
- * @returns The 256 bytes, or null when the file is unreadable or has another size.
+ * @returns The 512 bytes, or null when the file is unreadable or has another size.
  */
 export async function playerArtPixels($: Engine, rgbaPath: string): Promise<Uint8Array | null> {
   try {

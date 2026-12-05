@@ -10,12 +10,12 @@ import { albumOf, coverUrl } from './art-grid.mjs'
 
 const RUN_LIMIT_MS = 10_000
 const FETCH_LIMIT_MS = 10_000
-const RGBA_BYTES = 8 * 8 * 4
+const RGBA_BYTES = 16 * 8 * 4
 
 const pngArgs = (/** @type {string} */ input, /** @type {string} */ out) =>
   ['-v', 'error', '-y', '-i', input, '-an', '-frames:v', '1', '-vf', 'scale=64:64', out]
 const rgbaArgs = (/** @type {string} */ input, /** @type {string} */ out) =>
-  ['-v', 'error', '-y', '-i', input, '-an', '-frames:v', '1', '-vf', 'scale=8:8:flags=area', '-f', 'rawvideo', '-pix_fmt', 'rgba', out]
+  ['-v', 'error', '-y', '-i', input, '-an', '-frames:v', '1', '-vf', 'scale=16:8:flags=area', '-f', 'rawvideo', '-pix_fmt', 'rgba', out]
 
 /** Runs one ffmpeg program with a time limit. Resolves true at exit code 0, else false. */
 function runFfmpeg(/** @type {string} */ ffmpeg, /** @type {string[]} */ args) {
@@ -34,7 +34,7 @@ function runFfmpeg(/** @type {string} */ ffmpeg, /** @type {string[]} */ args) {
 }
 
 /**
- * Makes the 64 x 64 PNG and the 8 x 8 RGBA of one input. Removes both files when a run fails.
+ * Makes the 64 x 64 PNG and the 16 x 8 RGBA of one input. Removes both files when a run fails.
  * @returns {Promise<boolean>}
  */
 async function convert(/** @type {string} */ ffmpeg, /** @type {string} */ input, /** @type {string} */ png, /** @type {string} */ rgba) {

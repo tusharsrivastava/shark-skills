@@ -37,6 +37,8 @@ export type MusicView = {
   controls: { toggle: 'pause' | 'play' } | null
   credit: string | null
   art: { png: string; rgba: string } | null
+  /** The status behind the rows, or null when the player gave none. */
+  status: MusicStatus | null
 }
 
 const CREDIT_ROW = 'Music by Purrple Cat · purrplecat.com'
@@ -51,7 +53,7 @@ const CREDIT_ROW = 'Music by Purrple Cat · purrplecat.com'
  * ```
  */
 export function musicView(answer: PlayerAnswer | null): MusicView {
-  const bare = { detail: null, isError: false, controls: null, credit: null, art: null }
+  const bare = { detail: null, isError: false, controls: null, credit: null, art: null, status: null }
   if (answer === null) return { ...bare, head: 'music  —' }
   if (answer.kind === 'down') return { ...bare, head: 'music  stopped', detail: STOPPED_TEXT, controls: { toggle: 'play' } }
   if (answer.kind !== 'status') return { ...bare, head: 'music  —', detail: UNREADABLE_TEXT, controls: { toggle: 'play' } }
@@ -63,18 +65,19 @@ export function musicView(answer: PlayerAnswer | null): MusicView {
     controls: { toggle: s.state === 'playing' ? 'pause' : 'play' },
     credit: s.credit === null ? null : CREDIT_ROW,
     art: s.art === null ? null : { png: s.art.png, rgba: s.art.rgba },
+    status: s,
   }
 }
 
-/** The art as the pane draws it: the PNG as an `Image`, or the 8 x 8 pixels as half blocks. */
+/** The art as the pane draws it: the PNG as an `Image`, or the 16 x 8 pixels as quadrants. */
 export type ArtDraw = { kind: 'image'; png: string } | { kind: 'blocks'; pixels: Uint8Array }
 
 /**
- * Chooses how to draw the art: an `Image` where pictures may go out, else half blocks from the pixels, else no art.
+ * Chooses how to draw the art: an `Image` where pictures may go out, else quadrants from the pixels, else no art.
  *
  * @param art - The `art` of the status.
  * @param pictures - True when the reader rule lets pictures out.
- * @param pixels - The 256 bytes of the `.rgba` file, or null when they are not known.
+ * @param pixels - The 512 bytes of the `.rgba` file, or null when they are not known.
  */
 export function artDraw(art: MusicView['art'], pictures: boolean, pixels: Uint8Array | null): ArtDraw | null {
   if (art === null) return null
@@ -82,11 +85,160 @@ export function artDraw(art: MusicView['art'], pictures: boolean, pixels: Uint8A
   return pixels === null ? null : { kind: 'blocks', pixels }
 }
 
-/** Gives `#rrggbb` of the pixel at column `x`, row `y` of 8 x 8 RGBA bytes; the alpha is ignored. */
-export function pixelHex(pixels: Uint8Array, x: number, y: number): string {
-  const at = (y * 8 + x) * 4
-  return `#${[0, 1, 2].map(i => (pixels[at + i] ?? 0).toString(16).padStart(2, '0')).join('')}`
+const ART_WIDTH = 16
+type Rgb = [number, number, number]
+
+const pixelAt = (pixels: Uint8Array, x: number, y: number): Rgb => {
+  const at = (y * ART_WIDTH + x) * 4
+  return [pixels[at] ?? 0, pixels[at + 1] ?? 0, pixels[at + 2] ?? 0]
 }
+const distance = (a: Rgb, b: Rgb) => a.reduce((sum, c, i) => sum + (c - b[i]!) ** 2, 0)
+const hexOf = (rgb: number[]) => `#${rgb.map(c => c.toString(16).padStart(2, '0')).join('')}`
+const meanOf = (list: Rgb[]) => hexOf([0, 1, 2].map(i => Math.round(list.reduce((sum, c) => sum + c[i]!, 0) / list.length)))
+
+/** Gives the indexes of the 2 pixels with the largest distance, the first pair on a tie. */
+function seedsOf(cell: Rgb[]): [number, number, number] {
+  let best: [number, number, number] = [0, 1, -1]
+  for (let a = 0; a < cell.length; a += 1) {
+    for (let b = a + 1; b < cell.length; b += 1) {
+      const far = distance(cell[a]!, cell[b]!)
+      if (far > best[2]) best = [a, b, far]
+    }
+  }
+  return best
+}
+
+const QUADRANTS = ' ▘▝▀▖▌▞▛▗▚▐▜▄▙▟█'
+
+/**
+ * Gives the quadrant glyph and the two colours of one cell of 2 x 2 pixels.
+ *
+ * @param pixels - The 512 RGBA bytes of a 16 x 8 cover.
+ * @param col - The cell column, 0 to 7.
+ * @param row - The cell row, 0 to 3.
+ * @returns The glyph that fills the group of the top-left pixel, that group's mean colour, and the mean of the rest.
+ */
+export function quadrantCell(pixels: Uint8Array, col: number, row: number): { glyph: string; fg: string; bg: string } {
+  const cell = [0, 1, 2, 3].map(i => pixelAt(pixels, 2 * col + (i % 2), 2 * row + Math.floor(i / 2)))
+  const [a, b, far] = seedsOf(cell)
+  if (far === 0) return { glyph: '█', fg: meanOf(cell), bg: meanOf(cell) }
+  const first = cell.map((c, i) => i === a || (i !== b && distance(c, cell[a]!) <= distance(c, cell[b]!)))
+  const topLeft = first[0]!
+  const group = (on: boolean) => cell.filter((_, i) => first[i] === on)
+  const mask = first.reduce((m, f, i) => (f === topLeft ? m | (1 << i) : m), 0)
+  const other = group(!topLeft)
+  const fg = meanOf(group(topLeft))
+  return { glyph: QUADRANTS[mask]!, fg, bg: other.length === 0 ? fg : meanOf(other) }
+}
+
+/**
+ * Gives the mean colour of all pixels of a 16 x 8 cover.
+ *
+ * @param pixels - The 512 RGBA bytes.
+ */
+export function meanColour(pixels: Uint8Array): string {
+  return meanOf(Array.from({ length: pixels.length / 4 }, (_, i) => pixelAt(pixels, i % ART_WIDTH, Math.floor(i / ART_WIDTH))))
+}
+
+/** Gives the luminance of a `#rrggbb` colour from 0 to 1: the weights of Rec. 709 on the sRGB values. */
+export function luminance(hex: string): number {
+  const [r, g, b] = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16))
+  return (0.2126 * r! + 0.7152 * g! + 0.0722 * b!) / 255
+}
+
+/** The colour roles of the music part. The view maps each one to a colour of the palette. */
+export type Tone = 'bright' | 'steel' | 'amber' | 'coral' | 'muted' | 'track' | 'violet' | 'mood' | 'fill'
+/** A run of text with one role. `at` is the place in the gradient of a `fill` cell, 0 to 1. */
+export type Seg = { text: string; tone?: Tone; at?: number; bold?: boolean }
+
+const MIN_BAR = 4
+const ICONS: Record<MusicStatus['state'], Seg> = {
+  playing: { text: '▶', tone: 'mood' },
+  paused: { text: '▮▮', tone: 'amber' },
+  idle: { text: '■', tone: 'muted' },
+}
+const widthOf = (segs: Seg[]) => segs.reduce((n, s) => n + s.text.length, 0)
+
+/**
+ * Gives the cells of the progress bar: the filled cells, the head and the rest.
+ *
+ * @param p - The position and the duration in seconds, the cells that the bar has, and whether the player plays.
+ */
+export function barSegs(p: { positionSec: number; durationSec: number; width: number; playing: boolean }): Seg[] {
+  const share = p.durationSec > 0 ? p.positionSec / p.durationSec : 0
+  const filled = Math.min(p.width, Math.max(0, Math.round(share * p.width)))
+  const hasHead = filled > 0 && filled < p.width
+  const cells: Seg[] = Array.from({ length: filled }, (_, i) =>
+    p.playing ? { text: '━', tone: 'fill', at: (i + 1) / filled } : { text: '━', tone: 'muted' },
+  )
+  const head: Seg[] = hasHead ? [{ text: '╸', tone: p.playing ? 'bright' : 'muted' }] : []
+  const rest = p.width - filled - head.length
+  return [...cells, ...head, ...(rest > 0 ? [{ text: '─'.repeat(rest), tone: 'track' as const }] : [])]
+}
+
+function timeSegs(track: Track): Seg[] {
+  if (track.isLive) return [{ text: ' ● LIVE', tone: 'coral' }]
+  if (track.durationSec === null) return [{ text: ` ${clock(track.positionSec).padStart(5)}`, tone: 'steel' }]
+  const total = clock(track.durationSec)
+  return [
+    { text: ` ${clock(track.positionSec).padStart(total.length)}`, tone: 'steel' },
+    { text: ` / ${total}`, tone: 'muted' },
+  ]
+}
+
+function fillBar(s: MusicStatus, width: number): Seg[] {
+  const track = s.track
+  if (track === null || track.isLive || track.durationSec === null) return [{ text: '─'.repeat(width), tone: 'track' }]
+  return barSegs({ positionSec: track.positionSec, durationSec: track.durationSec, width, playing: s.state === 'playing' })
+}
+
+/**
+ * Gives row 2 of the music part: the icon, the bar and the time, or the error text.
+ *
+ * @param p - The status and the text width in columns. Under 4 bar cells, the row has only the icon and the time.
+ */
+export function progressSegs(p: { status: MusicStatus; width: number }): Seg[] {
+  const { status: s, width } = p
+  if (s.error !== null) return [{ text: s.error.text, tone: 'amber' }]
+  const icon = [ICONS[s.state], { text: ' ' }]
+  const track = s.track
+  const time = track === null ? [] : timeSegs(track)
+  const barWidth = width - 2 - widthOf(time) - 1
+  if (barWidth < MIN_BAR) return [...icon, ...time]
+  const bar = fillBar(s, barWidth)
+  return [...icon, ...bar, ...time]
+}
+
+/**
+ * Gives row 3 of the music part without the keys: the label, the ten volume cells, the number and the shuffle mark.
+ *
+ * @param p - The volume from 0 to 100, and whether shuffle is on.
+ */
+export function volumeSegs(p: { volume: number; shuffle: boolean }): Seg[] {
+  const on = Math.min(10, Math.max(0, Math.round(p.volume / 10)))
+  return [
+    { text: 'vol ', tone: 'muted' },
+    ...Array.from({ length: 10 }, (_, i): Seg => (i < on ? { text: '▰', tone: 'mood' } : { text: '▱', tone: 'track' })),
+    { text: String(p.volume).padStart(3), tone: 'steel' },
+    ...(p.shuffle ? [{ text: ' ⇄', tone: 'mood' as const }] : []),
+  ]
+}
+
+/** Gives row 1 of the music part: the title, and the artist when the credit row does not name it. */
+export function titleSegs(s: MusicStatus): Seg[] {
+  const track = s.track
+  if (track === null) return [{ text: NO_TRACK, tone: 'muted' }]
+  const isCredited = s.credit !== null && track.artist === 'Purrple Cat'
+  const hasArtist = track.artist !== null && track.artist !== '' && !isCredited
+  return [{ text: track.title, tone: 'bright', bold: true }, ...(hasArtist ? [{ text: ` · ${track.artist}`, tone: 'steel' as const }] : [])]
+}
+
+/** Gives row 4 of the music part: the credit line. */
+export const creditSegs = (): Seg[] => [
+  { text: 'Music by ', tone: 'muted' },
+  { text: 'Purrple Cat', tone: 'violet' },
+  { text: ' · purrplecat.com', tone: 'muted' },
+]
 
 /** Gives the number of rows that the music part and the line above it take. */
 export function musicRows(view: MusicView, art: ArtDraw | null): number {
