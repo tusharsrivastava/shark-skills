@@ -88,3 +88,8 @@
 {"v":1,"at":"2026-12-05T08:17:05.221Z","id":"T-20261205-2233","op":"close","reason":"D-20261205-2699: a run that says nothing does not replace a covering green run of the same code","commit":"9d5b5f6"}
 {"v":1,"at":"2026-12-05T09:13:57.265Z","id":"T-20261202-45c6","op":"move","list":"next","top":true}
 {"v":1,"at":"2026-12-05T09:22:56.041Z","id":"T-20261202-45c6","op":"close","reason":"grade-follow tests get timeoutMs 20000; the mod timers already use the mocked clock, the rest is real engine work (about 2 s idle)"}
+{"v":1,"at":"2026-12-05T12:39:04.916Z","id":"T-20261203-d45a","op":"move","list":"next","top":true}
+{"v":1,"at":"2026-12-05T12:39:05.124Z","id":"T-20261203-d45a","op":"edit","paths":[".shark/local/plans/2026-12-03-lofi-player.md","mods/shark-overdrive/player"]}
+{"v":1,"at":"2026-12-05T13:19:58.775Z","id":"T-20261203-d45a","op":"close","reason":"Built in 4 lanes on the closed contract; gate:fast green (1454 + 320 pass); next at dad7af9","commit":"dad7af9"}
+{"v":1,"at":"2026-12-05T13:19:58.983Z","id":"T-20261205-bce9","op":"add","list":"next","title":"Lofi player pilot by ear","detail":"Owner listening test of contract section 2: turn music on, m, [ ], n, pause; check clicks or gaps at the 0.4 s lead, the gap between tracks, the volume curve, the art and keys in a real terminal","paths":["mods/shark-overdrive/player"],"top":true}
+{"v":1,"at":"2026-12-05T13:19:59.199Z","id":"T-20261205-6380","op":"add","list":"backlog","title":"Lofi player: committed test for the music settings in plugin.json (row B47)","detail":"The mod test runner refuses plugin.json as an import; add a node:test check of the 3 userConfig entries","paths":["mods/shark-overdrive/.claude-plugin/plugin.json"]}
