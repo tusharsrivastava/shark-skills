@@ -19,6 +19,12 @@ describe('touchesStore', () => {
     expect(touchesStore('D=x/decisions.mjs; node $D list --open')).toBe(true)
     expect(touchesStore('git status')).toBe(false)
   })
+  // Owner, 2026-12-05 (T-20261205-e264): a task moved to Todo, or edited, showed only after r.
+  test('a Bash call that runs tasks.mjs refreshes the Project tab at once', async () => {
+    expect(touchesStore('node skills/handoff/scripts/tasks.mjs move T-1 --list next --top')).toBe(true)
+    expect(touchesStore('node "$K/skills/handoff/scripts/tasks.mjs" edit T-1 --title x')).toBe(true)
+    expect(touchesStore('node mytasks.mjs list')).toBe(false)
+  })
 })
 
 describe('handoffOf', () => {
