@@ -25,6 +25,7 @@ const GROUPS: Record<GroupName, { title: string; icon: keyof Icons; colour: stri
   look: { title: 'LOOK', icon: 'look', colour: ACCENT, note: 'how Claude looks' },
   panel: { title: 'SIDE PANEL', icon: 'dock', colour: VIOLET, note: 'the board beside the chat' },
   work: { title: 'WORK', icon: 'live', colour: GREEN, note: 'how a session runs' },
+  music: { title: 'MUSIC', icon: 'session', colour: VIOLET, note: 'lofi player, opt-in' },
 }
 
 const SOURCE_LOOK: Record<Source, { colour: string; dim: boolean }> = {

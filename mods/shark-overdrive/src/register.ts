@@ -64,6 +64,9 @@ export const config = (options: PluginOptions) => {
     reader: value('reader') as 'auto' | 'typeset' | 'text',
     readerShowFiles: value('readerShowFiles') as boolean,
     layout: value('layout') as 'auto' | 'compact' | 'wide' | 'mini',
+    music: value('music') as boolean,
+    musicPlaylist: value('musicPlaylist') as string,
+    musicCache: value('musicCache') as 'off' | '50' | '100' | '200',
   }
 }
 
