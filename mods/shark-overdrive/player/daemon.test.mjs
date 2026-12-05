@@ -34,6 +34,7 @@ async function boot(doubles, over = {}) {
     cache: over.cache ?? '200',
     pruneMs: 60_000,
     userAgent: 'test/0',
+    build: 'b1',
     lofijazzBase: `${TESTDATA}/`,
     deps: doubles.deps,
   })
@@ -96,6 +97,11 @@ describe('command grammar', () => {
 })
 
 describe('daemon with doubles', () => {
+  test('the status names the build', async () => {
+    const { send } = await boot(makeDoubles())
+    assert.equal((await send('status')).status.build, 'b1')
+  })
+
   test('missing tool gives no-backend and no track', async () => {
     const doubles = makeDoubles({ detectResult: { missing: ['ffplay'] } })
     const { send } = await boot(doubles)

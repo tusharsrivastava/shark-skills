@@ -284,6 +284,7 @@ function saveStateQuietly(dir, state, note) {
  * @param {string} opts.cache - The cache setting: `off`, `50`, `100` or `200`.
  * @param {number} opts.pruneMs - The time between two prune ticks, in ms.
  * @param {string} opts.userAgent - The User-Agent of each fetch.
+ * @param {string} opts.build - The build id of the player code. The status reports it.
  * @param {string} [opts.lofijazzBase] - The base URL of the lofijazz playlists.
  * @param {string} [opts.coverBase] - The base URL of the site covers.
  * @param {{ detect: Function, startTrack: Function, createCache: Function, artFor: Function, fetchImpl: typeof fetch }} opts.deps - The P2b modules and the fetch function.
@@ -622,6 +623,7 @@ function createEngine(ctx) {
 
   const status = () => ({
     v: 1,
+    build: ctx.build,
     state,
     sessions: sessions.count(),
     source: { id: source.id, kind: source.kind, title: source.title, tracks: entries.length },

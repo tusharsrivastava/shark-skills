@@ -6,6 +6,8 @@ import os from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, test } from 'node:test'
 import { fileURLToPath } from 'node:url'
+import net from 'node:net'
+import { socketPath } from './paths.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const PLAYER = path.join(HERE, 'player.mjs')
@@ -72,7 +74,25 @@ function world(extraEnv = {}) {
   }
 
   /** @param {number} pid */
-  const ensure = (pid) => cli(['ensure', '--playlist', THREE, '--cache', 'off'], { CLAUDE_PID: String(pid), CLAUDE_CODE_SESSION_ID: `s-${pid}` })
+  const ensure = (pid, env = {}) => cli(['ensure', '--playlist', THREE, '--cache', 'off'], { CLAUDE_PID: String(pid), CLAUDE_CODE_SESSION_ID: `s-${pid}`, ...env })
+
+  /** Listens on the daemon socket with a double: `reply` is the JSON line for each command; a quit ends it when `quits` is set. */
+  const double = (/** @type {object} */ reply, quits = true) =>
+    new Promise((/** @type {(stop: () => void) => void} */ resolve) => {
+      const socket = socketPath({ dataDir, uid: os.userInfo().uid, tmpdir: os.tmpdir(), platform: process.platform })
+      const server = net.createServer((sock) => {
+        sock.on('error', () => {})
+        sock.once('data', (chunk) => {
+          const closing = quits && String(chunk).includes('"quit"')
+          sock.end(`${JSON.stringify(reply)}\n`, () => closing && server.close())
+        })
+      })
+      server.listen(socket, () => {
+        const stop = () => server.close()
+        cleanups.push(stop)
+        resolve(stop)
+      })
+    })
 
   cleanups.push(async () => {
     await cli(['send', 'quit'])
@@ -82,7 +102,7 @@ function world(extraEnv = {}) {
     for (const pid of helpers) if (alive(pid)) process.kill(pid, 'SIGKILL')
     fs.rmSync(dataDir, { recursive: true, force: true })
   })
-  return { dataDir, music, cli, claude, ensure, lockPid }
+  return { dataDir, music, cli, claude, ensure, lockPid, double }
 }
 
 describe('CLI lifecycle with real processes', () => {
@@ -191,7 +211,7 @@ describe('CLI lifecycle with real processes', () => {
     assert.equal(r.code, 0, r.stderr)
     assert.equal(r.stdout.trim().split('\n').length, 1)
     const s = JSON.parse(r.stdout)
-    assert.deepEqual(Object.keys(s).sort(), ['art', 'credit', 'error', 'shuffle', 'sessions', 'source', 'state', 'track', 'v', 'volume'].sort())
+    assert.deepEqual(Object.keys(s).sort(), ['art', 'build', 'credit', 'error', 'shuffle', 'sessions', 'source', 'state', 'track', 'v', 'volume'].sort())
     assert.equal(s.v, 1)
     assert.ok(['idle', 'playing', 'paused'].includes(s.state))
     assert.equal(typeof s.sessions, 'number')
@@ -252,5 +272,112 @@ describe('watch and play with real processes', () => {
     assert.equal(status.v, 1)
     assert.equal(status.state, 'playing')
     assert.equal(status.sessions, 1)
+  })
+})
+
+const OLD_STATUS = { ok: true, status: { v: 1, state: 'idle', sessions: 0, volume: 50 } }
+
+describe('a daemon of another build', () => {
+  /** @param {ReturnType<typeof world>} w */
+  const buildOf = async (w) => JSON.parse((await w.cli(['status', '--json'])).stdout).build
+
+  test('ensure replaces a daemon of another build', async () => {
+    const w = world()
+    const [a, b] = [w.claude(), w.claude()]
+    assert.equal((await w.ensure(a, { SHARK_MUSIC_BUILD: 'old' })).code, 0)
+    const oldDaemon = w.lockPid()
+    const r = await w.ensure(b, { SHARK_MUSIC_BUILD: 'new' })
+    assert.equal(r.code, 0, r.stderr)
+    assert.ok(await until(() => !alive(oldDaemon), 2000), 'old daemon ends')
+    assert.notEqual(w.lockPid(), oldDaemon)
+    const status = JSON.parse((await w.cli(['status', '--json'])).stdout)
+    assert.equal(status.build, 'new')
+    assert.equal(status.sessions, 2)
+  })
+
+  test('ensure keeps a daemon of the same build', async () => {
+    const w = world()
+    const a = w.claude()
+    await w.ensure(a, { SHARK_MUSIC_BUILD: 'same' })
+    const daemon = w.lockPid()
+    assert.equal((await w.ensure(a, { SHARK_MUSIC_BUILD: 'same' })).code, 0)
+    assert.equal(w.lockPid(), daemon)
+    assert.ok(alive(daemon))
+  })
+
+  test('a daemon with no build is replaced', async () => {
+    const w = world()
+    await w.double(OLD_STATUS)
+    const r = await w.ensure(w.claude(), { SHARK_MUSIC_BUILD: 'new' })
+    assert.equal(r.code, 0, r.stderr)
+    assert.equal(await buildOf(w), 'new')
+  })
+
+  test('a replacement keeps the volume', async () => {
+    const w = world()
+    const a = w.claude()
+    await w.ensure(a, { SHARK_MUSIC_BUILD: 'old' })
+    await w.cli(['send', 'volume', '30'])
+    const r = await w.ensure(a, { SHARK_MUSIC_BUILD: 'new' })
+    assert.equal(JSON.parse(r.stdout).volume, 30)
+    assert.equal(await buildOf(w), 'new')
+  })
+
+  test('play replaces a daemon of another build', async () => {
+    const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'sm-bin-'))
+    fs.symlinkSync(path.join(HERE, 'testdata', 'fake-ffmpeg.mjs'), path.join(bin, 'ffmpeg'))
+    fs.symlinkSync(path.join(HERE, 'testdata', 'fake-ffplay.mjs'), path.join(bin, 'ffplay'))
+    cleanups.push(() => fs.rmSync(bin, { recursive: true, force: true }))
+    const w = world({ PATH: `${bin}${path.delimiter}${process.env.PATH}`, FAKE_FF_FOREVER: '1' })
+    const a = w.claude()
+    await w.ensure(a, { SHARK_MUSIC_BUILD: 'old' })
+    const oldDaemon = w.lockPid()
+    const r = await w.cli(['play', '--playlist', THREE, '--cache', 'off'], { CLAUDE_PID: String(a), CLAUDE_CODE_SESSION_ID: `s-${a}`, SHARK_MUSIC_BUILD: 'new' })
+    assert.equal(r.code, 0, r.stderr)
+    assert.equal(JSON.parse(r.stdout).state, 'playing')
+    assert.notEqual(w.lockPid(), oldDaemon)
+    assert.equal(await buildOf(w), 'new')
+  })
+
+  test('two launchers replace an old daemon once', async () => {
+    const w = world()
+    const [a, b, c] = [w.claude(), w.claude(), w.claude()]
+    await w.ensure(a, { SHARK_MUSIC_BUILD: 'old' })
+    const oldDaemon = w.lockPid()
+    const [rb, rc] = await Promise.all([w.ensure(b, { SHARK_MUSIC_BUILD: 'new' }), w.ensure(c, { SHARK_MUSIC_BUILD: 'new' })])
+    assert.equal(rb.code, 0, rb.stderr)
+    assert.equal(rc.code, 0, rc.stderr)
+    assert.notEqual(w.lockPid(), oldDaemon)
+    const status = JSON.parse((await w.cli(['status', '--json'])).stdout)
+    assert.equal(status.build, 'new')
+    assert.equal(status.sessions, 3)
+  })
+
+  test('a daemon that does not quit is replaced', async () => {
+    const w = world()
+    await w.double(OLD_STATUS, false)
+    fs.mkdirSync(w.music, { recursive: true })
+    fs.writeFileSync(path.join(w.music, 'daemon.lock'), String(process.pid))
+    const r = await w.ensure(w.claude(), { SHARK_MUSIC_BUILD: 'new' })
+    assert.equal(r.code, 0, r.stderr)
+    assert.equal(await buildOf(w), 'new')
+  })
+
+  test('status does not replace a daemon', async () => {
+    const w = world()
+    await w.ensure(w.claude(), { SHARK_MUSIC_BUILD: 'old' })
+    const daemon = w.lockPid()
+    assert.equal((await w.cli(['status', '--json'], { SHARK_MUSIC_BUILD: 'new' })).code, 0)
+    assert.equal((await w.cli(['send', 'volume', '20'], { SHARK_MUSIC_BUILD: 'new' })).code, 0)
+    assert.equal(w.lockPid(), daemon)
+    assert.equal(await buildOf(w), 'old')
+  })
+
+  test('watch against an older daemon exits 2', async () => {
+    const w = world()
+    await w.double({ ok: false, code: 'bad-command' })
+    const r = await w.cli(['watch'])
+    assert.equal(r.code, 2)
+    assert.equal(r.stdout, '')
   })
 })

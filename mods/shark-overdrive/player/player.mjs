@@ -1,13 +1,14 @@
 // @ts-check
 // CLI of the lofi player: ensure, play, watch, status, send, serve (contract sections 3.1 to 3.4).
 // Env read: CLAUDE_PLUGIN_DATA, CLAUDE_PID, CLAUDE_CODE_SESSION_ID, PATH.
-// Test-only env: SHARK_MUSIC_PRUNE_MS (default 15000), SHARK_MUSIC_LOFIJAZZ_BASE, SHARK_MUSIC_COVER_BASE.
+// Test-only env: SHARK_MUSIC_PRUNE_MS (default 15000), SHARK_MUSIC_LOFIJAZZ_BASE, SHARK_MUSIC_COVER_BASE, SHARK_MUSIC_BUILD.
 import { spawn } from 'node:child_process'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { currentBuild } from './build.mjs'
 import { askDaemon, DEFAULT_COVER_BASE, DEFAULT_LOFIJAZZ_BASE, parseCommand, startDaemon, watchDaemon } from './daemon.mjs'
 import { musicDir, socketPath } from './paths.mjs'
 import { openLog } from './state.mjs'
@@ -89,12 +90,27 @@ function spawnDaemon(serveArgs) {
   child.unref()
 }
 
-/** @returns {Promise<boolean>} true when a daemon answers after the lock protocol of section 3.4. */
-async function startOrFind({ music, socket }, serveArgs) {
+/** @param {string} socket @param {string} lock @returns {Promise<boolean>} true when the socket is down and the lock is gone. */
+async function gone(socket, lock) {
+  return (await askDaemon(socket, 'status', [], 500)).down && !fs.existsSync(lock)
+}
+
+/** Stops a daemon of another build with `quit`. After WAIT_MS it removes the stale socket and lock. */
+async function retire(socket, lock) {
+  await askDaemon(socket, 'quit', [], ASK_MS)
+  const until = Date.now() + WAIT_MS
+  while (Date.now() < until && !(await gone(socket, lock))) await sleep(POLL_MS)
+  if (!(await gone(socket, lock))) clearStale(lock, socket)
+}
+
+/** @returns {Promise<boolean>} true when a daemon of this build answers after the lock protocol of section 3.4. */
+async function startOrFind({ music, socket }, serveArgs, build) {
   const lock = path.join(music, 'daemon.lock')
   fs.mkdirSync(music, { recursive: true })
   for (let attempt = 0; attempt < 2; attempt++) {
-    if (!(await askDaemon(socket, 'status', [], 500)).down) return true
+    const probe = await askDaemon(socket, 'status', [], 500)
+    if (!probe.down && probe.status?.build === build) return true
+    if (!probe.down) await retire(socket, lock)
     let spawned = false
     try {
       fs.closeSync(fs.openSync(lock, 'wx'))
@@ -130,7 +146,7 @@ async function prepare(argv, env) {
   const join = parseCommand(['join', pid, env.CLAUDE_CODE_SESSION_ID || 'unknown'])
   if (!join) throw new UsageError('CLAUDE_PID is not a positive integer')
   const where = locate(env)
-  if (!(await startOrFind(where, ['--playlist', playlist, '--cache', cache]))) return null
+  if (!(await startOrFind(where, ['--playlist', playlist, '--cache', cache], currentBuild(env)))) return null
   const joined = await askDaemon(where.socket, join.cmd, join.args, ASK_MS)
   if (joined.down) return null
   const setting = await askDaemon(where.socket, 'default-playlist', [playlist], ASK_MS)
@@ -151,10 +167,30 @@ async function play(argv, env) {
   return cached.down ? 3 : sendAndPrint(ready.socket, 'play', [])
 }
 
-/** @param {NodeJS.ProcessEnv} env @returns {Promise<number>} Always 3: the connection ends only when the daemon stops or is not there. */
+/** @param {string} line @returns {boolean} true when the line is a status v1. */
+function isStatusLine(line) {
+  try {
+    const parsed = JSON.parse(line)
+    return parsed?.v === 1 && typeof parsed.state === 'string'
+  } catch {
+    return false
+  }
+}
+
+/** @param {NodeJS.ProcessEnv} env @returns {Promise<number>} 2 when the first reply is not a status (an older daemon), else 3: the connection ends only when the daemon stops or is not there. */
 async function watch(env) {
-  await watchDaemon(locate(env).socket, (text) => process.stdout.write(text))
-  return 3
+  let head = ''
+  let verdict = /** @type {'wait' | 'status' | 'refused'} */ ('wait')
+  await watchDaemon(locate(env).socket, (text) => {
+    if (verdict === 'status') return void process.stdout.write(text)
+    if (verdict === 'refused') return
+    head += text
+    const end = head.indexOf('\n')
+    if (end < 0) return
+    verdict = isStatusLine(head.slice(0, end)) ? 'status' : 'refused'
+    if (verdict === 'status') process.stdout.write(head)
+  })
+  return verdict === 'refused' ? 2 : 3
 }
 
 /** @returns {string} */
@@ -182,6 +218,7 @@ async function serve(argv, env) {
     cache,
     pruneMs,
     userAgent: userAgent(),
+    build: currentBuild(env),
     lofijazzBase: env.SHARK_MUSIC_LOFIJAZZ_BASE || DEFAULT_LOFIJAZZ_BASE,
     coverBase: env.SHARK_MUSIC_COVER_BASE || DEFAULT_COVER_BASE,
     deps: { detect: backend.detect, startTrack: backend.startTrack, createCache: cacheModule.createCache, artFor: art.artFor, fetchImpl: fetch },
