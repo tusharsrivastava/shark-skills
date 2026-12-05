@@ -258,11 +258,12 @@ test('a long pause starts both children again at the position', async () => {
     const [oldDecoder] = t.starts('ffmpeg')
     skew += 31_000
     handle.resume()
+    const resumedAt = handle.positionSec()
     await waitFor(() => t.starts('ffmpeg').length === 2 && t.starts('ffplay').length === 2)
     assert.ok(Math.abs(Number(t.starts('ffmpeg')[1].ss) - at) < 0.01)
     assert.equal(t.starts('ffmpeg')[0].ss, null)
     await waitFor(() => !alive(oldPlayer.pid) && !alive(oldDecoder.pid))
-    assert.ok(Math.abs(handle.positionSec() - at) < 0.5)
+    assert.ok(Math.abs(resumedAt - at) < 0.05)
   } finally {
     await handle.stop()
     t.cleanEnv()
