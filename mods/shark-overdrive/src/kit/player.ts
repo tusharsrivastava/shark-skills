@@ -18,20 +18,30 @@ const STATES = ['idle', 'playing', 'paused']
 const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null
 const orNull = (value: unknown, check: (v: unknown) => boolean) => value === null || check(value)
 
+const isNumber = (value: unknown) => typeof value === 'number'
+const isBoolean = (value: unknown) => typeof value === 'boolean'
+const isString = (value: unknown) => typeof value === 'string'
+const isState = (value: unknown) => isString(value) && STATES.includes(value as string)
+const isArt = (v: unknown) => isObject(v) && isString(v.png) && isString(v.rgba)
+const isError = (v: unknown) => isObject(v) && isString(v.text)
+
+/** The type check of each field of a status v1. */
+const STATUS_FIELDS: Record<string, (value: unknown) => boolean> = {
+  state: isState,
+  sessions: isNumber,
+  source: isObject,
+  track: v => orNull(v, isObject),
+  volume: isNumber,
+  shuffle: isBoolean,
+  credit: v => orNull(v, isObject),
+  art: v => orNull(v, isArt),
+  error: v => orNull(v, isError),
+}
+
 /** Tells whether `value` is a status v1: the version and the type of each field of the contract. */
 function isStatus(value: unknown): value is MusicStatus {
   if (!isObject(value) || value.v !== 1) return false
-  return (
-    typeof value.state === 'string' && STATES.includes(value.state) &&
-    typeof value.sessions === 'number' &&
-    isObject(value.source) &&
-    orNull(value.track, isObject) &&
-    typeof value.volume === 'number' &&
-    typeof value.shuffle === 'boolean' &&
-    orNull(value.credit, isObject) &&
-    orNull(value.art, v => isObject(v) && typeof v.png === 'string' && typeof v.rgba === 'string') &&
-    orNull(value.error, v => isObject(v) && typeof v.text === 'string')
-  )
+  return Object.entries(STATUS_FIELDS).every(([field, check]) => check(value[field]))
 }
 
 function parseStatus(stdout: string): PlayerAnswer | string {

@@ -109,11 +109,18 @@ async function startOrFind({ music, socket }, serveArgs) {
   return false
 }
 
-/** @param {string[]} argv @param {NodeJS.ProcessEnv} env @returns {Promise<number>} */
-async function ensure(argv, env) {
+/** @param {string[]} argv @returns {{ playlist: string, cache: string }} */
+function ensureFlags(argv) {
   const playlist = flag(argv, '--playlist')
   const cache = flag(argv, '--cache')
-  if (!playlist || !parseCommand(['playlist', playlist]) || !cache || !parseCommand(['cache', cache])) throw new UsageError('ensure needs --playlist <value> and --cache <off|50|100|200>')
+  const valid = playlist && parseCommand(['playlist', playlist]) && cache && parseCommand(['cache', cache])
+  if (!valid) throw new UsageError('ensure needs --playlist <value> and --cache <off|50|100|200>')
+  return { playlist, cache }
+}
+
+/** @param {string[]} argv @param {NodeJS.ProcessEnv} env @returns {Promise<number>} */
+async function ensure(argv, env) {
+  const { playlist, cache } = ensureFlags(argv)
   const pid = env.CLAUDE_PID ?? ''
   const join = parseCommand(['join', pid, env.CLAUDE_CODE_SESSION_ID || 'unknown'])
   if (!join) throw new UsageError('CLAUDE_PID is not a positive integer')

@@ -76,7 +76,7 @@ export function register(on: On, options: PluginOptions) {
   registerSettings(on, options)
   if (cfg.renderDiagrams) registerDiagrams(on, cfg.icons)
   registerReader(on, cfg.icons, cfg.reader, cfg.readerShowFiles)
-  registerBoard(on, cfg.layout, cfg.panesOnStartup, parseSections(cfg.dockSections), cfg.icons, cfg.reader)
+  registerBoard(on, { layout: cfg.layout, openAtStart: cfg.panesOnStartup, order: parseSections(cfg.dockSections), icons: cfg.icons, reader: cfg.reader })
   if (cfg.music) registerMusic(on, cfg.musicPlaylist, cfg.musicCache)
   else facts.music = null
 

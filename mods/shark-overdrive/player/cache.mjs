@@ -26,6 +26,29 @@ class CacheError extends Error {
   }
 }
 
+/** @param {'network' | 'cache-failed'} code */
+const rethrowAs = (code) => (/** @type {unknown} */ cause) => {
+  throw new CacheError(code, cause)
+}
+
+/**
+ * Copies a response body to a file. Returns false when the body is larger than the cap.
+ * @param {ReadableStream<Uint8Array>} body @param {import('node:fs/promises').FileHandle} file
+ * @param {number} cap @param {() => void} touch
+ */
+async function copyBody(body, file, cap, touch) {
+  const reader = body.getReader()
+  let received = 0
+  for (;;) {
+    const { done, value } = await reader.read().catch(rethrowAs('network'))
+    if (done) return true
+    touch()
+    received += value.length
+    if (received > cap) return false
+    await file.write(value).catch(rethrowAs('cache-failed'))
+  }
+}
+
 /**
  * Makes the audio cache of the daemon: a folder of complete .mp3 files in least-recently-played order.
  * @param {{ dir: string, capBytes: number, userAgent: string, idleMs?: number, fetchImpl?: typeof fetch, log: (line: string) => void }} opts
@@ -72,40 +95,21 @@ export function createCache({ dir, capBytes, userAgent, idleMs = 10_000, fetchIm
     try {
       const response = await Promise.resolve()
         .then(() => fetchImpl(url, { headers: { 'User-Agent': userAgent }, signal: run.controller.signal }))
-        .catch((e) => {
-          throw new CacheError('network', e)
-        })
+        .catch(rethrowAs('network'))
       if (response.status !== 200 || !response.body) throw new CacheError('network', `status ${response.status}`)
       const length = Number(response.headers.get('content-length') ?? 0)
       if (length > cap) {
         await response.body.cancel()
         return /** @type {PrefetchResult} */ ({ kind: 'skipped', reason: 'too-large' })
       }
-      await evict(length, keep).catch((e) => {
-        throw new CacheError('cache-failed', e)
-      })
-      file = await open(part, 'w').catch((e) => {
-        throw new CacheError('cache-failed', e)
-      })
-      const reader = response.body.getReader()
-      let received = 0
-      for (;;) {
-        const { done, value } = await reader.read().catch((e) => {
-          throw new CacheError('network', e)
-        })
-        if (done) break
-        touch()
-        received += value.length
-        if (received > cap) return /** @type {PrefetchResult} */ ({ kind: 'skipped', reason: 'too-large' })
-        await file.write(value).catch((e) => {
-          throw new CacheError('cache-failed', e)
-        })
+      await evict(length, keep).catch(rethrowAs('cache-failed'))
+      file = await open(part, 'w').catch(rethrowAs('cache-failed'))
+      if (!(await copyBody(response.body, file, cap, touch))) {
+        return /** @type {PrefetchResult} */ ({ kind: 'skipped', reason: 'too-large' })
       }
       await file.close()
       file = null
-      await rename(part, target).catch((e) => {
-        throw new CacheError('cache-failed', e)
-      })
+      await rename(part, target).catch(rethrowAs('cache-failed'))
       return /** @type {PrefetchResult} */ ({ kind: 'stored', path: target })
     } catch (error) {
       if (run.capChanged) return /** @type {PrefetchResult} */ ({ kind: 'skipped', reason: 'off' })

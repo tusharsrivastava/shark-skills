@@ -169,19 +169,21 @@ export function startTrack({ bins, source, isLive, volume, onEnd, now = () => pe
     return Buffer.concat(/** @type {Buffer[]} */ (parts))
   }
 
+  function feed(/** @type {number} */ n) {
+    const chunk = take(n)
+    if (!started) {
+      started = true
+      clockSinceMs = now()
+    }
+    written += n
+    player.child.stdin?.write(currentVolume === 100 ? chunk : scaleSamples(chunk, currentVolume))
+  }
+
   function pump() {
     if (paused || stopped || finished) return
     const room = allowedBytes(clockMs() / 1000) - written
     const n = Math.min(queued - (queued % 4), room)
-    if (n > 0) {
-      const chunk = take(n)
-      if (!started) {
-        started = true
-        clockSinceMs = now()
-      }
-      written += n
-      player.child.stdin?.write(currentVolume === 100 ? chunk : scaleSamples(chunk, currentVolume))
-    }
+    if (n > 0) feed(n)
     if (queued <= READ_AHEAD_BYTES) decoder.child.stdout?.resume()
     if (decoderDone && queued < 4 && !stdinClosed) {
       stdinClosed = true

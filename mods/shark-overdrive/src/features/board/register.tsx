@@ -250,11 +250,13 @@ function drawPane($: Engine, e: PaneInput, data: PaneData) {
 }
 
 /** Hooks the pane drawing, the `/shark-pane` command and the tool-call observers of the board. */
-export const registerBoard = (on: On, chosen: Layout, openAtStart: boolean, order: Section[], icons: string, reader: ReaderMode) => {
+export type BoardOptions = { layout: Layout; openAtStart: boolean; order: Section[]; icons: string; reader: ReaderMode }
+
+export const registerBoard = (on: On, { layout, openAtStart, order, icons, reader }: BoardOptions) => {
   I = iconSet(icons)
   readerMode = reader
   startupPending = openAtStart
-  setBoardOptions(chosen, order)
+  setBoardOptions(layout, order)
 
   if (openAtStart) {
     on('ui.render', { component: 'SessionMode' }, async ($, e, next) => {

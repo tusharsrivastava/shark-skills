@@ -175,6 +175,50 @@ function pidAlive(pid) {
 }
 
 /**
+ * The player sessions that keep the daemon alive.
+ * @param {{ pid: number, session: string }[]} saved
+ */
+function createSessions(saved) {
+  const startedAt = Date.now()
+  const pids = new Map(saved.map((r) => [r.pid, r.session]))
+  let joinedOnce = pids.size > 0
+  const prune = () => {
+    for (const pid of [...pids.keys()]) if (!pidAlive(pid)) pids.delete(pid)
+  }
+  return {
+    count: () => pids.size,
+    records: () => [...pids].map(([pid, session]) => ({ pid, session })),
+    prune,
+    join(/** @type {number} */ pid, /** @type {string} */ session) {
+      pids.set(pid, session)
+      joinedOnce = true
+      prune()
+    },
+    leave: (/** @type {number} */ pid) => pids.delete(pid),
+    mayStop: () => pids.size === 0 && (joinedOnce || Date.now() - startedAt > EMPTY_GRACE_MS),
+  }
+}
+
+/** @returns {<T>(fn: () => Promise<T>) => Promise<T>} A function that runs each given job after the one before it. */
+function createQueue() {
+  let tail = Promise.resolve()
+  return (fn) => {
+    const run = tail.then(fn)
+    tail = run.then(() => {}, () => {})
+    return run
+  }
+}
+
+/** @param {string} dir @param {unknown} state @param {(code: string, detail: string) => void} note */
+function saveStateQuietly(dir, state, note) {
+  try {
+    saveState(dir, state)
+  } catch (/** @type {any} */ e) {
+    note('state-write', e?.message ?? String(e))
+  }
+}
+
+/**
  * Starts the daemon: listens on the socket and serves the commands of section 3.2 of the contract.
  *
  * @param {object} opts - The daemon options.
@@ -300,16 +344,12 @@ function createEngine(ctx) {
   const { dir, note, deps, userAgent } = ctx
   let settingPlaylist = ctx.playlist || DEFAULT_PLAYLIST
   let sourceIsDefault = true
-  const lofijazzBase = ctx.lofijazzBase ?? DEFAULT_LOFIJAZZ_BASE
+  const loadEnv = { fetchImpl: deps.fetchImpl, userAgent, lofijazzBase: ctx.lofijazzBase ?? DEFAULT_LOFIJAZZ_BASE }
   const coverBase = ctx.coverBase ?? DEFAULT_COVER_BASE
-  const loadEnv = { fetchImpl: deps.fetchImpl, userAgent, lofijazzBase }
   const saved = loadState(dir)
-  const startedAt = Date.now()
   const cache = deps.createCache({ dir: path.join(dir, 'cache'), capBytes: capBytes(ctx.cache), userAgent, fetchImpl: deps.fetchImpl, log: (/** @type {string} */ line) => note('cache', line) })
 
-  /** @type {Map<number, string>} */
-  const pids = new Map(saved.pids.map((r) => [r.pid, r.session]))
-  let joinedOnce = pids.size > 0
+  const sessions = createSessions(saved.pids)
   let volume = saved.volume ?? DEFAULT_VOLUME
   let shuffle = false
   let bins = null
@@ -326,22 +366,9 @@ function createEngine(ctx) {
   let art = null
   let failures = 0
   let trackToken = 0
-  let tail = Promise.resolve()
+  const enqueue = createQueue()
 
-  /** @template T @param {() => Promise<T>} fn @returns {Promise<T>} */
-  const enqueue = (fn) => {
-    const run = tail.then(fn)
-    tail = run.then(() => {}, () => {})
-    return run
-  }
-
-  const persist = () => {
-    try {
-      saveState(dir, { v: 1, volume, pids: [...pids].map(([pid, session]) => ({ pid, session })) })
-    } catch (/** @type {any} */ e) {
-      note('state-write', e?.message ?? String(e))
-    }
-  }
+  const persist = () => saveStateQuietly(dir, { v: 1, volume, pids: sessions.records() }, note)
 
   const ensureBackend = () => {
     if (bins) return true
@@ -479,17 +506,9 @@ function createEngine(ctx) {
   }
 
   const join = (/** @type {string[]} */ [pid, session]) => {
-    pids.set(Number(pid), session)
-    joinedOnce = true
-    prune()
+    sessions.join(Number(pid), session)
     persist()
   }
-
-  const prune = () => {
-    for (const pid of [...pids.keys()]) if (!pidAlive(pid)) pids.delete(pid)
-  }
-
-  const mayStop = () => pids.size === 0 && (joinedOnce || Date.now() - startedAt > EMPTY_GRACE_MS)
 
   /** @type {Record<string, (args: string[]) => any>} */
   const commands = {
@@ -510,9 +529,9 @@ function createEngine(ctx) {
     },
     cache: (a) => setCache(a[0]),
     leave: (a) => {
-      pids.delete(Number(a[0]))
+      sessions.leave(Number(a[0]))
       persist()
-      return { stop: mayStop() }
+      return { stop: sessions.mayStop() }
     },
     quit: () => ({ stop: true }),
     status: () => {},
@@ -528,7 +547,7 @@ function createEngine(ctx) {
   const status = () => ({
     v: 1,
     state,
-    sessions: pids.size,
+    sessions: sessions.count(),
     source: { id: source.id, kind: source.kind, title: source.title, tracks: entries.length },
     track: current && handle ? { index: current.index, title: current.entry.title, artist: current.entry.artist, durationSec: current.entry.durationSec, positionSec: Math.floor(handle.positionSec()), isLive: current.entry.isLive } : null,
     volume,
@@ -550,17 +569,11 @@ function createEngine(ctx) {
     reorder()
   })
 
-  return {
-    enqueue,
-    dispatch,
-    status,
-    persist,
-    ready,
-    tick: async () => {
-      prune()
-      persist()
-      if (mayStop()) ctx.hooks.onEmpty()
-    },
-    release: releaseHandle,
+  const tick = async () => {
+    sessions.prune()
+    persist()
+    if (sessions.mayStop()) ctx.hooks.onEmpty()
   }
+
+  return { enqueue, dispatch, status, persist, ready, tick, release: releaseHandle }
 }

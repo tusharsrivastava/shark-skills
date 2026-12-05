@@ -54,6 +54,27 @@ export function sourceOf(value, lofijazzBase) {
   return null
 }
 
+/** @param {string[]} lines @param {string} ext */
+function isPlsText(lines, ext) {
+  const extension = ext.replace(/^\./, '').toLowerCase()
+  if (extension === 'pls') return true
+  const isM3u = extension === 'm3u' || extension === 'm3u8'
+  return !isM3u && /^\[playlist\]$/i.test(lines[0] ?? '')
+}
+
+/** @param {{ location: string }[]} items @param {string} base */
+function resolveItems(items, base) {
+  /** @type {Entry[]} */
+  const entries = []
+  let skipped = 0
+  for (const item of items) {
+    const url = resolveEntry(item.location, base)
+    if (url === null) skipped++
+    else entries.push(entryOf(url, item))
+  }
+  return { entries, skipped }
+}
+
 /**
  * Parses an `.m3u`, `.m3u8` or `.pls` text.
  * @param {string} text - The playlist text.
@@ -65,20 +86,11 @@ export function parsePlaylist(text, { base, ext }) {
   const size = Buffer.byteLength(text)
   if (size > LIMITS.bytes) throw new PlaylistError('playlist-too-large', `${size} bytes`)
   const lines = text.replace(/^﻿/, '').split(/\r?\n/).map((line) => line.trim()).filter(Boolean)
-  const extension = ext.replace(/^\./, '').toLowerCase()
-  const isM3u = extension === 'm3u' || extension === 'm3u8'
-  const isPls = extension === 'pls' || (!isM3u && /^\[playlist\]$/i.test(lines[0] ?? ''))
+  const isPls = isPlsText(lines, ext)
   if (!isPls && lines.some((line) => line.startsWith('#EXT-X-'))) return hlsResult(lines, base)
   const parsed = isPls ? readPls(lines) : readM3u(lines)
   if (parsed.items.length > LIMITS.entries) throw new PlaylistError('playlist-too-large', `${parsed.items.length} entries`)
-  /** @type {Entry[]} */
-  const entries = []
-  let skipped = 0
-  for (const item of parsed.items) {
-    const url = resolveEntry(item.location, base)
-    if (url === null) skipped++
-    else entries.push(entryOf(url, item))
-  }
+  const { entries, skipped } = resolveItems(parsed.items, base)
   if (entries.length === 0) throw new PlaylistError('playlist-empty', `${skipped} skipped`)
   return { title: parsed.title, entries, skipped, isHls: false }
 }
