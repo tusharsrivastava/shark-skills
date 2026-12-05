@@ -78,3 +78,5 @@
 {"v":1,"at":"2026-12-04T21:21:44.120Z","id":"T-20261202-6aa1","op":"close","reason":"Released as v0.4.0: PR #10 merged into main with a merge commit, tagged v0.4.0, GitHub release published with .shark/local/notes/release-v0.4.0.md. Closed in the last commit before the merge, so that the Todo is empty in 0.4.0 (owner, 2026-12-05)."}
 {"v":1,"at":"2026-12-04T22:00:24.254Z","id":"T-20261204-1687","op":"move","list":"next","top":true}
 {"v":1,"at":"2026-12-04T22:17:06.956Z","id":"T-20261204-1687","op":"close","reason":"sec-go.yaml (5 rules) and sec-rust.yaml (4 rules) ship as starter rules, with test cases; 0 findings on gin and fd at the bench commits"}
+{"v":1,"at":"2026-12-05T07:19:20.714Z","id":"T-20261202-c4a8","op":"move","list":"next","top":true}
+{"v":1,"at":"2026-12-05T07:26:37.114Z","id":"T-20261202-c4a8","op":"close","reason":"step() removed leading keywords with Array.shift, one shift per word; now an index and one slice. Growth tests for '! ' and '{ ' pass"}

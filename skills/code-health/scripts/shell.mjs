@@ -464,8 +464,10 @@ class Walker {
   step(tokens, after) {
     this.isVarsOff ||= this.isFunction;
     for (const { inner } of tokens) if (inner.length) this.walkInner(inner);
-    const words = tokens.filter((t) => !t.isTarget);
-    while (words.length && this.keyword(words[0], after)) words.shift();
+    const all = tokens.filter((t) => !t.isTarget);
+    let first = 0;
+    while (first < all.length && this.keyword(all[first], after)) first++;
+    const words = all.slice(first);
     if (!words.length) return;
     if (words[0].isPlain && /^(for|select)$/.test(words[0].value)) this.open("loop");
     if (isCase(words[0])) this.blind();

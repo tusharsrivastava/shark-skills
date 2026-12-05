@@ -280,6 +280,9 @@ const shapesOf = (n) => ({
   braces: "${a}".repeat(n / 4),
   quoted: '"$(a)"'.repeat(n / 6),
   groups: "{ a; ".repeat(n / 5),
+  // T-20261202-c4a8: a long run of "!" or of "{" with no command after it.
+  bangs: "! ".repeat(n / 2),
+  opens: "{ ".repeat(n / 2),
   loops: "for x in a; do cd b; ".repeat(n / 20),
   missing: "cd /nope && git add a;".repeat(n / 22),
   made: "mkdir " + "a ".repeat(n / 4) + ";" + "cd /nope;".repeat(n / 18),
