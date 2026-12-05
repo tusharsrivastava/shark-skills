@@ -188,16 +188,15 @@ function resolveEntry(location, base) {
 
 /** @param {string} url @param {Item} item @returns {Entry} */
 function entryOf(url, item) {
-  const label = item.label ?? lastSegment(url)
-  const split = item.label ? label.indexOf(' - ') : -1
   const durationSec = item.length !== null && item.length > 0 ? item.length : null
-  return {
-    url,
-    title: split < 0 ? label : label.slice(split + 3),
-    artist: split < 0 ? null : label.slice(0, split),
-    durationSec,
-    isLive: item.length === -1,
-  }
+  return { url, ...namesOf(url, item.label), durationSec, isLive: item.length === -1 }
+}
+
+/** @param {string} url @param {string | null} label @returns {{ title: string, artist: string | null }} */
+function namesOf(url, label) {
+  if (!label) return { title: lastSegment(url), artist: null }
+  const split = label.indexOf(' - ')
+  return split < 0 ? { title: label, artist: null } : { title: label.slice(split + 3), artist: label.slice(0, split) }
 }
 
 /**
