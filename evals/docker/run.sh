@@ -8,6 +8,8 @@
 # so the container starts with seccomp=unconfined and systempaths=unconfined. It does not get --privileged or extra
 # capabilities, and it mounts only this repository. The eval workspaces go in evals/results/tmp on that mount: in the
 # container's own /tmp, the Bash sandbox cannot write to the workspace, which a real session can do.
+# Each run gets its own folder evals/results/tmp/<run time>. At exit, keep-traces.sh moves the traces of each
+# workspace to evals/results/traces/<run time>/ and deletes the workspaces.
 #
 # The token comes from CLAUDE_CODE_OAUTH_TOKEN, or from the macOS Keychain item "shark-eval-claude-token" (make it
 # with `claude setup-token`, then `security add-generic-password -a "$USER" -s shark-eval-claude-token -w`). The
@@ -26,11 +28,14 @@ fi
 export CLAUDE_CODE_OAUTH_TOKEN
 
 docker build --quiet -t "$image" "$root/evals/docker" >/dev/null
-mkdir -p "$root/evals/results/tmp"
+stamp="$(date -u +%Y-%m-%dT%H-%M-%SZ)"
+run_tmp="$root/evals/results/tmp/$stamp"
+mkdir -p "$run_tmp"
+trap 'bash "$root/evals/docker/keep-traces.sh" "$run_tmp" "$root/evals/results/traces/$stamp"' EXIT
 docker run --rm \
   --security-opt seccomp=unconfined \
   --security-opt systempaths=unconfined \
   -e CLAUDE_CODE_OAUTH_TOKEN \
-  -e TMPDIR=/work/evals/results/tmp \
+  -e TMPDIR="/work/evals/results/tmp/$stamp" \
   -v "$root":/work \
   "$image" evals/run.sh "$@"

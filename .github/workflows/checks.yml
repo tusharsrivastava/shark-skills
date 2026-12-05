@@ -26,6 +26,8 @@ jobs:
         run: node --test skills/*/scripts/*.test.mjs
       - name: Player tests
         run: node --test mods/shark-overdrive/player/*.test.mjs
+      - name: Eval runner tests
+        run: node --test evals/docker/*.test.mjs
       - name: Working rules script tests
         run: bash skills/init/scripts/working-rules.test.sh
       - name: ShellCheck of the installers
