@@ -229,3 +229,28 @@ describe('CLI lifecycle with real processes', () => {
     assert.equal(s.track, null)
   })
 })
+
+describe('watch and play with real processes', () => {
+  test('watch with no daemon exits 3', async () => {
+    const w = world()
+    const r = await w.cli(['watch'])
+    assert.equal(r.code, 3)
+    assert.equal(r.stdout, '')
+    assert.equal(fs.existsSync(path.join(w.music, 'daemon.lock')), false, 'watch starts no daemon')
+  })
+
+  test('play starts the daemon and plays', async () => {
+    const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'sm-bin-'))
+    fs.symlinkSync(path.join(HERE, 'testdata', 'fake-ffmpeg.mjs'), path.join(bin, 'ffmpeg'))
+    fs.symlinkSync(path.join(HERE, 'testdata', 'fake-ffplay.mjs'), path.join(bin, 'ffplay'))
+    cleanups.push(() => fs.rmSync(bin, { recursive: true, force: true }))
+    const w = world({ PATH: `${bin}${path.delimiter}${process.env.PATH}`, FAKE_FF_FOREVER: '1' })
+    const a = w.claude()
+    const r = await w.cli(['play', '--playlist', THREE, '--cache', 'off'], { CLAUDE_PID: String(a), CLAUDE_CODE_SESSION_ID: `s-${a}` })
+    assert.equal(r.code, 0, r.stderr)
+    const status = JSON.parse(r.stdout)
+    assert.equal(status.v, 1)
+    assert.equal(status.state, 'playing')
+    assert.equal(status.sessions, 1)
+  })
+})

@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import http from 'node:http'
+import net from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, test } from 'node:test'
@@ -45,7 +46,7 @@ async function boot(doubles, over = {}) {
     assert.equal(reply.down, false, `daemon answers ${cmd}`)
     return /** @type {any} */ (reply)
   }
-  return { send, tmp, daemon }
+  return { send, tmp, daemon, socketPath }
 }
 
 /** @param {() => Promise<boolean> | boolean} check */
@@ -57,6 +58,29 @@ async function until(check, ms = 3000) {
   }
   assert.fail('condition not met in time')
 }
+
+/** Connects a watcher and records each line with its time in ms since the connect. @param {string} socketPath */
+function watcher(socketPath) {
+  /** @type {Array<{ at: number, status: any }>} */
+  const lines = []
+  const started = Date.now()
+  let buf = ''
+  const sock = net.connect(socketPath)
+  const closed = new Promise((resolve) => sock.on('close', () => resolve(undefined)))
+  sock.setEncoding('utf8')
+  sock.on('error', () => {})
+  sock.on('connect', () => sock.write(`${JSON.stringify({ v: 1, cmd: 'watch', args: [] })}\n`))
+  sock.on('data', (chunk) => {
+    buf += chunk
+    const parts = buf.split('\n')
+    buf = parts.pop() ?? ''
+    for (const part of parts) lines.push({ at: Date.now() - started, status: JSON.parse(part) })
+  })
+  cleanups.push(() => void sock.destroy())
+  return { lines, closed }
+}
+
+const sleep = (/** @type {number} */ ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
 describe('command grammar', () => {
   test('parseCommand accepts the commands of the contract and rejects the rest', () => {
@@ -309,5 +333,55 @@ describe('daemon with doubles', () => {
     const { send } = await boot(makeDoubles())
     const reply = await send('volume', 'loud')
     assert.deepEqual({ ok: reply.ok, code: reply.code }, { ok: false, code: 'bad-command' })
+  })
+})
+
+describe('the watch command', () => {
+  test('watch streams the status while playing', async () => {
+    const { send, socketPath } = await boot(makeDoubles())
+    await send('play')
+    const { lines } = watcher(socketPath)
+    await until(() => lines.length === 1)
+    assert.ok(lines[0].at < 500, 'the first line comes at once')
+    await sleep(3900)
+    assert.ok(lines.length >= 3 && lines.length <= 5, `lines in 4 s: ${lines.length}`)
+    for (const { status } of lines) {
+      assert.equal(status.v, 1)
+      assert.equal(status.state, 'playing')
+    }
+  })
+
+  test('watch sends a line at each change', async () => {
+    const { send, socketPath } = await boot(makeDoubles())
+    await send('play')
+    await send('pause')
+    const { lines } = watcher(socketPath)
+    await until(() => lines.length === 1)
+    assert.equal(lines[0].status.state, 'paused')
+    const before = Date.now()
+    await send('volume', '30')
+    await until(() => lines.length === 2, 200)
+    assert.ok(Date.now() - before < 200)
+    assert.equal(lines[1].status.volume, 30)
+    await sleep(1500)
+    assert.equal(lines.length, 2, 'no position lines while paused')
+  })
+
+  test('watch ends when the daemon stops', async () => {
+    const { send, socketPath } = await boot(makeDoubles())
+    const { closed, lines } = watcher(socketPath)
+    await until(() => lines.length === 1)
+    await send('quit')
+    await Promise.race([closed, sleep(3000).then(() => assert.fail('the watcher connection stays open'))])
+  })
+
+  test('several watchers get the same change', async () => {
+    const { send, socketPath } = await boot(makeDoubles())
+    const first = watcher(socketPath)
+    const second = watcher(socketPath)
+    await until(() => first.lines.length === 1 && second.lines.length === 1)
+    await send('volume', '10')
+    await until(() => first.lines.length === 2 && second.lines.length === 2)
+    assert.equal(second.lines[1].status.volume, 10)
   })
 })

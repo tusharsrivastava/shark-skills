@@ -1,5 +1,5 @@
 // @ts-check
-// CLI of the lofi player: ensure, status, send, serve (contract sections 3.1 to 3.4).
+// CLI of the lofi player: ensure, play, watch, status, send, serve (contract sections 3.1 to 3.4).
 // Env read: CLAUDE_PLUGIN_DATA, CLAUDE_PID, CLAUDE_CODE_SESSION_ID, PATH.
 // Test-only env: SHARK_MUSIC_PRUNE_MS (default 15000), SHARK_MUSIC_LOFIJAZZ_BASE, SHARK_MUSIC_COVER_BASE.
 import { spawn } from 'node:child_process'
@@ -8,12 +8,12 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { askDaemon, DEFAULT_COVER_BASE, DEFAULT_LOFIJAZZ_BASE, parseCommand, startDaemon } from './daemon.mjs'
+import { askDaemon, DEFAULT_COVER_BASE, DEFAULT_LOFIJAZZ_BASE, parseCommand, startDaemon, watchDaemon } from './daemon.mjs'
 import { musicDir, socketPath } from './paths.mjs'
 import { openLog } from './state.mjs'
 
 const SELF = fileURLToPath(import.meta.url)
-const USAGE = 'usage: player.mjs ensure --playlist <value> --cache <off|50|100|200> | status --json | send <cmd> [args] | serve --playlist <value> --cache <n>'
+const USAGE = 'usage: player.mjs ensure --playlist <value> --cache <off|50|100|200> | play --playlist <value> --cache <n> | watch | status --json | send <cmd> [args] | serve --playlist <value> --cache <n>'
 const WAIT_MS = 3000
 const POLL_MS = 100
 const ASK_MS = 10_000
@@ -118,19 +118,43 @@ function ensureFlags(argv) {
   return { playlist, cache }
 }
 
-/** @param {string[]} argv @param {NodeJS.ProcessEnv} env @returns {Promise<number>} */
-async function ensure(argv, env) {
+/**
+ * Starts the daemon when it is down, joins it, and sends the playlist and the cache setting.
+ *
+ * @param {string[]} argv @param {NodeJS.ProcessEnv} env
+ * @returns {Promise<{ socket: string, cache: string } | null>} The socket and the cache setting, or null when no daemon answers.
+ */
+async function prepare(argv, env) {
   const { playlist, cache } = ensureFlags(argv)
   const pid = env.CLAUDE_PID ?? ''
   const join = parseCommand(['join', pid, env.CLAUDE_CODE_SESSION_ID || 'unknown'])
   if (!join) throw new UsageError('CLAUDE_PID is not a positive integer')
   const where = locate(env)
-  if (!(await startOrFind(where, ['--playlist', playlist, '--cache', cache]))) return 3
+  if (!(await startOrFind(where, ['--playlist', playlist, '--cache', cache]))) return null
   const joined = await askDaemon(where.socket, join.cmd, join.args, ASK_MS)
-  if (joined.down) return 3
+  if (joined.down) return null
   const setting = await askDaemon(where.socket, 'default-playlist', [playlist], ASK_MS)
-  if (setting.down) return 3
-  return sendAndPrint(where.socket, 'cache', [cache])
+  return setting.down ? null : { socket: where.socket, cache }
+}
+
+/** @param {string[]} argv @param {NodeJS.ProcessEnv} env @returns {Promise<number>} */
+async function ensure(argv, env) {
+  const ready = await prepare(argv, env)
+  return ready ? sendAndPrint(ready.socket, 'cache', [ready.cache]) : 3
+}
+
+/** @param {string[]} argv @param {NodeJS.ProcessEnv} env @returns {Promise<number>} */
+async function play(argv, env) {
+  const ready = await prepare(argv, env)
+  if (!ready) return 3
+  const cached = await askDaemon(ready.socket, 'cache', [ready.cache], ASK_MS)
+  return cached.down ? 3 : sendAndPrint(ready.socket, 'play', [])
+}
+
+/** @param {NodeJS.ProcessEnv} env @returns {Promise<number>} Always 3: the connection ends only when the daemon stops or is not there. */
+async function watch(env) {
+  await watchDaemon(locate(env).socket, (text) => process.stdout.write(text))
+  return 3
 }
 
 /** @returns {string} */
@@ -177,6 +201,8 @@ async function serve(argv, env) {
 export async function run(argv, env) {
   const [verb, ...rest] = argv
   if (verb === 'ensure') return ensure(rest, env)
+  if (verb === 'play') return play(rest, env)
+  if (verb === 'watch') return watch(env)
   if (verb === 'serve') return serve(rest, env)
   if (verb === 'status') {
     if (!rest.includes('--json')) throw new UsageError('status needs --json')

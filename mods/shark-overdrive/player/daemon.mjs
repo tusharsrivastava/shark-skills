@@ -15,6 +15,7 @@ export const DEFAULT_COVER_BASE = 'https://lofijazz.com/assets/covers/'
 const MAX_FAILURES = 3
 const EMPTY_GRACE_MS = 5000
 const REQUEST_LIMIT = 65_536
+const POSITION_MS = 1000
 const CACHE_SETTINGS = ['off', '50', '100', '200']
 
 const isInt = (/** @type {string} */ s) => /^-?\d+$/.test(s)
@@ -29,6 +30,7 @@ const GRAMMAR = {
   next: (a) => a.length === 0,
   status: (a) => a.length === 0,
   quit: (a) => a.length === 0,
+  watch: (a) => a.length === 0,
   volume: (a) => a.length === 1 && isInt(a[0]),
   playlist: (a) => a.length === 1 && isPlaylistValue(a[0]),
   'default-playlist': (a) => a.length === 1 && a[0] !== 'default' && isPlaylistValue(a[0]),
@@ -90,6 +92,62 @@ export function askDaemon(socketPath, cmd, args, timeoutMs) {
       }
     })
   })
+}
+
+/**
+ * Connects to a daemon, sends `watch`, and passes each text that the daemon writes to `onText`.
+ *
+ * @param {string} socketPath - The socket or pipe path of the daemon.
+ * @param {(text: string) => void} onText - Called with each piece of the status lines, as it comes.
+ * @returns {Promise<void>} Resolves when the connection ends or cannot open. Never rejects.
+ */
+export function watchDaemon(socketPath, onText) {
+  return new Promise((resolve) => {
+    const sock = net.connect(socketPath)
+    sock.setEncoding('utf8')
+    sock.on('connect', () => sock.write(`${JSON.stringify({ v: 1, cmd: 'watch', args: [] })}\n`))
+    sock.on('data', onText)
+    sock.on('error', () => resolve())
+    sock.on('close', () => resolve())
+  })
+}
+
+/** @param {unknown} status @returns {string} The status without the position of the track: the part that a change shows. */
+function stableKey(status) {
+  const s = /** @type {any} */ (status)
+  return JSON.stringify({ ...s, track: s.track && { ...s.track, positionSec: 0 } })
+}
+
+/**
+ * The connections that follow the status. A line goes to each of them at a change of the status and at each position tick.
+ *
+ * @param {() => any} statusOf - Reads the status now.
+ */
+function createWatchers(statusOf) {
+  const sockets = new Set()
+  let lastKey = ''
+  const broadcast = (/** @type {any} */ status) => {
+    lastKey = stableKey(status)
+    const line = `${JSON.stringify(status)}\n`
+    for (const sock of sockets) sock.write(line)
+  }
+  return {
+    join(/** @type {net.Socket} */ sock) {
+      sockets.add(sock)
+      sock.on('close', () => sockets.delete(sock))
+      sock.write(`${JSON.stringify(statusOf())}\n`)
+    },
+    changed() {
+      if (sockets.size === 0) return
+      const status = statusOf()
+      if (stableKey(status) !== lastKey) broadcast(status)
+    },
+    tick() {
+      if (sockets.size === 0) return
+      const status = statusOf()
+      if (status.state === 'playing') broadcast(status)
+    },
+  }
 }
 
 class LoadError extends Error {
@@ -199,12 +257,15 @@ function createSessions(saved) {
   }
 }
 
-/** @returns {<T>(fn: () => Promise<T>) => Promise<T>} A function that runs each given job after the one before it. */
-function createQueue() {
+/**
+ * @param {() => void} afterJob - Called after each job, whether it succeeded or failed.
+ * @returns {<T>(fn: () => Promise<T>) => Promise<T>} A function that runs each given job after the one before it.
+ */
+function createQueue(afterJob) {
   let tail = Promise.resolve()
   return (fn) => {
     const run = tail.then(fn)
-    tail = run.then(() => {}, () => {})
+    tail = run.then(() => {}, () => {}).then(afterJob).catch(() => {})
     return run
   }
 }
@@ -238,8 +299,10 @@ export async function startDaemon(opts) {
   const dir = musicDir(opts.dataDir)
   fs.mkdirSync(dir, { recursive: true })
   const note = openLog(dir)
-  const hooks = { onEmpty: () => {} }
+  const hooks = { onEmpty: () => {}, onChange: () => {} }
   const engine = createEngine({ ...opts, dir, note, hooks })
+  const watchers = createWatchers(engine.status)
+  hooks.onChange = watchers.changed
   const server = net.createServer()
   const conns = new Set()
   let stopped = false
@@ -247,12 +310,15 @@ export async function startDaemon(opts) {
   const closed = new Promise((resolve) => (resolveClosed = () => resolve(undefined)))
   /** @type {NodeJS.Timeout | undefined} */
   let timer
+  /** @type {NodeJS.Timeout | undefined} */
+  let positionTimer
 
   const shutdown = () =>
     engine.enqueue(async () => {
       if (stopped) return
       stopped = true
       clearInterval(timer)
+      clearInterval(positionTimer)
       await engine.release()
       for (const c of conns) c.destroy()
       await new Promise((resolve) => server.close(resolve))
@@ -262,25 +328,26 @@ export async function startDaemon(opts) {
       resolveClosed()
     })
 
+  /** @param {{ cmd: string, args: string[] }} cmd @returns {Promise<{ reply: object, stop: boolean }>} */
+  const execute = async (cmd) => {
+    if (stopped) return { reply: { ok: false, code: 'stopping' }, stop: false }
+    const result = await engine.dispatch(cmd.cmd, cmd.args)
+    return { reply: { ok: true, status: engine.status() }, stop: result.stop }
+  }
+
   const respond = async (/** @type {net.Socket} */ sock, /** @type {string} */ line) => {
-    let reply
-    let stop = false
+    let answer = { reply: /** @type {object} */ ({ ok: false, code: 'bad-command' }), stop: false }
     try {
       const req = JSON.parse(line)
       const cmd = req?.v === 1 && Array.isArray(req.args) ? parseCommand([req.cmd, ...req.args]) : null
-      if (!cmd) reply = { ok: false, code: 'bad-command' }
-      else if (stopped) reply = { ok: false, code: 'stopping' }
-      else {
-        const result = await engine.dispatch(cmd.cmd, cmd.args)
-        stop = result.stop
-        reply = { ok: true, status: engine.status() }
-      }
+      if (cmd?.cmd === 'watch' && !stopped) return watchers.join(sock)
+      if (cmd) answer = await execute(cmd)
     } catch (/** @type {any} */ e) {
       note('command-failed', e?.message ?? String(e))
-      reply = { ok: false, code: 'internal' }
+      answer = { reply: { ok: false, code: 'internal' }, stop: false }
     }
-    sock.end(`${JSON.stringify(reply)}\n`, () => {
-      if (stop) void shutdown()
+    sock.end(`${JSON.stringify(answer.reply)}\n`, () => {
+      if (answer.stop) void shutdown()
     })
   }
 
@@ -309,6 +376,7 @@ export async function startDaemon(opts) {
   fs.writeFileSync(path.join(dir, 'daemon.lock'), String(process.pid))
   hooks.onEmpty = () => void shutdown()
   timer = setInterval(() => engine.enqueue(() => engine.tick()), opts.pruneMs)
+  positionTimer = setInterval(watchers.tick, POSITION_MS)
   return { close: shutdown, closed, ready: engine.ready, owner: true }
 }
 
@@ -366,7 +434,7 @@ function createEngine(ctx) {
   let art = null
   let failures = 0
   let trackToken = 0
-  const enqueue = createQueue()
+  const enqueue = createQueue(() => ctx.hooks.onChange())
 
   const persist = () => saveStateQuietly(dir, { v: 1, volume, pids: sessions.records() }, note)
 
@@ -416,11 +484,13 @@ function createEngine(ctx) {
       .artFor({ bins, artDir: path.join(dir, 'art'), url: entry.url, input: playSource, coverBase, userAgent, fetchImpl: deps.fetchImpl })
       .then((/** @type {any} */ found) => {
         if (token === trackToken) art = found
+        ctx.hooks.onChange()
       })
       .catch((/** @type {any} */ e) => note('art-failed', e?.message ?? String(e)))
     if (lofijazz) {
       void cache.prefetch(entries[order[wrap(p)]].url, [playSource]).then((/** @type {any} */ r) => {
         if (r.kind === 'failed' && token === trackToken) errorCode = r.code
+        ctx.hooks.onChange()
       })
     }
   }
