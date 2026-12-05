@@ -61,7 +61,10 @@ export function musicView(answer: PlayerAnswer | null, frame = 0): MusicView {
   if (answer === null) return { ...bare, head: `music  ${SPINNER_FRAMES[frame % SPINNER_FRAMES.length]}`, isLoading: true }
   if (answer.kind === 'down') return { ...bare, head: 'music  stopped', detail: STOPPED_TEXT, controls: { toggle: 'play' } }
   if (answer.kind !== 'status') return { ...bare, head: 'music  —', detail: UNREADABLE_TEXT, controls: { toggle: 'play' } }
-  const s = answer.status
+  return statusView(answer.status)
+}
+
+function statusView(s: MusicStatus): MusicView {
   return {
     head: `music  ${STATE_WORD[s.state]} · vol ${s.volume}${s.shuffle ? ' · shuffle' : ''}`,
     detail: s.error !== null ? s.error.text : s.track === null ? NO_TRACK : trackText(s.track),
