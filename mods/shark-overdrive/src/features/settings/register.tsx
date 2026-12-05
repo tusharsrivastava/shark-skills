@@ -163,7 +163,7 @@ export const registerSettings = (on: On, options: PluginOptions) => {
     return (
       <Box flexDirection="column" paddingX={1}>
         {settingsHeader(el, width + 4, e.props.isFocused, changed)}
-        {(['look', 'panel', 'work'] as const).map(g => groupPanel(el, I, g, rows.filter(r => r.group === g), width))}
+        {(['look', 'panel', 'work', 'music'] as const).map(g => groupPanel(el, I, g, rows.filter(r => r.group === g), width))}
         {savePanel(el, I, saveData, width)}
       </Box>
     )

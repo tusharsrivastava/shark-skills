@@ -4,9 +4,12 @@ import { layoutNow, sectionsNow, setBoardOptions } from './options'
 import { countCall, refreshBoard, refreshIfTested, rescanHealth } from './refresh'
 import { facts, modeWord } from '../session-facts'
 import { liveAgents } from '../../kit/agents'
+import { playerArtPixels, playerPlay, playerSend } from '../../kit/player'
 import { gitFacts } from '../../kit/git'
 import { answerLine, appended, backlogOf, explainAllLine, explainLine, layoutOf, shipLine, startLine, todoOf, touchesStore, type Layout, type Section } from '../../model/board'
 import { prettyModel } from '../../model/format'
+import { artDraw, keyAction, musicRows, musicView, type ArtDraw, type MusicKey } from '../../model/music'
+import { picturesAllowed, type ReaderMode } from '../../model/pictures'
 import { isKitUnsupported } from '../../model/health'
 import { oldestRunning, sessionLook } from '../../model/session'
 import { iconSet, type Icons } from '../../ui/icons'
@@ -28,7 +31,7 @@ import { readActivity, readBoard, readGrades, readHealth, readLanes } from './st
 
 type PaneInput = RenderInput<'Pane'>
 type PaneState = Awaited<ReturnType<typeof readPaneState>>
-type PaneData = PaneState & { look: ReturnType<typeof sessionLook>; model: string }
+type PaneData = PaneState & { look: ReturnType<typeof sessionLook>; model: string; art: ArtDraw | null }
 
 const PANE = 'shark-board'
 const PANE_COMMAND = 'shark-pane'
@@ -41,6 +44,8 @@ let projectTab: ProjectTab = 'questions'
 let startupPending = false
 let startupTries = STARTUP_TRIES
 let I: Icons = iconSet('nerd')
+let readerMode: ReaderMode = 'auto'
+let artPixels: { path: string; pixels: Uint8Array | null } | undefined
 let idleRedraw: { cancel: () => void } | undefined
 
 /**
@@ -106,7 +111,28 @@ async function readPaneData($: Engine, state: PaneState): Promise<PaneData> {
   const live = await liveAgents($)
   const look = sessionLook({ working: facts.working, needsYou: facts.needsYou, agents: live.length, oldest: oldestRunning(state.lanes, live), now: Date.now() })
   const model = prettyModel(await $.session.model().catch(() => '')).toUpperCase() || 'CLAUDE'
-  return { ...state, look, model }
+  return { ...state, look, model, art: await musicArt($) }
+}
+
+/** Chooses how the album art is drawn, and reads its pixels when half blocks need them. The last file read stays in memory. */
+async function musicArt($: Engine): Promise<ArtDraw | null> {
+  if (facts.music === null) return null
+  const art = musicView(facts.music.answer).art
+  if (art === null) return null
+  const pictures = picturesAllowed(readerMode, (await $.env.get('TERM_PROGRAM')) ?? '', (await $.env.get('TERM')) ?? '')
+  if (pictures) return artDraw(art, true, null)
+  if (artPixels?.path !== art.rgba || artPixels.pixels === null) artPixels = { path: art.rgba, pixels: await playerArtPixels($, art.rgba) }
+  return artDraw(art, false, artPixels.pixels)
+}
+
+/** Does what a music key does for the last answer, then keeps the new answer and draws it. */
+async function pressMusic($: Engine, key: MusicKey) {
+  const music = facts.music
+  if (music === null) return
+  const action = keyAction(music.answer, key)
+  if (action.kind === 'none') return
+  music.answer = action.kind === 'send' ? await playerSend($, action.words) : await playerPlay($, music)
+  $.ui.invalidate('ui.render')
 }
 
 async function addLine($: Engine, line: string) {
@@ -121,7 +147,7 @@ async function addLine($: Engine, line: string) {
 
 function drawPane($: Engine, e: PaneInput, data: PaneData) {
   const el: El = $.ui.resolve(e)
-  const { board, activity, health, grades, lanes, lastGate, width, look, model } = data
+  const { board, activity, health, grades, lanes, lastGate, width, look, model, art } = data
   const qs = board.questions
   const onExplain = (i: number, q: Question) => async () => {
     selectedQuestion = i
@@ -135,13 +161,14 @@ function drawPane($: Engine, e: PaneInput, data: PaneData) {
   }
 
   const hm = healthModel(grades)
+  const music = facts.music === null ? null : musicView(facts.music.answer)
   const lay = layoutOf({
     placement: e.props.placement,
     layout: layoutNow(),
     sections: sectionsNow(),
     hasHandoff: board.handoffPath !== null,
     hasGrades: hm.hasGrades,
-    bodyRows: e.props.scroll.bodyRows,
+    bodyRows: e.props.scroll.bodyRows - (music === null ? 0 : musicRows(music, art)),
   })
   const specs: Record<Section, () => PanelSpec> = {
     waiting: () =>
@@ -174,6 +201,7 @@ function drawPane($: Engine, e: PaneInput, data: PaneData) {
         onShip: () => {
           if (board.ship) void addLine($, shipLine(board.ship, shipText(board.ship).text))
         },
+        music: music === null ? undefined : { view: music, art, width, onKey: key => () => void pressMusic($, key) },
       }),
     health: () =>
       healthPanel(el, I, {
@@ -222,8 +250,9 @@ function drawPane($: Engine, e: PaneInput, data: PaneData) {
 }
 
 /** Hooks the pane drawing, the `/shark-pane` command and the tool-call observers of the board. */
-export const registerBoard = (on: On, chosen: Layout, openAtStart: boolean, order: Section[], icons: string) => {
+export const registerBoard = (on: On, chosen: Layout, openAtStart: boolean, order: Section[], icons: string, reader: ReaderMode) => {
   I = iconSet(icons)
+  readerMode = reader
   startupPending = openAtStart
   setBoardOptions(chosen, order)
 

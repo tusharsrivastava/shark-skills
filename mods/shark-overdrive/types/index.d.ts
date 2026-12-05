@@ -104,6 +104,28 @@ export type Lane = {
   token?: string // names the row until the spawn answer gives the id
 }
 
+// The status of the music player, version 1: what `player.mjs status --json` prints. The daemon owns each field.
+export type MusicErrorCode = 'no-backend' | 'playlist-unreadable' | 'playlist-empty' | 'playlist-too-large' | 'network' | 'track-failed' | 'cache-failed'
+export type MusicStatus = {
+  v: 1
+  state: 'idle' | 'playing' | 'paused'
+  sessions: number // live PIDs in the table
+  source: { id: string; kind: 'lofijazz' | 'playlist'; title: string; tracks: number }
+  track: {
+    index: number // 0-based, in the playlist order (not the shuffle order)
+    title: string
+    artist: string | null // the part before the first " - " of the #EXTINF title, else null
+    durationSec: number | null // integer; null for live or unknown
+    positionSec: number // integer, floor of the audio clock
+    isLive: boolean
+  } | null
+  volume: number // integer 0..100
+  shuffle: boolean
+  credit: { text: string; url: string; licenceUrl: string } | null
+  art: { png: string; rgba: string; album: string } | null // rgba: a file of 8 x 8 x 4 bytes that the pane reads (playerArtPixels)
+  error: { code: MusicErrorCode; text: string } | null
+}
+
 declare module 'claude-code' {
   interface PluginState {
     'shark-overdrive': {

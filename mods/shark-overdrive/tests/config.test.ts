@@ -15,6 +15,8 @@ const FIELDS: Field[] = [
   { key: 'reader', kind: 'pick', choices: ['auto', 'typeset', 'text'], fallback: 'auto' },
   { key: 'readerShowFiles', kind: 'toggle', choices: [], fallback: true },
   { key: 'layout', kind: 'pick', choices: ['auto', 'compact', 'wide', 'mini'], fallback: 'auto' },
+  { key: 'music', kind: 'toggle', choices: [], fallback: false },
+  { key: 'musicCache', kind: 'pick', choices: ['off', '50', '100', '200'], fallback: '200' },
 ]
 const DOCK_SECTIONS_DEFAULT = 'session,health,waiting'
 
@@ -22,7 +24,7 @@ const WRONG_TYPE = { pick: [42, true, null, ['shark']], toggle: ['true', 1, null
 const read = (key: string, value: unknown) => (config({ [key]: value } as never) as Record<string, unknown>)[key]
 
 test('config gives one value for each field of the manifest and no other', () => {
-  expect(Object.keys(config({})).sort()).toEqual([...FIELDS.map(f => f.key), 'dockSections'].sort())
+  expect(Object.keys(config({})).sort()).toEqual([...FIELDS.map(f => f.key), 'dockSections', 'musicPlaylist'].sort())
 })
 
 for (const field of FIELDS) {
@@ -58,5 +60,21 @@ describe('config field dockSections', () => {
 
   test('any string is kept, also one that is not in the choices of the manifest', () => {
     for (const value of ['waiting,session', 'lanes,session', 'nonsense', '']) expect(read('dockSections', value)).toBe(value)
+  })
+})
+
+describe('config field musicPlaylist', () => {
+  const DEFAULT = 'lofijazz:the-whole-night'
+
+  test('a missing value gives the default', () => {
+    expect(read('musicPlaylist', undefined)).toBe(DEFAULT)
+  })
+
+  test('a wrong type gives the default', () => {
+    for (const value of [42, true, null, ['a']]) expect(read('musicPlaylist', value)).toBe(DEFAULT)
+  })
+
+  test('any string is kept, a path and a URL too', () => {
+    for (const value of ['/w/a.m3u', 'https://x/a.pls', 'nonsense']) expect(read('musicPlaylist', value)).toBe(value)
   })
 })
