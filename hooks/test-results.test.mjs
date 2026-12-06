@@ -179,3 +179,33 @@ test("an unread run of a gate row gets the gate runner hint; a readable run gets
   const plain = hook(success("go test ./...", "ok  \tx/a\t0.1s\n", cwd));
   assert.equal(plain.stdout, "");
 });
+
+function committed() {
+  const dir = repo();
+  for (const [k, v] of [["user.email", "t@example.com"], ["user.name", "t"], ["commit.gpgsign", "false"]]) execFileSync("git", ["config", k, v], { cwd: dir });
+  execFileSync("mkdir", ["-p", join(dir, "sub")]);
+  writeFileSync(join(dir, "sub", "x"), "x\n");
+  execFileSync("git", ["add", "-A"], { cwd: dir });
+  execFileSync("git", ["commit", "-qm", "base"], { cwd: dir });
+  return dir;
+}
+const LOST_RED = (folder) => `cd ${folder}/sub && sed -n 1p x && cd .. && node --test a.test.mjs; node --test b.test.mjs`;
+const LOST_OUTPUT = "x\nℹ pass 3\nℹ fail 0\nℹ pass 5\nℹ fail 2\n";
+
+test("a red run in a lost folder after a cd into a linked worktree or another repository leaves the record of the hook's repository as it was", () => {
+  const main = committed();
+  const worktree = join(main, ".claude", "worktrees", "lane");
+  execFileSync("git", ["worktree", "add", "-q", "--detach", worktree], { cwd: main });
+  const other = committed();
+  for (const folder of [worktree, other]) {
+    const r = hook(success(LOST_RED(folder), LOST_OUTPUT, main));
+    assert.equal(existsSync(join(main, ".git/shark-health/tests.json")), false, folder);
+    assert.doesNotMatch(r.stdout, new RegExp(`test record of this repository \\(${main}\\) is in doubt`), folder);
+  }
+});
+
+test("a red run in a lost folder after a cd inside the hook's repository still makes the record of that repository red", () => {
+  const main = committed();
+  hook(success(LOST_RED(main), LOST_OUTPUT, main));
+  assert.equal(Object.values(record(main).runs).some((run) => run.failing === true || run.failed > 0), true);
+});
