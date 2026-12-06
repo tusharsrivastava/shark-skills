@@ -16,7 +16,7 @@ import { spawnSync } from "node:child_process";
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { dismissCommand, isGateRunner, loadProject, recordStagedRun, redRuns, stagedFingerprint } from "../../code-health/scripts/health.mjs";
+import { dismissCommand, isGateRunner, isStagedRunGreen, loadProject, recordStagedRun, redRuns, stagedFingerprint } from "../../code-health/scripts/health.mjs";
 import { isMain } from "../../code-health/scripts/main.mjs";
 
 const MAX_OUTPUT = 256 * 1024 * 1024;
@@ -55,9 +55,10 @@ function runIn(project, dir, { command, setup }) {
   if (setup && shell(dir, setup).exit !== 0) return stop("the setup failed; no test ran.");
   const { exit, output } = shell(dir, command);
   if (stagedFingerprint(project) !== code) return stop("the staged part changed during the run; run it again.");
-  const state = recordStagedRun(project, { code, command, output, exit, dir });
+  const run = { code, command, output, exit, dir };
+  const state = recordStagedRun(project, run);
   if (state === null) return stop("no test run in this command (a gate or test row, or a known test runner); nothing is recorded.");
-  return { code: exit, text: `verify-staged: the staged part is ${state}${noteOf(project, state)}` };
+  return { code: exit, text: `verify-staged: the staged part is ${state}${noteOf(project, state)}${olderRedNote(project, state, isStagedRunGreen(project, run))}` };
 }
 
 /** The end of the result text: why the staged part is not green, and how to dismiss a red run with no test result. */
@@ -67,6 +68,12 @@ function noteOf(project, state) {
   if (!red) return ".";
   const dismiss = red.canDismiss ? ` It failed with no test result (run ${red.id}); if it was no test failure: ${dismissCommand(project, red.id)}` : "";
   return ` (red: ${red.command}).${dismiss}`;
+}
+
+/** The line after the result of a red part when this run passed: the red run is an older run that this run does not cover. */
+function olderRedNote(project, state, isGreen) {
+  const [red] = state === "red" && isGreen ? redRuns(project, "staged") : [];
+  return red ? `\nverify-staged: this run passed; the red run is an older run that this run does not cover: ${red.command}` : "";
 }
 
 function optionsOf(argv) {

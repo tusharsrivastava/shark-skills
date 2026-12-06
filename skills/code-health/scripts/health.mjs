@@ -51,6 +51,7 @@ import { scanMarkers } from "./markers.mjs";
 import { cells, findRoot, isNoneRow, projectFile, projectText, readCommands, repositories, sectionOf, unquote } from "./project.mjs";
 import { readReviewed, recordReviewed, reviewState, signatures } from "./reviewed.mjs";
 import { HAS_GROUPS, shq, WATCHER } from "./shell-group.mjs";
+import { stepsOf } from "./shell.mjs";
 import { isOnlyStep, isTestKey, readTestSteps, rowsOf } from "./test-runs.mjs";
 import { foldAll, gateRunOf, isCounted, isCoveredSilence, isDismissable, isDismissed, isDoubt, isRed, isTestRun, reasonsOf, stateOf, verdictOf } from "./test-record.mjs";
 // Other skills reach languages.mjs through this shared file (.dependency-cruiser.cjs, SHARED): doctor uses them.
@@ -1352,6 +1353,11 @@ function stagedEntry(project, runs, { command, at }) {
   return { state, ...facts, command, at, runs: Object.fromEntries(runs) };
 }
 
+const foundStaged = (project, { command, output, exit, dir }) => readTestSteps(command, output, testRows(project), dir, exit === 0 ? "ok" : "failed");
+
+/** Whether a staged run passed: its exit is 0 and none of its own test runs is red. Takes the `run` of recordStagedRun. */
+export const isStagedRunGreen = (project, run) => run.exit === 0 && !foundStaged(project, run).some(isRed);
+
 /**
  * Records the tests of a staged part that ran alone (skills/commit-blocks verify-staged.mjs). The run folds into the runs
  * of the same staged part, as a run of the working record does (test-record.mjs). Returns "green" (with its `coverage`),
@@ -1359,8 +1365,7 @@ function stagedEntry(project, runs, { command, at }) {
  * Null when the command runs no tests and clears no red run.
  */
 export function recordStagedRun(project, { code, command, output, exit, dir }) {
-  const found = readTestSteps(command, output, testRows(project), dir, exit === 0 ? "ok" : "failed");
-  const fresh = stagedRuns(found, { dir, exit });
+  const fresh = stagedRuns(foundStaged(project, { command, output, exit, dir }), { dir, exit });
   const before = new Map(Object.entries(readStagedRuns(project)[code]?.runs ?? {}));
   const { runs, cleared } = foldAll(before, fresh);
   if (!fresh.some(isTestRun) && !cleared.length) return null;
@@ -1543,9 +1548,26 @@ export function recordGateStep(dir, step, output, { exit, ms, context, code }) {
   return recordTestRun(dir, step, output, { exit, ms, context });
 }
 
-/** The red runs of a command whose folder is not known: they count in no repository. A project outside git has none. */
-const unknownRedRuns = (project, { cwd, command, output, exit, context = [] }) =>
-  project.gitDir ? readTestSteps(command, output, testRows(project), cwd, exit, context).filter((run) => run.dir === null && isRed(run)) : [];
+/**
+ * The folders that a literal `cd` of a command goes to, from the folder where it starts; null for a `cd` whose target
+ * or start is not known.
+ */
+const cdTargets = (command, cwd) =>
+  stepsOf(command, cwd)
+    .filter(({ words }) => words[0] === "cd")
+    .map(({ words, dir }) => (dir !== null && words.length === 2 && words[1] && !/^-/.test(words[1]) ? resolve(dir, words[1]) : null));
+
+/** Whether each `cd` of a command goes into a known repository other than this one: a lost folder is then not in this repository. */
+function isElsewhere(project, command, cwd) {
+  const roots = cdTargets(command, cwd).map((target) => (target === null ? null : rootOf(target)));
+  return roots.length > 0 && roots.every((root) => root !== null && root !== realRoot(project.root));
+}
+
+/** The red runs of a command whose folder is not known: they count in no repository. A project outside git, or a command that moved into other repositories only, has none. */
+function unknownRedRuns(project, { cwd, command, output, exit, context = [] }) {
+  if (!project.gitDir || isElsewhere(project, command, cwd)) return [];
+  return readTestSteps(command, output, testRows(project), cwd, exit, context).filter((run) => run.dir === null && isRed(run));
+}
 
 const doubtKey = (command) => `doubt|${command}`;
 
