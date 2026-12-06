@@ -11,6 +11,8 @@ export const facts = {
   music: null as null | { playlist: string; cache: string; answer: PlayerAnswer | null; frame: number },
   /** True once this copy of the mod has started the player work, from `session.start` or from its first board draw. */
   isMusicStarted: false,
+  /** True once this copy of the board has checked at its first draw whether a grade runs and needs a follow. */
+  isGradeFollowChecked: false,
 }
 
 /** Gives the mode word of the status line and the panel header. */
