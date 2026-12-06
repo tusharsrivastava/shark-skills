@@ -117,3 +117,6 @@
 {"v":1,"at":"2026-12-06T07:33:10.563Z","id":"T-20261205-1f69","op":"move","list":"queue"}
 {"v":1,"at":"2026-12-06T07:33:10.774Z","id":"T-20261205-bd1d","op":"move","list":"queue"}
 {"v":1,"at":"2026-12-06T07:33:10.981Z","id":"T-20261205-6380","op":"move","list":"queue"}
+{"v":1,"at":"2026-12-06T07:39:06.808Z","id":"T-20261205-3ba1","op":"close","reason":"fixed: the board draw restarts the lane timer after an options reload (tests/board-reload.test.tsx)"}
+{"v":1,"at":"2026-12-06T07:39:07.076Z","id":"T-20261205-624b","op":"close","reason":"fixed: the first board draw restarts the grade follow after an options reload (tests/board-reload.test.tsx)"}
+{"v":1,"at":"2026-12-06T07:39:07.352Z","id":"T-20261205-6380","op":"close","reason":"player/music-settings-manifest.test.mjs checks the music settings in plugin.json"}

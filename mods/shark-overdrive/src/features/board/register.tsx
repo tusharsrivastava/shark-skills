@@ -1,5 +1,5 @@
 import { switchScope, nextTab, openTab, overviewTab } from './health'
-import { openBoard, refreshBoardIfOpen } from './open'
+import { openBoard, refreshBoardIfOpen, resumeOnDraw } from './open'
 import { layoutNow, sectionsNow, setBoardOptions } from './options'
 import { countCall, refreshBoard, refreshIfTested, rescanHealth } from './refresh'
 import { facts, modeWord } from '../session-facts'
@@ -258,6 +258,7 @@ export const registerBoard = (on: On, { layout, openAtStart, order, icons, reade
   readerMode = reader
   musicSetting = musicView
   startupPending = openAtStart
+  facts.isGradeFollowChecked = false
   setBoardOptions(layout, order)
 
   if (openAtStart) {
@@ -297,6 +298,7 @@ export const registerBoard = (on: On, { layout, openAtStart, order, icons, reade
 
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
     const state = await readPaneState($, e)
+    resumeOnDraw($, state.lanes, state.grades)
     if (e.props.placement === 'widget') {
       const el: El = $.ui.resolve(e)
       return widgetLine(el, I, state.board.questions.length, state.lanes.filter(l => l.status === 'running').length, state.lastGate)
