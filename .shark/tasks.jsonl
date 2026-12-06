@@ -120,3 +120,5 @@
 {"v":1,"at":"2026-12-06T07:39:06.808Z","id":"T-20261205-3ba1","op":"close","reason":"fixed: the board draw restarts the lane timer after an options reload (tests/board-reload.test.tsx)"}
 {"v":1,"at":"2026-12-06T07:39:07.076Z","id":"T-20261205-624b","op":"close","reason":"fixed: the first board draw restarts the grade follow after an options reload (tests/board-reload.test.tsx)"}
 {"v":1,"at":"2026-12-06T07:39:07.352Z","id":"T-20261205-6380","op":"close","reason":"player/music-settings-manifest.test.mjs checks the music settings in plugin.json"}
+{"v":1,"at":"2026-12-06T07:59:27.178Z","id":"T-20261205-1f69","op":"close","reason":"A lost-folder doubt after a cd into another repository no longer marks the hook's repository (0af0052); regression test in hooks/test-results.test.mjs; gate:fast green","commit":"0af0052"}
+{"v":1,"at":"2026-12-06T07:59:27.379Z","id":"T-20261205-bd1d","op":"close","reason":"verify-staged adds 'this run passed; the red run is an older run that this run does not cover' (0af0052); regression test in verify-staged.test.mjs; gate:fast green","commit":"0af0052"}
