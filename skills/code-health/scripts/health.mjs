@@ -1346,11 +1346,11 @@ function stagedRuns(found, { dir, exit }) {
 }
 
 /** The entry of a staged part: its state ("green", "red" or "partial"), the coverage or ranNoTest that goes with it, and its runs. */
-function stagedEntry(project, runs, { command, at }) {
+function stagedEntry(project, runs, { command, at, isLastGreen }) {
   const own = stateOf([...runs.values()], gateKeysOf(project));
   const state = own.state === "stale" ? "partial" : own.state;
   const facts = state === "green" ? { coverage: own.coverage } : reasonsOf(own);
-  return { state, ...facts, command, at, runs: Object.fromEntries(runs) };
+  return { state, ...facts, command, isLastGreen, at, runs: Object.fromEntries(runs) };
 }
 
 const foundStaged = (project, { command, output, exit, dir }) => readTestSteps(command, output, testRows(project), dir, exit === 0 ? "ok" : "failed");
@@ -1369,10 +1369,17 @@ export function recordStagedRun(project, { code, command, output, exit, dir }) {
   const before = new Map(Object.entries(readStagedRuns(project)[code]?.runs ?? {}));
   const { runs, cleared } = foldAll(before, fresh);
   if (!fresh.some(isTestRun) && !cleared.length) return null;
-  const entry = stagedEntry(project, runs, { command, at: Date.now() });
+  const isLastGreen = isStagedRunGreen(project, { command, output, exit, dir });
+  const entry = stagedEntry(project, runs, { command, at: Date.now(), isLastGreen });
   const kept = Object.entries(readStagedRuns(project)).filter(([old]) => old !== code).slice(1 - STAGED_KEPT);
   writeJson(stagedRunFile(project), Object.fromEntries([...kept, [code, entry]]));
   return entry.state;
+}
+
+/** The last verify-staged call on the staged part as it is now: { command, isGreen }, or null. */
+export function stagedLastRun(project) {
+  const entry = readStagedRuns(project)[stagedFingerprint(project)];
+  return entry ? { command: entry.command, isGreen: entry.isLastGreen === true } : null;
 }
 
 /** The runs on the staged part as it is now, each with its key. */
