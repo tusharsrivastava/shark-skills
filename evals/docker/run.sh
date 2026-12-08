@@ -10,6 +10,7 @@
 # container's own /tmp, the Bash sandbox cannot write to the workspace, which a real session can do.
 # Each run gets its own folder evals/results/tmp/<run time>. At exit, keep-traces.sh moves the traces of each
 # workspace to evals/results/traces/<run time>/ and deletes the workspaces.
+# The runner always gets --keep-temp, so the trace of a failed run is kept (about 0.1 MB a run); the workspaces still go.
 #
 # The token comes from CLAUDE_CODE_OAUTH_TOKEN, or from the macOS Keychain item "shark-eval-claude-token" (make it
 # with `claude setup-token`, then `security add-generic-password -a "$USER" -s shark-eval-claude-token -w`). The
@@ -38,4 +39,4 @@ docker run --rm \
   -e CLAUDE_CODE_OAUTH_TOKEN \
   -e TMPDIR="/work/evals/results/tmp/$stamp" \
   -v "$root":/work \
-  "$image" evals/run.sh "$@"
+  "$image" evals/run.sh --keep-temp "$@"
