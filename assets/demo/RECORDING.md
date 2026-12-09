@@ -1,6 +1,7 @@
 # Record the demo GIFs
 
-The README has two GIFs: `assets/overdrive.gif` (See it in action) and `assets/demo.gif` (Setup). Each has one script
+The README has three GIFs: `assets/overdrive.gif` (See it in action), `assets/music.gif` (Music while you work) and
+`assets/demo.gif` (Setup). Each has one script
 that records it. Both scripts use `rec-lib.sh`. The header image `assets/architecture.png` is a still frame (the last
 section).
 
@@ -80,6 +81,37 @@ agg --quiet --font-family "JetBrainsMono Nerd Font Mono" --font-size 14 --speed 
 
 Before you commit the GIF, search the cast for your user name and home path, and look at the first and the last
 frame (`ffmpeg -i assets/overdrive.gif -vf "select=eq(n\,0)" -vsync 0 first.png`). Keep the GIF under about 8 MB.
+
+## The music GIF
+
+`assets/music.gif` shows the music part of the SESSION block: a track plays with its cover, the progress bar and the
+time, `z` switches to the compact view, and `z` switches back. No prompt goes to the model.
+
+### Record
+
+```bash
+rsync -a --exclude .git --exclude .config --exclude 'evals/results' --exclude 'bench/results' ./ /tmp/shark/
+sh assets/demo/setup-overdrive-demo.sh /tmp/demo/music
+bash assets/demo/record-music-demo.sh /tmp/shark /tmp/demo/music music.cast
+```
+
+Answer the folder-trust question of `/tmp/demo/music` once before you record, as for the shark-overdrive GIF.
+
+- **The demo shares the music daemon and the music settings** of your other sessions that load the kit with
+  `--plugin-dir`: the recording plays and pauses in them too, and sets the volume to 15.
+- **No settle after the music starts.** The time and the bar change each second, so the screen is never still: the
+  script pauses the player first and waits fixed times. The first `settle` after start-up can still wait its full
+  60 seconds when a player is already playing; cut that wait out of the cast before you render (set the delay of each
+  event before the typed `/shark-pane` to 0).
+
+### Make the GIF
+
+```bash
+agg --quiet --font-family "JetBrainsMono Nerd Font Mono" --font-size 14 --speed 1.5 --idle-time-limit 2 \
+  --last-frame-duration 4 --theme "$THEME" music.cast assets/music.gif
+```
+
+agg draws the cover as quadrant blocks: it does not draw pictures.
 
 ## The setup GIF
 
