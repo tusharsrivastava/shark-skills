@@ -195,6 +195,20 @@ export function checkLocalFiles(root) {
     : item("guards", name, "ok", ".shark/local/ is in .gitignore");
 }
 
+/**
+ * The worktrees of Claude Code agents (.claude/worktrees/) are copies of the repository: git must ignore the folder.
+ * Only a worktree that git would commit is "missing"; with no such folder yet, the missing line is a warn.
+ */
+export function checkWorktreesIgnored(root) {
+  const name = "worktrees ignored";
+  const fix = { kind: "edit", command: "Add `.claude/worktrees/` to .gitignore", scope: "project" };
+  if (!run("git", ["rev-parse", "--git-dir"], { cwd: root }).ok) return item("guards", name, "ok", "not a git repository: nothing to commit");
+  if (run("git", ["check-ignore", "-q", ".claude/worktrees/x"], { cwd: root }).ok) return item("guards", name, "ok", ".claude/worktrees/ is in .gitignore");
+  return existsSync(join(root, ".claude", "worktrees"))
+    ? item("guards", name, "missing", "git would commit .claude/worktrees/, the agent worktrees", fix)
+    : item("guards", name, "warn", "git does not ignore .claude/worktrees/ yet (no worktree there now)", fix);
+}
+
 /** The project's interpreter, with the shark debugpy on PYTHONPATH (what the MCP server and debuggee.mjs give it). */
 function pythonAdapter(_lang, { root, env, data }) {
   const py = projectPython(root);
@@ -591,6 +605,7 @@ export function checkGuards(root, files) {
     checkInvariantsSection(project.text),
     checkArchRow(root, files, project.commands),
     checkLocalFiles(root),
+    checkWorktreesIgnored(root),
     item("guards", "plugin hooks", "ok", "deny-secrets, wide-commits and health-review load with the plugin (see /hooks)"),
   ];
 }
