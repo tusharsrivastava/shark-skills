@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { checkLocalFiles, checkOverdrive, checkTestSummary, cmpVersion, detectLanguages, doctor, format, main, PINS, versionOf } from "./doctor.mjs";
+import { checkLocalFiles, checkOverdrive, checkWorktreesIgnored, checkTestSummary, cmpVersion, detectLanguages, doctor, format, main, PINS, versionOf } from "./doctor.mjs";
 import { SECURITY_TOOLS } from "../../code-health/scripts/health.mjs";
 import { dataDir, debugpyEnv, recordDataDir, toolEnv } from "../../code-health/scripts/toolenv.mjs";
 
@@ -118,7 +118,7 @@ describe("a project with no tools and no setup", () => {
 describe("a project that is set up", () => {
   const row = `| \`analyze:file\` | \`node ${TD}fake-sast.mjs {file}\` and \`node ${TD}fake-lizard.mjs {file}\` | |\n| \`analyze:full\` | \`node ${TD}fake-sast.mjs .\` and \`node ${TD}fake-lizard.mjs .\` | |\n| \`arch:check\` | \`true\` | |`;
   const dir = repo({
-    "app.py": "def f(x):\n    return x\n", "AGENTS.md": AGENTS(row), ".gitignore": ".claude/mcp-debugger.log\n.shark/local/\n",
+    "app.py": "def f(x):\n    return x\n", "AGENTS.md": AGENTS(row), ".gitignore": ".claude/mcp-debugger.log\n.claude/worktrees/\n.shark/local/\n",
     ".shark/rules/sec-python.yaml": "rules: []\n", ".shark/health-baseline.json": "{\"version\":1,\"files\":{}}\n",
   });
   const venv = join(dir, ".venv/bin");
@@ -356,6 +356,28 @@ describe("local files", () => {
   test("not a git repository: nothing to commit, ok", () => {
     const dir = mkdtempSync(join(tmpdir(), "doctor-nogit-"));
     assert.equal(checkLocalFiles(dir).status, "ok");
+    rmSync(dir, { recursive: true, force: true });
+  });
+});
+
+describe("agent worktrees", () => {
+  const trees = (r) => byItem(r, "worktrees ignored");
+  const run = (files) => doctor(repo({ "a.py": "x = 1\n", ...files }), { env: bin({}), smoke: false });
+  test("no .claude/worktrees/ yet and no ignore line: warn, with the line to add", () => {
+    const r = run({});
+    assert.equal(trees(r).status, "warn");
+    assert.match(trees(r).fix.command, /Add `\.claude\/worktrees\/` to \.gitignore/);
+  });
+  test(".claude/worktrees/ has a file that git would commit: missing", () => {
+    assert.equal(trees(run({ ".claude/worktrees/lane-a/a.py": "x = 2\n" })).status, "missing");
+  });
+  test("ignored, also by a line for all of .claude/: ok", () => {
+    assert.equal(trees(run({ ".gitignore": ".claude/worktrees/\n" })).status, "ok");
+    assert.equal(trees(run({ ".gitignore": ".claude/\n", ".claude/worktrees/lane-a/a.py": "x = 2\n" })).status, "ok");
+  });
+  test("not a git repository: nothing to commit, ok", () => {
+    const dir = mkdtempSync(join(tmpdir(), "doctor-nogit-"));
+    assert.equal(checkWorktreesIgnored(dir).status, "ok");
     rmSync(dir, { recursive: true, force: true });
   });
 });

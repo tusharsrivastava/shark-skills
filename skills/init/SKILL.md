@@ -189,7 +189,7 @@ the same script at any time. Add `--overdrive` when this session has the shark-o
 | tools | `python3` 3.9 or later with `venv`, only when Lizard, debugpy or bandit must be installed (bandit needs 3.10 or later) |
 | code-health | Opengrep (the fixed version or later) and Lizard; the starter rules for each language in `.shark/rules/`; the `analyze:file` and `analyze:full` rows; the security analyzer of each main language (`security: <language>`: gosec for Go, bandit for Python, or "not checked" when shark has tested none); the baseline |
 | overdrive | In Claude Code, when the shark-overdrive add-on is not there: the offer to install it. When it is there: Typst for the reader, the fullscreen TUI (flicker-free mode, `"tui": "fullscreen"`) that the side pane and the reader are made for, and the settings of the add-on (Claude Code reads them from the user settings only) |
-| guards | The `## Secrets` lists (`deny-secrets`), the `## Invariants` rules (`shark:invariant-guard`), the `arch:check` row, the `.gitignore` line for `.shark/local/` (this machine's rows) |
+| guards | The `## Secrets` lists (`deny-secrets`), the `## Invariants` rules (`shark:invariant-guard`), the `arch:check` row, the `.gitignore` lines for `.shark/local/` (this machine's rows) and `.claude/worktrees/` (the agent worktrees) |
 
 Each row has a status (`ok`, `warn`, `missing`, `fail`) and, when it is not ok, the fix and its scope. Exit code `0`:
 nothing missing. Exit code `1`: one or more items are missing or failed. Put the fixes in the message of step 7, in
@@ -198,7 +198,7 @@ three groups:
 1. **Installs** (each with its scope: the shark tool folder, the npm cache, the machine). The report of the script
    names the tool folder.
 2. **Files** that init adds: the starter rules in `.shark/rules/`, the `.gitignore` lines (`.claude/mcp-debugger.log`,
-   `.shark/local/`). Never ignore all of `.shark/`: the rules and the baseline in it are committed.
+   `.claude/worktrees/`, `.shark/local/`). Never ignore all of `.shark/`: the rules and the baseline in it are committed.
 3. **Rows** that init adds to `## Commands`.
 
 A `warn` is not a blocker. Name it in the report (for example "no starter rules for ruby: Lizard still checks
@@ -262,7 +262,7 @@ The line `shark-operator-start: off` stops it. A section with no marker line sta
       that its other keys and its format stay the same.
    5. Add the starter rules with the command that step 6 named (`health.mjs rules add`: it copies the rules for the
       languages of the project to `.shark/rules/` and keeps a rule file that exists). Add the `.gitignore` lines that
-      step 6 named (`.claude/mcp-debugger.log`, `.shark/local/`) with the Edit tool (or the Write tool when there is no
+      step 6 named (`.claude/mcp-debugger.log`, `.claude/worktrees/`, `.shark/local/`) with the Edit tool (or the Write tool when there is no
       `.gitignore`).
    6. Run the install commands that the user approved, one at a time, exactly as `doctor.mjs` printed them. An
       analyzer of a `security: <language>` item is optional: step 1 writes the rows without it. Add its command to the

@@ -105,12 +105,17 @@ function world(extraEnv = {}) {
     })
 
   cleanups.push(async () => {
-    await cli(['send', 'quit'])
+    let daemon = 0
     try {
-      if (alive(lockPid())) process.kill(lockPid(), 'SIGKILL')
+      daemon = lockPid()
     } catch {}
+    await cli(['send', 'quit'])
+    if (daemon && daemon !== process.pid && !(await until(() => !alive(daemon), 2000))) {
+      process.kill(daemon, 'SIGKILL')
+      await until(() => !alive(daemon), 2000)
+    }
     for (const pid of helpers) if (alive(pid)) process.kill(pid, 'SIGKILL')
-    fs.rmSync(dataDir, { recursive: true, force: true })
+    fs.rmSync(dataDir, { recursive: true, force: true, maxRetries: 5 })
   })
   return { dataDir, music, cli, claude, ensure, lockPid, double }
 }
