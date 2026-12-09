@@ -19,6 +19,7 @@ const SHARED = [
   "^skills/commit-blocks/scripts/split-check\\.mjs$",
 ].join("|");
 const MOD = "mods/shark-overdrive/src";
+const PLAYER = "mods/shark-overdrive/player";
 const FEATURE_REASON =
   "A function that takes `$` cannot be passed in from the entry, because the engine follows `$` across files " +
   "only into function declarations.";
@@ -66,7 +67,35 @@ module.exports = {
       comment: "A mod imports only its own files and the engine's types: the kit owns the logic, and a mod runs its scripts.",
       severity: "error",
       from: { path: "^mods/([^/]+)/", pathNot: "/tests/" },
-      to: { pathNot: "^mods/$1/|claude-code" },
+      to: { pathNot: "^mods/$1/|claude-code", dependencyTypesNot: ["core"] },
+    },
+    {
+      name: "mod-src-no-node",
+      comment: "Mod source runs in the engine, which has no process, fs or network: it imports no node:* module.",
+      severity: "error",
+      from: { path: `^${MOD}/` },
+      to: { dependencyTypes: ["core"] },
+    },
+    {
+      name: "mod-player-builtins-only",
+      comment: "The player runs as a plain node script: it imports node:* modules and its own files, never an npm package.",
+      severity: "error",
+      from: { path: `^${PLAYER}/` },
+      to: { dependencyTypesNot: ["local", "core"] },
+    },
+    {
+      name: "mod-player-apart",
+      comment: "The player and the mod source share no file: they talk through the CLI and the status JSON.",
+      severity: "error",
+      from: { path: `^${PLAYER}/` },
+      to: { path: "^mods/shark-overdrive/(src|tests)/" },
+    },
+    {
+      name: "mod-src-no-player",
+      comment: "The other side of mod-player-apart: the mod source and its tests import no player file.",
+      severity: "error",
+      from: { path: "^mods/shark-overdrive/(src|tests)/" },
+      to: { path: `^${PLAYER}/` },
     },
     {
       name: "mod-entry-wires",

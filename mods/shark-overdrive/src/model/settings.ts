@@ -1,5 +1,5 @@
 /** The fields of the settings pane: what each one is called, groups under, offers and defaults to. */
-export type GroupName = 'look' | 'panel' | 'work'
+export type GroupName = 'look' | 'panel' | 'work' | 'music'
 
 export type Value = string | boolean | number
 
@@ -27,11 +27,18 @@ export const FIELDS: readonly Field[] = [
   { key: 'reader', label: 'Document reader', group: 'work', kind: 'pick', choices: ['auto', 'typeset', 'text'], fallback: 'auto' },
   { key: 'readerShowFiles', label: 'Show files in it', group: 'work', kind: 'toggle', choices: ['on', 'off'], fallback: true },
   { key: 'renderDiagrams', label: 'Draw diagrams', group: 'work', kind: 'toggle', choices: ['on', 'off'], fallback: true },
+  { key: 'music', label: 'Music player', group: 'music', kind: 'toggle', choices: ['on', 'off'], fallback: false },
+  { key: 'musicPlaylist', label: 'Playlist', group: 'music', kind: 'pick', choices: ['lofijazz:the-whole-night'], fallback: 'lofijazz:the-whole-night', anyText: true },
+  { key: 'musicCache', label: 'Cache (MB)', group: 'music', kind: 'pick', choices: ['off', '50', '100', '200'], fallback: '200' },
+  { key: 'musicView', label: 'View', group: 'music', kind: 'pick', choices: ['full', 'compact'], fallback: 'full' },
 ]
 
 export const asChoice = (field: Field, value: Value) => (field.kind === 'toggle' ? (value ? 'on' : 'off') : String(value))
 export const fromChoice = (field: Field, choice: string): Value =>
   field.kind === 'toggle' ? choice === 'on' : field.kind === 'number' ? Number(choice) : choice
+
+/** The key of the board button that switches the music view. The settings feature hears its press. */
+export const MUSIC_VIEW_BUTTON = 'music-view'
 
 /** One hotkey for each field: 1-9, then letters. The keys l, p, u and s are not in it. */
 export const FIELD_KEYS = '123456789abcdefghijkmnoqrtvwyz'

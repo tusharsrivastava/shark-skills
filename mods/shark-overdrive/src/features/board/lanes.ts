@@ -9,7 +9,16 @@ let laneTimer: { cancel: () => void } | undefined
 /** Adds a running lane for a spawned agent. */
 export async function laneStarted($: Engine, d: { type: string; goal: string; token: string; resumed?: string }) {
   await updateLanes($, list => startedLanes(list, { ...d, at: Date.now() }))
+  startLaneTimer($)
+}
+
+function startLaneTimer($: Engine) {
   if (laneTimer === undefined) laneTimer = $.clock.every(ELAPSED_REDRAW_MS, () => $.ui.invalidate('ui.render'))
+}
+
+/** Starts the lane redraw timer of this copy when a lane runs and none runs yet: an options reload leaves such a copy. */
+export function resumeLaneTimer($: Engine, lanes: Lane[]) {
+  if (lanes.some(l => l.status === 'running')) startLaneTimer($)
 }
 
 /** Gives the lane of a spawn token the id of its agent. */

@@ -138,6 +138,11 @@ export async function nextTab($: Engine) {
   })
 }
 
+/** Selects the tab of one repository, or the overview. */
+export async function openTab($: Engine, id: string) {
+  await updateGrades($, g => ({ ...g, tab: id === 'overview' || g.repos.some(r => r.path === id) ? id : 'overview' }))
+}
+
 /** Selects the overview tab. */
 export async function overviewTab($: Engine) {
   await updateGrades($, g => ({ ...g, tab: 'overview' }))

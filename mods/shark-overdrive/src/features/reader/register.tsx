@@ -6,6 +6,7 @@ import { typesetDoc } from './typeset-run'
 import { drawDoc } from '../../views/reader/doc'
 import { parseMarkdown } from '../../model/markdown'
 import { docPath, isMarkdown } from '../../model/path'
+import { picturesAllowed, type ReaderMode } from '../../model/pictures'
 import { imagesOf } from './images'
 import { readReading, updateReading } from './state'
 
@@ -13,7 +14,6 @@ const READ_COMMAND = 'shark-read'
 const MAX_CHARS = 200_000
 
 let I: Icons = iconSet('nerd')
-type ReaderMode = 'auto' | 'typeset' | 'text'
 let mode: ReaderMode = 'auto'
 const widthOf = (columns: number | undefined) => widthFor(columns, 120, 6)
 
@@ -98,15 +98,11 @@ async function showTool($: Engine, path: unknown) {
   return opened.ok ? { result: `${opened.text} It is open in the transcript; do not repeat it.` } : { deny: opened.text }
 }
 
-const quietTerminal = (program: string, term: string) => program === 'ghostty' || term.includes('kitty') || term.includes('ghostty')
-
-/** Tells whether pictures may go out: `typeset` always, `text` never, `auto` only to terminals that draw without asking. */
-async function picturesAllowed($: Engine): Promise<boolean> {
-  if (mode === 'text') return false
-  if (mode === 'typeset') return true
-  const program = ((await $.env.get('TERM_PROGRAM')) ?? '').toLowerCase()
-  const term = ((await $.env.get('TERM')) ?? '').toLowerCase()
-  return quietTerminal(program, term)
+/** Tells whether pictures may go out in this terminal, by the reader setting. */
+async function picturesOut($: Engine): Promise<boolean> {
+  const program = (await $.env.get('TERM_PROGRAM')) ?? ''
+  const term = (await $.env.get('TERM')) ?? ''
+  return picturesAllowed(mode, program, term)
 }
 
 async function itermNote($: Engine) {
@@ -144,7 +140,7 @@ export const registerReader = (on: On, icons: string, readerMode: ReaderMode, sh
     if (doc === undefined) return next(e)
     const parsed = parseMarkdown(doc.source)
     const words = doc.source.split(/\s+/).filter(w => w !== '').length
-    const pictures = await picturesAllowed($)
+    const pictures = await picturesOut($)
     const images = pictures ? await imagesOf($, doc.file ?? docPath(doc.path, await $.session.root()), parsed.blocks) : {}
     const width = widthOf(e.viewport?.columns)
     const paths = Object.fromEntries(Object.entries(images).map(([src, info]) => [src, info?.path ?? null]))

@@ -1,0 +1,6 @@
+#EXTM3U
+#PLAYLIST:Lofi test
+#EXTINF:113,Purrple Cat - Cozy
+https://purrplecat-audio.pages.dev/audio/album-a/01-cozy.mp3
+#EXTINF:120,Purrple Cat - Warm
+https://purrplecat-audio.pages.dev/audio/album-a/02-warm.mp3

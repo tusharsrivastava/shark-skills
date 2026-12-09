@@ -183,9 +183,9 @@ function liveLines(el: El, I: Icons, health: Health, width: number, onFix: (f: F
 }
 
 /** Draws the workspace tab row: overview, then each repository. */
-export function tabRow(el: El, grades: Grades, tab: string): RenderChildren {
+export function tabRow(el: El, grades: Grades, tab: string, onOpenTab: (id: string) => () => void): RenderChildren {
   const tabs = [{ id: 'overview', label: 'overview' }, ...grades.repos.map(r => ({ id: r.path, label: r.name }))]
-  return tabStrip(el, 'tabs', tabs, tab)
+  return tabStrip(el, 'tabs', tabs.map(t => ({ ...t, press: { onPress: onOpenTab(t.id) } })), tab, true)
 }
 
 function overviewTable(el: El, grades: Grades): RenderChildren {
@@ -297,6 +297,7 @@ type HealthData = {
   onRescan: () => void
   onScope: () => void
   onTab: () => void
+  onOpenTab: (id: string) => () => void
   onOverview: () => void
 }
 
@@ -306,7 +307,7 @@ function healthArea(el: El, I: Icons, d: HealthData): RenderChildren {
   const barCells = barCellsFor(d.width)
   return (
     <Box flexDirection="column">
-      {m.isMulti ? tabRow(el, d.grades, m.tab) : null}
+      {m.isMulti ? tabRow(el, d.grades, m.tab, d.onOpenTab) : null}
       {m.isOverview ? overviewTable(el, d.grades) : repoBody(el, I, m, d.grades, barCells)}
       {m.isRootTab && !isHidden(d.health, d.issues.length) ? liveLines(el, I, d.health, d.width, d.onFix) : null}
       {issueLines(el, d)}

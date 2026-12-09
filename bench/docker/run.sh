@@ -60,12 +60,15 @@ if [ -z "${CLAUDE_CODE_OAUTH_TOKEN:-}" ]; then
 fi
 export CLAUDE_CODE_OAUTH_TOKEN
 
-mkdir -p "$root/evals/results/tmp"
+stamp="$(date -u +%Y-%m-%dT%H-%M-%SZ)"
+run_tmp="$root/evals/results/tmp/$stamp"
+mkdir -p "$run_tmp"
+trap 'bash "$root/evals/docker/keep-traces.sh" "$run_tmp" "$root/evals/results/traces/$stamp"' EXIT
 docker run --rm \
   --security-opt seccomp=unconfined \
   --security-opt systempaths=unconfined \
   -e CLAUDE_CODE_OAUTH_TOKEN \
-  -e TMPDIR=/work/evals/results/tmp \
+  -e TMPDIR="/work/evals/results/tmp/$stamp" \
   "${env_args[@]}" \
   -v "$root":/work \
   -v "$volume":/repos:ro \

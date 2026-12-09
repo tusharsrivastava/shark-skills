@@ -74,8 +74,8 @@ projects, with one run for each bug. The maintainers' regression tests graded ea
 of bugs as plain Claude Code (9 of 22) and cost 71 % more. My bench notes call it "plain Claude with extra steps".
 Because of this, the operator now does a small fix in the main session and starts agents only for larger work.
 
-What is new in 0.4.0, what changed and the known limits: see the
-[release notes](https://github.com/tusharsrivastava/shark-skills/releases/tag/v0.4.0).
+What is new in 0.6.0, what changed and the known limits: see the
+[release notes](https://github.com/tusharsrivastava/shark-skills/releases/tag/v0.6.0).
 
 ## See it in action
 
@@ -105,6 +105,19 @@ What happens in those 67 seconds:
 
 The pane only shows what shark's own scripts produce: the grade, the last test run, the ship status, and the decisions
 store in `.shark/decisions.jsonl`. So the pane, the command line and CI always agree.
+
+### Music while you work
+
+<p align="center">
+  <img alt="shark-overdrive: the music part of the SESSION block plays a lofi track with its cover, a progress bar and the time, switches to the two-row compact view with z, and back" src="assets/music.gif" width="100%">
+</p>
+
+shark-overdrive has an opt-in lofi player in the SESSION block. Turn it on with `/shark-settings music on`, then press
+`m` to play or pause, `n` for the next track, `[` and `]` for the volume, and `z` for the compact view. The default
+playlist is "The whole night" from lofijazz.com, **Music by Purrple Cat**
+([purrplecat.com](https://purrplecat.com), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)). Your own
+`.m3u`, `.pls` or stream URL works too: `/shark-music playlist <path or url>`. The player needs `ffmpeg` and `ffplay`
+(`brew install ffmpeg`), and one small background process plays for all your sessions.
 
 ## Getting started (2-minute setup)
 

@@ -144,7 +144,13 @@ function redParts(h, project, isPart) {
   if (red.length && noResult.length === red.length) return { todo, open: [] };
   const counted = red.find((run) => !run.canDismiss);
   const where = isPart ? "the staged part" : "this code";
-  return { todo, open: [`tests fail on ${where}${counted ? `: \`${counted.command}\`` : ""}`] };
+  return { todo, open: [`tests fail on ${where}${counted ? `: \`${counted.command}\`` : ""}${isPart ? lastRunNote(h, project, counted) : ""}`] };
+}
+
+/** The note for a red staged part whose last verify-staged call passed but did not cover the red run. */
+function lastRunNote(h, project, counted) {
+  const last = h.stagedLastRun(project);
+  return counted && last?.isGreen && last.command !== counted.command ? `; the last run passed but does not cover it: \`${last.command}\`` : "";
 }
 
 /** The dismissed runs, for an answer that has another reason. */

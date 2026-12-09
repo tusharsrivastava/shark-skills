@@ -1,6 +1,6 @@
 {
   "name": "shark-overdrive",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "description": "Optional add-on for shark that uses Claude Code features (mods: function hooks, panes, prompt sections). Claude Code only. The shark plugin works without it in Codex, Cursor and Claude Code.",
   "author": {
     "name": "Tushar Srivastava",
@@ -108,6 +108,40 @@
       "title": "Show files in the reader",
       "description": "When you ask to show, open or display a Markdown file, Claude opens it in the document reader (as /shark-read does). Off: Claude shows it the usual way.",
       "default": true
+    },
+    "music": {
+      "type": "boolean",
+      "title": "Music player",
+      "description": "A lofi player that plays beside your work (needs ffmpeg and ffplay on PATH). The board shows it under the SESSION rows. Off: no player process starts and no /shark-music command exists.",
+      "default": false
+    },
+    "musicPlaylist": {
+      "type": "string",
+      "title": "Playlist",
+      "description": "The source when the player starts: lofijazz:the-whole-night, or the path or URL of an .m3u, .m3u8 or .pls file.",
+      "default": "lofijazz:the-whole-night"
+    },
+    "musicCache": {
+      "type": "string",
+      "title": "Music cache (MB)",
+      "description": "The size of the audio cache for the default playlist: off, 50, 100 or 200 MB.",
+      "options": [
+        "off",
+        "50",
+        "100",
+        "200"
+      ],
+      "default": "200"
+    },
+    "musicView": {
+      "type": "string",
+      "title": "Music view",
+      "description": "The music part while a track plays: full (four rows with the album art) or compact (two rows, no art). The key z on the board switches it.",
+      "options": [
+        "full",
+        "compact"
+      ],
+      "default": "full"
     }
   },
   "types": "./types/index.d.ts"

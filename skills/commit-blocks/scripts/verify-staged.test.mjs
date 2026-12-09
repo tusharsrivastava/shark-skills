@@ -18,6 +18,7 @@ const write = (dir, files) => {
   }
 };
 const PASS = 'import { test } from "node:test";\ntest("a", () => {});\n';
+const NEEDS_READY = 'import { test } from "node:test";\nimport { existsSync } from "node:fs";\ntest("a", () => { if (!existsSync("ready")) throw new Error("not up"); });\n';
 function repo() {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), "verify-staged-")));
   dirs.push(dir);
@@ -80,6 +81,29 @@ describe("verify-staged", () => {
     assert.equal(narrower.status, 0);
     assert.match(narrower.stdout, /the staged part is red \(red: node --test\)\.$/m);
     assert.deepEqual(record(dir), ["red"]);
+  });
+  test("a green run after an older red run that it does not cover says that this run passed and names the older red run", () => {
+    const dir = repo();
+    write(dir, { "a.test.mjs": NEEDS_READY, "b.test.mjs": PASS });
+    git(dir, "add", "-A");
+    assert.notEqual(run(dir, "node --test a.test.mjs b.test.mjs").status, 0);
+    const narrower = run(dir, "--setup", "touch ready", "node --test a.test.mjs");
+    assert.equal(narrower.status, 0);
+    assert.deepEqual(record(dir), ["red"]);
+    assert.match(narrower.stdout, /the staged part is red \(red: node --test a\.test\.mjs b\.test\.mjs\)\.$/m);
+    assert.match(narrower.stdout, /^verify-staged: this run passed\b.*\bolder run\b.*node --test a\.test\.mjs b\.test\.mjs/m);
+  });
+  test("a green run of the same command after a red run on the environment makes the part green, and a red run of its own does not say that it passed", () => {
+    const dir = repo();
+    write(dir, { "a.test.mjs": NEEDS_READY });
+    git(dir, "add", "-A");
+    const red = run(dir, "node --test");
+    assert.notEqual(red.status, 0);
+    assert.doesNotMatch(red.stdout, /this run passed/);
+    const green = run(dir, "--setup", "touch ready", "node --test");
+    assert.equal(green.status, 0);
+    assert.match(green.stdout, /^verify-staged: the staged part is green\.$/m);
+    assert.deepEqual(record(dir), ["green"]);
   });
   test("a failed staged command with no test result names its dismiss command", () => {
     const dir = repo();

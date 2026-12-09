@@ -386,6 +386,21 @@ describe("the commit gate", () => {
       const r = await commit(dir);
       assert.deepEqual([r.decision, /tests fail on the staged part/.test(r.reason)], ["ask", true]);
     });
+    test("a green run that does not cover an older red run of the staged part: the user is asked, and told that the last run passed", async () => {
+      const dir = split();
+      write(dir, {
+        "src/q.test.mjs": 'import { test } from "node:test";\ntest("q", () => { throw new Error("x"); });\n',
+        "src/p.test.mjs": 'import { test } from "node:test";\ntest("p", () => {});\n',
+      });
+      git(dir, "add", "src/q.test.mjs", "src/p.test.mjs");
+      reviewed(dir);
+      assert.notEqual(verify(dir, "node --test src/q.test.mjs src/p.test.mjs").status, 0);
+      assert.equal(verify(dir, "node --test src/p.test.mjs").status, 0);
+      const r = await commit(dir);
+      assert.equal(r.decision, "ask");
+      assert.match(r.reason, /tests fail on the staged part: `node --test src\/q\.test\.mjs src\/p\.test\.mjs`/);
+      assert.match(r.reason, /the last run passed but does not cover it: `node --test src\/p\.test\.mjs`/);
+    });
     // Changed expectation (D-20261201-5f8a): the file is not staged, so node runs no test; the owner was asked at once.
     test("a staged command that failed with no test result: refused, then the user is asked", async () => {
       const dir = split();
