@@ -2,8 +2,8 @@
 
 The README has three GIFs: `assets/overdrive.gif` (See it in action), `assets/music.gif` (Music while you work) and
 `assets/demo.gif` (Setup). Each has one script
-that records it. Both scripts use `rec-lib.sh`. The header image `assets/architecture.png` is a still frame (the last
-section).
+that records it. The header image `assets/architecture.png` is a still frame, and one script records it too (the last
+section). Each script uses `rec-lib.sh`.
 
 ## The shark-overdrive GIF
 
@@ -150,15 +150,22 @@ agg --quiet --font-family "JetBrainsMono Nerd Font Mono" --font-size 14 --speed 
 ## The header image
 
 `assets/architecture.png` is one frame of a session in this repository: the flowchart of `architecture-flow.md`
-drawn in the chat, and the side pane with the live state of the repository.
+drawn in the chat, and the side pane with the live state of the repository and the music player.
 
-1. Start Claude Code in tmux at 180 x 53, with the kit and the mod as `--plugin-dir`, without the `CLAUDE_*`
-   variables (see `launcher` in `rec-lib.sh`), and with
-   `--settings '{"tui":"fullscreen","pluginConfigs":{"shark-overdrive@inline":{"options":{"panesOnStartup":true}}}}'`.
-   At 180 columns the boxes show their full labels; a label has at most 21 characters.
-2. Record it with asciinema, and ask: "Print the mermaid block of `assets/demo/architecture-flow.md` as your whole
-   reply: the block only, with no other text."
-3. When the reply ends, press `ctrl+x tab`, then `w` two times (the Project block shows Backlog), then `ctrl+x tab`
-   again, so that the prompt has the keys and the pane shows no focus frame.
-4. Render the last frame with agg at `--font-size 24`, then crop the first row (the reply bullet) and the rows from the
-   "done" line down (`ffmpeg -vf crop=2621:1460:0:46`).
+```bash
+bash assets/demo/record-architecture.sh "$PWD" architecture.cast
+```
+
+The script starts Claude Code in tmux at 180 x 53, with the kit and the mod as `--plugin-dir`, without the `CLAUDE_*`
+variables, with the fullscreen TUI and the pane open at start. At 180 columns the boxes show their full labels; a label
+has at most 21 characters. Then it does these steps:
+
+1. It turns music on, pauses it and sets the volume to 15, as the music GIF does. The music notes of that section
+   apply here too.
+2. It asks: "Print the mermaid block of `assets/demo/architecture-flow.md` as your whole reply: the block only, with
+   no other text."
+3. When the reply ends, it presses `ctrl+x tab`, `m` (play), then `w` two times (the Project block shows Backlog),
+   then `ctrl+x tab` again, so that the prompt has the keys and the pane shows no focus frame.
+
+Render the last frame with agg at `--font-size 24`, then crop the first row (the reply bullet) and the rows from the
+"done" line down (for example `ffmpeg -vf crop=2621:1460:0:46`; check the rows on the rendered frame).
