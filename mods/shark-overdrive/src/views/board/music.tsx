@@ -110,7 +110,7 @@ function keys(el: El, d: MusicData, extra: RenderChildren = null): RenderChildre
 /** The rows of a player that gave a status: title, progress, volume with the keys, credit. */
 function statusRows(el: El, d: MusicData, status: NonNullable<MusicView['status']>, mood: string): RenderChildren {
   const { Box } = el
-  const vol = volumeSegs({ volume: status.volume, shuffle: status.shuffle })
+  const vol = volumeSegs({ volume: status.volume, shuffle: status.shuffle, width: textWidth(d) })
   return [
     line(el, 'music-title', titleSegs(status), mood),
     line(el, 'music-progress', progressSegs({ status, width: textWidth(d) }), mood),

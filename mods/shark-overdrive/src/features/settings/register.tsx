@@ -110,8 +110,9 @@ export const registerSettings = (on: On, options: PluginOptions) => {
 
   on('prompt.edit', closeOnTyping)
   on('ui.press', { element: MUSIC_VIEW_BUTTON }, async ($, e, next) => {
+    const result = await next(e)
     await toggleMusicView($, options)
-    return next(e)
+    return result
   })
 
   on('ui.render', { component: 'Pane', requestId: PANE }, ($, e) => {

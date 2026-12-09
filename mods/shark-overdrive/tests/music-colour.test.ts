@@ -84,7 +84,7 @@ describe('the bar and the volume', () => {
   })
 
   test('volume cells follow the volume', () => {
-    expect(volumeSegs({ volume: 60, shuffle: true })).toEqual([
+    expect(volumeSegs({ volume: 60, shuffle: true, width: 60 })).toEqual([
       { text: 'vol ', tone: 'muted' },
       ...Array(6).fill({ text: '▰', tone: 'mood' }),
       ...Array(4).fill({ text: '▱', tone: 'track' }),
@@ -93,8 +93,21 @@ describe('the bar and the volume', () => {
     ])
   })
 
+  test('a narrow row shows the volume number and no cells, so the keys fit', () => {
+    expect(volumeSegs({ volume: 15, shuffle: true, width: 39 })).toEqual([
+      { text: 'vol ', tone: 'muted' },
+      { text: '15', tone: 'steel' },
+      { text: ' ⇄', tone: 'mood' },
+    ])
+  })
+
+  test('the cells come back at a text width of 48', () => {
+    expect(text(volumeSegs({ volume: 15, shuffle: false, width: 48 })).startsWith('vol ▰▰▱')).toBe(true)
+    expect(text(volumeSegs({ volume: 15, shuffle: false, width: 47 }))).toBe('vol 15')
+  })
+
   test('the volume number is 3 columns wide', () => {
-    expect(text(volumeSegs({ volume: 100, shuffle: false })).endsWith('100')).toBe(true)
+    expect(text(volumeSegs({ volume: 100, shuffle: false, width: 60 })).endsWith('100')).toBe(true)
   })
 })
 

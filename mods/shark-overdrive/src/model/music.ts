@@ -219,18 +219,26 @@ export function progressSegs(p: { status: MusicStatus; width: number }): Seg[] {
   return [...icon, ...bar, ...time]
 }
 
+/** The text width from which row 3 has room for the ten volume cells next to the keys. */
+const VOLUME_CELLS_FROM = 48
+
 /**
  * Gives row 3 of the music part without the keys: the label, the ten volume cells, the number and the shuffle mark.
+ * Below a text width of 48 columns, the row has the number only, so that the keys fit.
  *
- * @param p - The volume from 0 to 100, and whether shuffle is on.
+ * @param p - The volume from 0 to 100, whether shuffle is on, and the text width in columns.
+ * @example
+ * volumeSegs({ volume: 15, shuffle: false, width: 39 }) // vol 15
  */
-export function volumeSegs(p: { volume: number; shuffle: boolean }): Seg[] {
+export function volumeSegs(p: { volume: number; shuffle: boolean; width: number }): Seg[] {
+  const shuffle: Seg[] = p.shuffle ? [{ text: ' ⇄', tone: 'mood' }] : []
+  if (p.width < VOLUME_CELLS_FROM) return [{ text: 'vol ', tone: 'muted' }, { text: String(p.volume), tone: 'steel' }, ...shuffle]
   const on = Math.min(10, Math.max(0, Math.round(p.volume / 10)))
   return [
     { text: 'vol ', tone: 'muted' },
     ...Array.from({ length: 10 }, (_, i): Seg => (i < on ? { text: '▰', tone: 'mood' } : { text: '▱', tone: 'track' })),
     { text: String(p.volume).padStart(3), tone: 'steel' },
-    ...(p.shuffle ? [{ text: ' ⇄', tone: 'mood' as const }] : []),
+    ...shuffle,
   ]
 }
 
