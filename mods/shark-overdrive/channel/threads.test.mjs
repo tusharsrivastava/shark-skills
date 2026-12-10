@@ -445,3 +445,13 @@ test("the CLI exits 2 on a usage error, an unknown id, and any write command", (
   assert.equal(cli(["show", "R-none", "--store", store.path]).code, 2);
   assert.equal(cli(["show", "--store", store.path]).code, 2);
 });
+
+test("a second store on the same file writes later timestamps, so a recover event is never a duplicate line", () => {
+  const first = makeStore();
+  const { request } = post(first.store);
+  onTriage(first.store, { request, ...BUG });
+  const second = openStore(first.store.path, { clock: () => new Date(first.store.last) });
+  onTriage(second, { request, ...BUG });
+  const at = readFileSync(first.store.path, "utf8").trim().split("\n").map((line) => JSON.parse(line).at);
+  assert.ok(at.at(-1) > at.at(-2), `${at.at(-1)} must be after ${at.at(-2)}`);
+});

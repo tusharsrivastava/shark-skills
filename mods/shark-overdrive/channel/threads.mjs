@@ -65,7 +65,20 @@ export function slackHome(env = process.env) {
  * @param options - `clock` returns a `Date`; tests pass their own.
  */
 export function openStore(path, { clock = () => new Date() } = {}) {
-  return { path, clock, last: 0 };
+  return { path, clock, last: lastWrittenAt(path) };
+}
+
+/** Gives the time of the last event in the file in milliseconds, or 0 when the file has none. */
+function lastWrittenAt(path) {
+  if (!existsSync(path)) return 0;
+  const lines = readFileSync(path, "utf8").split("\n").filter((line) => line.trim() !== "");
+  for (let i = lines.length - 1; i >= 0; i--) {
+    try {
+      const at = Date.parse(JSON.parse(lines[i]).at);
+      if (Number.isFinite(at)) return at;
+    } catch {}
+  }
+  return 0;
 }
 
 /**
