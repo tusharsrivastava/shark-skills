@@ -18,7 +18,7 @@ const SLACK_API = 'https://slack.com/api'
 const APPROVAL_OPS = new Set(['approve', 'approved', 'yes', 'grant-yes', 'allow', 'reply-as'])
 
 /**
- * @typedef {{ channels: Record<string, string>, allow: string[], approvers: string[] }} Routing
+ * @typedef {{ channels: Record<string, string>, owner: string, allow: string[], approvers: string[] }} Routing
  * @typedef {{ repo: string, pid: number, lastSeen: number, conn: import('node:net').Socket }} Session
  */
 
@@ -80,7 +80,7 @@ export async function startDaemon(options = {}) {
   const slackBase = options.slackBase ?? SLACK_API
   const readToken = options.readToken ?? readKeychainToken
   /** @type {Routing} */
-  let helloRouting = { channels: {}, allow: [], approvers: [] }
+  let helloRouting = { channels: {}, owner: '', allow: [], approvers: [] }
   const getRouting = options.getRouting ?? (() => helloRouting)
   const WebSocketImpl = options.WebSocketImpl ?? WebSocket
   const now = options.now ?? Date.now
@@ -159,11 +159,16 @@ export async function startDaemon(options = {}) {
     }
   }
 
+  /** @param {Routing} routing */
+  const allowedUsers = (routing) => (routing.owner ? [routing.owner, ...routing.allow] : routing.allow)
+  /** @param {Routing} routing @param {string} user */
+  const isAllowed = (routing, user) => allowedUsers(routing).includes(user)
+
   /** @type {Map<string, string>} */
   const dmOf = new Map()
   /** @returns {Promise<string | undefined>} The channel ID of the owner DM, opened once for each owner. */
   async function ownerDm() {
-    const owner = (await getRouting()).allow[0]
+    const { owner } = await getRouting()
     if (!owner) return undefined
     if (!dmOf.has(owner)) dmOf.set(owner, (await api('conversations.open', 'bot', { users: owner })).channel.id)
     return dmOf.get(owner)
@@ -205,7 +210,7 @@ export async function startDaemon(options = {}) {
   /** @param {any} event @param {Routing} routing @returns {string | null} The drop reason, or null. */
   function dropReason(event, routing) {
     const isDm = event.channel_type === 'im'
-    if (isDm ? !('dm' in routing.channels) || !routing.allow.includes(event.user) : !(event.channel in routing.channels))
+    if (isDm ? !('dm' in routing.channels) || !isAllowed(routing, event.user) : !(event.channel in routing.channels))
       return 'channel'
     if (event.bot_id || event.subtype || (selfUser && event.user === selfUser)) return 'bot-or-edit'
     return null
@@ -237,7 +242,7 @@ export async function startDaemon(options = {}) {
   /** @param {any} event @param {Routing} routing */
   async function onReply(event, routing) {
     const reply = { channel: event.channel, thread: event.thread_ts, user: event.user, text: withoutBotMention(event.text ?? ''), ts: event.ts }
-    const result = threads.onThreadReply(store, reply, { approvers: routing.approvers, allow: routing.allow })
+    const result = threads.onThreadReply(store, reply, { approvers: routing.approvers, allow: allowedUsers(routing) })
     const state = threads.fold(store)
     const holder = state.requests[result.request ?? result.id] ?? state.escalations[result.escalation ?? result.id]
     log('slack.reply', { channel: event.channel, kind: result.kind, target: holder?.id })
@@ -359,7 +364,7 @@ export async function startDaemon(options = {}) {
 
   /** @param {string | undefined} since @param {string | undefined} channel */
   async function ensurePeriodThread(since, channel) {
-    if (!since || !channel) throw new OpError('no-owner', 'no owner DM: routing.allow is empty')
+    if (!since || !channel) throw new OpError('no-owner', 'no owner DM: routing.owner is empty')
     if (threads.periodThread(store, { since })) return
     const root = await postMessage(channel, undefined, `Away mode since ${since}: escalations`)
     threads.periodThread(store, { since, channel: root.channel, thread: root.ts })
@@ -409,7 +414,7 @@ export async function startDaemon(options = {}) {
         if (!sessions.size) setImmediate(() => void restartSelf())
         throw new OpError('version', `daemon speaks protocol ${PROTOCOL}, client speaks ${m.protocol}`)
       }
-      if (m.routing) helloRouting = { channels: m.routing.channels ?? {}, allow: m.routing.allow ?? [], approvers: m.routing.approvers ?? [] }
+      if (m.routing) helloRouting = { channels: m.routing.channels ?? {}, owner: m.routing.owner ?? '', allow: m.routing.allow ?? [], approvers: m.routing.approvers ?? [] }
       sessions.set(m.session, { repo: m.repo, pid: m.pid, lastSeen: now(), conn })
       idleSince = null
       threads.register(store, { session: m.session, repo: m.repo, pid: m.pid })
@@ -420,7 +425,7 @@ export async function startDaemon(options = {}) {
       liveSession(m.session)
       if (now() - lastAlertAt < ALERT_INTERVAL_MS) return { posted: false }
       const channel = await ownerDm()
-      if (!channel) throw new OpError('no-owner', 'no owner DM: routing.allow is empty')
+      if (!channel) throw new OpError('no-owner', 'no owner DM: routing.owner is empty')
       lastAlertAt = now()
       await postMessage(channel, undefined, m.text)
       return { posted: true }
@@ -444,6 +449,7 @@ export async function startDaemon(options = {}) {
     },
     async post(m) {
       const channel = m.to === 'dm' ? await ownerDm() : m.to
+      if (!channel) throw new OpError('no-owner', 'no owner DM: routing.owner is empty')
       return postMessage(channel, undefined, m.text)
     },
     escalate,

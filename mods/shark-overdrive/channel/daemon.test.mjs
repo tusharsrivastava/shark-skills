@@ -10,7 +10,7 @@ import { HEARTBEAT_DEAD_MS, IDLE_EXIT_MS, NO_WORKER_NOTICE, PROTOCOL, startDaemo
 import { APP_TOKEN, BOT_TOKEN, startFakeSlack } from './testing/fake-slack.mjs'
 import * as threads from './threads.mjs'
 
-const ROUTING = { channels: { C1: '/repo/one', dm: '/repo/one' }, allow: ['UOWNER'], approvers: ['U1', 'U2'] }
+const ROUTING = { channels: { C1: '/repo/one', dm: '/repo/one' }, owner: 'UOWNER', allow: ['UOWNER'], approvers: ['U1', 'U2'] }
 /** @type {Array<() => Promise<void> | void>} */
 let cleanups = []
 afterEach(async () => {
@@ -478,4 +478,25 @@ test('A5 sweep expires a request after 24 h and posts the notice in its thread',
   h.daemon.sweep()
   await new Promise((r) => setTimeout(r, 30))
   assert.equal(h.slack.posts.length, posted + 1)
+})
+
+test('A8 the owner field is the DM target, is accepted without being in allow, and allow order means nothing', async () => {
+  const routing = { channels: { C1: '/repo/one', dm: '/repo/one' }, owner: 'UBOSS', allow: ['UOTHER'], approvers: ['U1'] }
+  const h = await harness({ getRouting: () => routing })
+  const c = await session(h, 's1')
+  await c.call('escalate', { session: 's1', tool: 'Bash', input: { n: 1 }, reason: 'r', since: 'T0' })
+  assert.deepEqual(h.slack.posts.map((p) => p.channel), ['DUBOSS', 'DUBOSS'])
+  assert.deepEqual(h.slack.calls.filter((x) => x.method === 'conversations.open').map((x) => x.query), [''])
+  h.slack.message({ channel: 'DUBOSS', channel_type: 'im', user: 'UBOSS', text: 'yes', thread_ts: '1800000000.000001', ts: nextTs() })
+  await until(() => c.pushes.length === 1, 'owner yes is a grant')
+  assert.equal((await c.call('grant', { session: 's1', tool: 'Bash', input: { n: 1 } })).granted, true)
+})
+
+test('A8 an empty owner gives no-owner even when allow has users', async () => {
+  const routing = { channels: { dm: '/repo/one' }, owner: '', allow: ['UOTHER'], approvers: [] }
+  const h = await harness({ getRouting: () => routing })
+  const c = await session(h, 's1')
+  assert.equal((await c.call('post', { to: 'dm', text: 'x' })).error, 'no-owner')
+  assert.equal((await c.call('alert', { session: 's1', text: 'x' })).error, 'no-owner')
+  assert.equal(h.slack.calls.filter((x) => x.method === 'conversations.open').length, 0)
 })
