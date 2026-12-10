@@ -381,7 +381,8 @@ export async function startDaemon(options = {}) {
     const result = threads.escalate(store, call)
     if (!result.reused) {
       const input = JSON.stringify(m.input).slice(0, 300)
-      await postQuietly(result.channel, result.thread, `Escalation ${result.escalation}: ${m.tool} ${input}\n${m.reason}\nReply "yes" to allow this call one time.`)
+      const ending = m.kind === 'question' ? 'Reply with your answer.' : 'Reply "yes" to allow this call one time.'
+      await postQuietly(result.channel, result.thread, `Escalation ${result.escalation}: ${m.tool} ${input}\n${m.reason}\n${ending}`)
     }
     return { escalation: result.escalation }
   }
@@ -450,6 +451,11 @@ export async function startDaemon(options = {}) {
     async post(m) {
       const channel = m.to === 'dm' ? await ownerDm() : m.to
       if (!channel) throw new OpError('no-owner', 'no owner DM: routing.owner is empty')
+      if (m.to === 'dm' && m.since) {
+        await ensurePeriodThread(m.since, channel)
+        const period = threads.periodThread(store, { since: m.since })
+        return postMessage(period.channel, period.thread, m.text)
+      }
       return postMessage(channel, undefined, m.text)
     },
     escalate,

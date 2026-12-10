@@ -319,7 +319,7 @@ export function onThreadReply(store, { channel, thread, user, text, ts }, { appr
     return { kind: "retriage", request: request.id, context };
   }
   if (APPROVED_WORD.test(text)) return { kind: "ignored", reason: "already-handled" };
-  if (YES_WORD.test(text) && escalation) {
+  if (YES_WORD.test(text) && escalation && escalation.kind !== "question") {
     if (!isOwner) return { kind: "ignored", reason: "not-allowed" };
     record(store, { type: "granted", escalation: escalation.id, user });
     return { kind: "granted", escalation: escalation.id, user, sessionGone: escalation.claimedBy === null };
@@ -410,11 +410,11 @@ const sameCall = (e, session, agentId, tool, key) =>
  * the claim. An identical open escalation of the same session is returned again, not stored twice.
  *
  * @param store - The store from `openStore`.
- * @param call - `session`, `agentId?`, `tool`, `input` (or `inputKey`), `reason`, `request?`, `since?`.
+ * @param call - `session`, `agentId?`, `kind?` (`call` or `question`), `tool`, `input` (or `inputKey`), `reason`, `request?`, `since?`.
  * @returns `{ escalation, channel, thread, request, reused }`.
  * @throws {ThreadError} `unknown-request`, `unknown-session`, `no-thread`: no request and no stored period thread.
  */
-export function escalate(store, { session, agentId = null, tool, input, inputKey: given, reason, request = null, since }) {
+export function escalate(store, { session, agentId = null, kind = "call", tool, input, inputKey: given, reason, request = null, since }) {
   const state = fold(store);
   liveSession(state, session);
   const key = given ?? inputKey(input);
@@ -424,7 +424,7 @@ export function escalate(store, { session, agentId = null, tool, input, inputKey
   if (same) return { escalation: same.id, channel: same.channel, thread: same.thread, request: same.request, reused: true };
   const escalation = newId("E", store, state.escalations);
   const { channel, thread } = place;
-  record(store, { type: "escalated", escalation, session, agentId, tool, inputKey: key, reason: cut(reason), channel, thread, request });
+  record(store, { type: "escalated", escalation, session, agentId, kind, tool, inputKey: key, reason: cut(reason), channel, thread, request });
   record(store, { type: "claimed", escalation, session });
   return { escalation, channel, thread, request, reused: false };
 }

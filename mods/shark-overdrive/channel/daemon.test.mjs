@@ -500,3 +500,30 @@ test('A8 an empty owner gives no-owner even when allow has users', async () => {
   assert.equal((await c.call('alert', { session: 's1', text: 'x' })).error, 'no-owner')
   assert.equal(h.slack.calls.filter((x) => x.method === 'conversations.open').length, 0)
 })
+
+test('A9 post to dm with since goes into the period thread, made if missing', async () => {
+  const h = await harness()
+  const a = await session(h, 'a')
+  const first = await a.call('post', { session: 'a', to: 'dm', since: 'T0', text: 'digest one' })
+  assert.equal(first.ok, true)
+  assert.equal(h.slack.posts[0].text, 'Away mode since T0: escalations')
+  assert.equal(h.slack.posts[1].text, 'digest one')
+  assert.equal(h.slack.posts[1].thread_ts, '1800000000.000001')
+  await a.call('post', { session: 'a', to: 'dm', since: 'T0', text: 'digest two' })
+  assert.equal(h.slack.posts.length, 3)
+  assert.equal(h.slack.posts[2].thread_ts, '1800000000.000001')
+})
+
+test('A10 a question escalation asks for an answer, has no yes line, and yes grants nothing', async () => {
+  const h = await harness()
+  const a = await session(h, 'a')
+  await a.call('escalate', { session: 'a', kind: 'question', tool: 'AskUserQuestion', input: { q: 1 }, reason: 'The agent asks: Which store?', since: 'T0' })
+  const text = h.slack.posts.at(-1).text
+  assert.match(text, /Which store\?/)
+  assert.match(text, /Reply with your answer\.$/)
+  assert.doesNotMatch(text, /"yes"/)
+  h.slack.message({ channel: 'DUOWNER', channel_type: 'im', user: 'UOWNER', text: 'yes', thread_ts: '1800000000.000001', ts: nextTs() })
+  await until(() => a.pushes.length === 1, 'direction push')
+  assert.equal(a.pushes[0].kind, 'direction')
+  assert.equal((await a.call('grant', { session: 'a', tool: 'AskUserQuestion', input: { q: 1 } })).granted, false)
+})
