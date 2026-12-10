@@ -7,12 +7,13 @@ import type { EngineInterface as Engine, ToolCheckInput } from 'claude-code'
  *
  * @param $ - The engine.
  * @param call - The tool call that the judge could not decide.
+ * @param reason - The reason of the judge. The owner reads it under the call.
  * @returns `{ escalation }` with the id of the request, or null when no Slack routing is available.
  *
  * @remarks The body delegates to the Slack feature. With Slack off it answers null.
  */
-export async function escalateToOwner($: Engine, call: ToolCheckInput): Promise<{ escalation: string } | null> {
-  return escalateForRequest($, call)
+export async function escalateToOwner($: Engine, call: ToolCheckInput, reason: string): Promise<{ escalation: string } | null> {
+  return escalateForRequest($, call, reason)
 }
 
 /**

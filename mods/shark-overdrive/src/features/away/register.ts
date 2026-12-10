@@ -44,8 +44,8 @@ async function askJudge($: Engine, model: string, prompt: string) {
 }
 
 /** Sends the call to the owner when Slack routing answers; else gives the queued deny that `fallback` names. */
-async function escalate($: Engine, e: ToolCheckInput, fallback: string): Promise<Outcome> {
-  const routed = await escalateToOwner($, e)
+async function escalate($: Engine, e: ToolCheckInput, fallback: string, reason: string): Promise<Outcome> {
+  const routed = await escalateToOwner($, e, reason)
   if (routed !== null) $.ui.log(`shark-overdrive: away mode escalated a ${e.tool} call to the owner: ${routed.escalation}`, { to: 'debug' })
   return escalatedOutcome(routed, fallback)
 }
@@ -64,8 +64,8 @@ async function decide($: Engine, model: string, e: ToolCheckInput): Promise<Outc
     if ('cause' in answer) return judged('deny', unansweredReason(answer.cause), true)
     if (answer.verdict === 'allow') return judged('allow', allowReason(answer.reason))
     if (answer.verdict === 'deny') return judged('deny', denyReason(answer.reason))
-    if (answer.verdict === 'escalate') return await escalate($, e, NO_ROUTING)
-    if (earlier !== null) return await escalate($, e, STILL_UNCLEAR)
+    if (answer.verdict === 'escalate') return await escalate($, e, NO_ROUTING, answer.reason)
+    if (earlier !== null) return await escalate($, e, STILL_UNCLEAR, answer.reason)
     reconsidered.set(key, answer.reason)
     return judged('reconsider', reconsiderReason(answer.reason))
   } catch (error) {

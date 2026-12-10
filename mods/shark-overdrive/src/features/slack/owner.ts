@@ -13,9 +13,10 @@ export const ESCALATION_REASON = 'The away judge could not decide: the owner mus
  * @param call - The tool call that the away judge escalated.
  * @param request - The request in work, or null for the terminal work of the owner.
  * @param reason - The text that the owner reads under the call.
+ * @param kind - `question` for an agent question: the owner answers in words and a `yes` grants nothing.
  * @returns `{ escalation }`, or null when Slack is off, away mode is off, or the server refused.
  */
-export async function escalateCall($: Engine, call: ToolCheckInput, request: string | null, reason: string = ESCALATION_REASON): Promise<{ escalation: string } | null> {
+export async function escalateCall($: Engine, call: ToolCheckInput, request: string | null, reason: string = ESCALATION_REASON, kind: 'call' | 'question' = 'call'): Promise<{ escalation: string } | null> {
   if (!isSlackOn()) return null
   const since = (await awayStatus($))?.since
   const answer = await tell($, 'escalate', {
@@ -23,6 +24,7 @@ export async function escalateCall($: Engine, call: ToolCheckInput, request: str
     tool: call.tool,
     input: call.input,
     reason,
+    kind,
     ...(request === null ? {} : { request }),
     ...(since === undefined ? {} : { since }),
   })
@@ -30,8 +32,8 @@ export async function escalateCall($: Engine, call: ToolCheckInput, request: str
 }
 
 /** Sends the call to the owner for the request that the session works on now. */
-export async function escalateForRequest($: Engine, call: ToolCheckInput): Promise<{ escalation: string } | null> {
-  return escalateCall($, call, (await readSlack($)).request)
+export async function escalateForRequest($: Engine, call: ToolCheckInput, reason?: string): Promise<{ escalation: string } | null> {
+  return escalateCall($, call, (await readSlack($)).request, reason)
 }
 
 /**
@@ -54,7 +56,7 @@ export async function grantedCall($: Engine, call: ToolCheckInput): Promise<bool
 export async function askOwner($: Engine, call: ToolCheckInput): Promise<{ decision: 'deny'; reason: string } | null> {
   if (!isSlackOn() || (await awayStatus($))?.on !== true) return null
   const text = questionText(call.input)
-  const sent = await escalateCall($, call, (await readSlack($)).request, text)
+  const sent = await escalateCall($, call, (await readSlack($)).request, text, 'question')
   if (sent === null) return null
   await updateSlack($, state => ({ ...state, questions: { ...state.questions, [sent.escalation]: text } }))
   return { decision: 'deny', reason: QUESTION_DENIED }

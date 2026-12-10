@@ -143,9 +143,9 @@ describe('B11 to B16 escalation, grant and questions', () => {
     slackConfig.value = { ...OPTIONS, judgeModel: 'opus' }
     const fake = fakeEngine(() => triaged('bug'), true)
     fake.server.escalate = { escalation: 'E-1' }
-    const sent = await escalateCall(fake.$, { tool: 'Bash', input: { command: 'rm -rf /tmp/scratch/x' } }, 'R-1')
+    const sent = await escalateCall(fake.$, { tool: 'Bash', input: { command: 'rm -rf /tmp/scratch/x' } }, 'R-1', 'Needs a human.')
     expect(sent).toEqual({ escalation: 'E-1' })
-    expect(fake.calls.find(call => call.tool === 'escalate')?.args).toMatchObject({ tool: 'Bash', request: 'R-1', since: '2026-12-10T20:00:00.000Z' })
+    expect(fake.calls.find(call => call.tool === 'escalate')?.args).toMatchObject({ tool: 'Bash', kind: 'call', reason: 'Needs a human.', request: 'R-1', since: '2026-12-10T20:00:00.000Z' })
   })
 
   slackTest('B11 the judge escalate verdict denies the call and sends it to the owner', async ($, on) => {
@@ -155,6 +155,7 @@ describe('B11 to B16 escalation, grant and questions', () => {
     expect(done.isError).toBe(true)
     expect(done.text).toContain('Away mode is on: escalated to the owner in Slack; continue with other work.')
     expect(world.entries.at(-1)).toMatchObject({ verdict: 'escalate', by: 'judge' })
+    expect(world.calls.find(call => call.tool === 'escalate')?.args).toMatchObject({ kind: 'call', reason: 'Only a human can decide.' })
   })
 
   slackTest('B12 a terminal session escalates with the away period and no request', async ($, on) => {
@@ -191,7 +192,7 @@ describe('B11 to B16 escalation, grant and questions', () => {
     expect(asked.isError).toBe(true)
     expect(asked.text).toContain('Away mode is on: the question went to the owner in Slack. Take your recommended option, record it as taken by default, and continue.')
     const sent = world.calls.find(call => call.tool === 'escalate')?.args
-    expect(sent).toMatchObject({ tool: 'AskUserQuestion' })
+    expect(sent).toMatchObject({ tool: 'AskUserQuestion', kind: 'question' })
     expect(String(sent?.reason)).toContain('The agent asks: Which store?')
     expect(String(sent?.reason)).toContain('a) sqlite: file')
   })
@@ -203,7 +204,7 @@ describe('B19 G10 B24 B21 G6 the owner channel and slack off', () => {
     await $.session.start(START)
     const off = await $.command.run({ ...TYPED, args: 'off' })
     expect(off.text).toBe('# Away mode digest\n\nallow 2')
-    expect(world.calls.find(call => call.tool === 'post')?.args).toEqual({ to: 'dm', text: '# Away mode digest\n\nallow 2' })
+    expect(world.calls.find(call => call.tool === 'post')?.args).toEqual({ to: 'dm', since: '2026-12-10T20:00:00.000Z', text: '# Away mode digest\n\nallow 2' })
   })
 
   slackTest('B24 a failed login posts an alert to the owner', async ($, on) => {

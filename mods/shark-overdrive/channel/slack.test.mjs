@@ -76,6 +76,9 @@ describe('slack channel server', () => {
     const names = (await s.reply(2)).result.tools.map((t) => t.name)
     assert.deepEqual(names, ['reply', 'post', 'triaged', 'request', 'escalate', 'grant', 'done', 'alert'])
     assert.deepEqual(TOOLS.map((t) => t.name), names)
+    const props = (name) => Object.keys(TOOLS.find((t) => t.name === name).inputSchema.properties)
+    assert.ok(props('escalate').includes('kind'))
+    assert.ok(props('post').includes('since'))
   })
 
   test('it registers with the routing of the settings, beats, and says bye at stdin close', async () => {

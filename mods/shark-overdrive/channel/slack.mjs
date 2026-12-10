@@ -27,7 +27,7 @@ const tool = (name, description, properties, required) => ({ name, description, 
 
 export const TOOLS = [
   tool('reply', 'Post a reply in a Slack thread.', { channel: TEXT, thread: TEXT, text: TEXT }, ['channel', 'thread', 'text']),
-  tool('post', 'Post a message to the owner DM (to: "dm") or to a channel ID.', { to: TEXT, text: TEXT }, ['to', 'text']),
+  tool('post', 'Post a message to the owner DM (to: "dm") or to a channel ID. With to "dm" and since, it goes into the DM thread of that away period.', { to: TEXT, since: TEXT, text: TEXT }, ['to', 'text']),
   tool(
     'triaged',
     'Store the triage of a post; the daemon posts the thread reply.',
@@ -38,7 +38,7 @@ export const TOOLS = [
   tool(
     'escalate',
     'Send a call to the owner in Slack. Gives { escalation }.',
-    { agentId: TEXT, tool: TEXT, input: OBJECT, reason: TEXT, request: TEXT, since: TEXT },
+    { agentId: TEXT, kind: TEXT, tool: TEXT, input: OBJECT, reason: TEXT, request: TEXT, since: TEXT },
     ['tool', 'input', 'reason'],
   ),
   tool('grant', 'Ask whether the owner allowed this same call one time. Gives { granted }.', { agentId: TEXT, tool: TEXT, input: OBJECT }, ['tool', 'input']),

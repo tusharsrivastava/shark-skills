@@ -66,7 +66,7 @@ export const registerSlack = (on: On, config: SlackConfig) => {
   on('command.run', { command: 'shark-away' }, async ($, e, next) => {
     const since = e.args.trim() === 'off' ? (await awayStatus($))?.since : undefined
     const done = await next(e)
-    if (since !== undefined) await tell($, 'post', { to: 'dm', text: done.text })
+    if (since !== undefined) await tell($, 'post', { to: 'dm', since, text: done.text })
     return done
   }).catch(($, e, next) => next(e))
 
