@@ -71,7 +71,7 @@ The Slack channel lets Claude post to a Slack channel, and lets you answer from 
 Run `/shark-overdrive:setup-slack`. The skill guides you step by step and checks each step.
 It uses the app manifest `channel/slack-app-manifest.yaml` (Socket Mode, no public URL).
 The tokens stay in the macOS Keychain (service `shark-slack`, accounts `bot` and `app`), never in a setting.
-The settings are `slack`, `slackChannels`, `slackAllow` and `slackApprovers`. An empty `slackAllow` accepts nobody.
+The settings are `slack`, `slackOwner`, `slackChannels`, `slackAllow` and `slackApprovers`. An empty `slackAllow` accepts nobody.
 Start Claude Code with `--dangerously-load-development-channels`: the skill prints the exact command.
 
 ## Layout of the code
