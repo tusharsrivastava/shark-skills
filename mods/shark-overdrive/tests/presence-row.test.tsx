@@ -5,7 +5,7 @@ import { OPTIONS, START } from './slack-harness'
 import { countThreads, elapsed } from '../src/model/presence'
 import { facts } from '../src/features/session-facts'
 import { iconSet } from '../src/ui/icons'
-import { ACCENT, AMBER, CORAL, GREEN, MUTED, STEEL } from '../src/ui/palette'
+import { ACCENT, AMBER, BRIGHT, CORAL, GREEN, MUTED, ORANGE, STEEL, VIOLET } from '../src/ui/palette'
 
 // Owner decision D-20261210-4b10: the first row of the SESSION block says here, away or standby.
 const pane = (bodyColumns: number, surface: 'terminal' | 'desktop') =>
@@ -123,16 +123,17 @@ for (const surface of ['terminal', 'desktop'] as const) {
       const row = await rowOf($, on, { away: away2h({ allow: 4, deny: 1, 'hard-deny': 1, escalate: 2, queued: 3 }), threads: null }, 'off', 100, surface)
       expect(row.label).toBe(`${MOON} presence `)
       expect(row.part(/^away 2h 14m$/)?.props.color).toBe(AMBER)
-      expect(row.part(/^ · 4 allowed$/)?.props.color).toBe(GREEN)
-      expect(row.part(/^ · 2 denied$/)?.props.color).toBe(CORAL)
-      expect(row.part(/^ · 2 escalated$/)?.props.color).toBe(AMBER)
-      expect(row.part(/^ · 3 wait for you$/)?.props.color).toBe(AMBER)
+      expect(row.part(/^4 allowed$/)?.props.color).toBe(GREEN)
+      expect(row.part(/^2 denied$/)?.props.color).toBe(CORAL)
+      expect(row.part(/^2 escalated$/)?.props.color).toBe(VIOLET)
+      expect(row.part(/^3 waiting for you$/)?.props.color).toBe(BRIGHT)
+      expect(row.part(/^ · $/)?.props).toMatchObject({ color: MUTED, dimColor: true })
       expect(row.button).toMatchObject({ hotkey: 'p', label: 'here' })
     })
 
     test('R1 a zero count is left out', async ($, on) => {
       const one = await rowOf($, on, { away: away2h({ allow: 1 }), threads: null }, 'off', 100, surface)
-      expect(one.texts.join('|')).toContain(' · 1 allowed')
+      expect(one.texts.join('')).toContain(' · 1 allowed')
       expect(one.texts.join('|')).not.toMatch(/denied|escalated|for you/)
     })
 
@@ -141,19 +142,19 @@ for (const surface of ['terminal', 'desktop'] as const) {
       expect(none.texts.join('|')).not.toMatch(/allowed|denied|escalated|for you/)
     })
 
-    test('R1 standby: signal icon, standby accent, requests of this repository, then the judge words of this session', UP, async ($, on) => {
+    test('R1 standby: signal icon, standby orange, requests of this repository, then the judge words of this session', UP, async ($, on) => {
       const items = [request('triaged-wait'), request('triaged-wait'), request('working'), request('working', '/other'), request('approved'), { id: 'e1', status: 'open' }]
       const row = await rowOf($, on, { away: OFF, threads: JSON.stringify(items) }, 'standby', 100, surface)
       expect(row.label).toBe(`${SIGNAL} presence `)
-      expect(row.part(/^standby$/)?.props.color).toBe(ACCENT)
-      expect(row.part(/^ · 2 wait for approval$/)?.props.color).toBe(STEEL)
-      expect(row.part(/^ · 1 in work$/)?.props.color).toBe(ACCENT)
+      expect(row.part(/^standby$/)?.props.color).toBe(ORANGE)
+      expect(row.part(/^2 waiting for approval$/)?.props.color).toBe(STEEL)
+      expect(row.part(/^1 in progress$/)?.props.color).toBe(ACCENT)
       expect(row.button).toMatchObject({ hotkey: 'p', label: 'here' })
     })
 
     test('R1 standby with no requests says no team requests, muted', UP, async ($, on) => {
       const row = await rowOf($, on, { away: OFF, threads: '[]' }, 'standby', 100, surface)
-      expect(row.part(/^ · no team requests$/)?.props.color).toBe(MUTED)
+      expect(row.part(/^no team requests$/)?.props.color).toBe(MUTED)
     })
 
     test('R1 a state word of standby does not show while the session is not standby, though Slack is up', UP, async ($, on) => {
@@ -171,7 +172,7 @@ for (const surface of ['terminal', 'desktop'] as const) {
 
     test('R1 a failed read shows counts not read, muted, and no error text', UP, async ($, on) => {
       const row = await rowOf($, on, { away: null, threads: null }, 'standby', 100, surface)
-      expect(row.part(/^ · counts not read$/)?.props.color).toBe(MUTED)
+      expect(row.part(/^counts not read$/)?.props.color).toBe(MUTED)
       expect(row.texts.join('|')).not.toMatch(/error|Error|boom/)
       const reads = row.runs.filter(r => r.includes('threads.mjs')).length
       expect(reads).toBeGreaterThan(0)
@@ -181,7 +182,7 @@ for (const surface of ['terminal', 'desktop'] as const) {
     test('R2 a wide pane has one line', async ($, on) => {
       const row = await rowOf($, on, NARROW, 'off', 100, surface)
       expect(row.second).toBeUndefined()
-      expect(row.texts).toContain(' · 4 allowed')
+      expect(row.texts.join('')).toContain(' · 4 allowed')
     })
 
     test('R2 a narrow pane continues the words on a second line in the same column as the state word', async ($, on) => {
@@ -195,7 +196,7 @@ for (const surface of ['terminal', 'desktop'] as const) {
       const row = await rowOf($, on, NARROW, 'off', 24, surface)
       expect(row.part(/^away 2h 14m$/)).toBeDefined()
       expect(row.button).toBeUndefined()
-      expect('4 allowed · 1 denied · 2 escalated · 3 wait for you').toContain(row.second?.text ?? '')
+      expect('4 allowed · 1 denied · 2 escalated · 3 waiting for you').toContain(row.second?.text ?? '')
     })
 
     test('R4 p writes the command into the prompt box and runs no kit call', async ($, on) => {

@@ -6,7 +6,7 @@ import { testMark } from '../../model/tests'
 import type { SessionLook } from '../../model/session'
 import { chartCells, sparkText } from '../../ui/braille'
 import type { Icons } from '../../ui/icons'
-import { ACCENT, AMBER, CORAL, GREEN, MUTED, STEEL } from '../../ui/palette'
+import { ACCENT, AMBER, BRIGHT, CORAL, GREEN, MUTED, ORANGE, STEEL, VIOLET } from '../../ui/palette'
 import { rowButton, rowHover, type El, type PanelSpec } from '../../ui/panel'
 import { musicPart, type MusicData } from './music'
 import type { RenderChildren } from 'claude-code'
@@ -83,10 +83,14 @@ function gateLine(el: El, I: Icons, d: SessionData): RenderChildren {
   )
 }
 
-const TONE_COLOUR: Record<PresenceTone, string> = { accent: ACCENT, amber: AMBER, green: GREEN, coral: CORAL, steel: STEEL }
+const TONE_COLOUR: Record<PresenceTone, string> = { accent: ACCENT, amber: AMBER, green: GREEN, coral: CORAL, steel: STEEL, orange: ORANGE, violet: VIOLET, bright: BRIGHT }
 const PRESENCE_ICON: Record<PresenceState, (I: Icons) => string> = { here: I => I.presence, away: I => I.presenceAway, standby: I => I.presenceStandby }
 
-const segTexts = (Text: El['Text'], segs: Seg[]) => segs.map((seg, i) => <Text key={`${i}-${seg.text}`} color={seg.tone === null ? MUTED : TONE_COLOUR[seg.tone]}>{seg.text}</Text>)
+const segTexts = (Text: El['Text'], segs: Seg[]) =>
+  segs.flatMap((seg, i) => [
+    ...(seg.lead === undefined ? [] : [<Text key={`${i}-lead`} color={MUTED} dimColor>{seg.lead}</Text>]),
+    <Text key={`${i}-${seg.text}`} color={seg.tone === null ? MUTED : TONE_COLOUR[seg.tone]}>{seg.text}</Text>,
+  ])
 
 /**
  * Draws the presence row: the icon and label, then a column with the state word, its words and the key hint. A second

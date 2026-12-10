@@ -2,7 +2,7 @@
 import type { AwayCounts } from '../../types'
 
 /** The colour role of a part of the row; the view maps it to a palette colour. */
-export type PresenceTone = 'accent' | 'amber' | 'green' | 'coral' | 'steel'
+export type PresenceTone = 'accent' | 'amber' | 'green' | 'coral' | 'steel' | 'orange' | 'violet' | 'bright'
 /** The one state of the row; it is also the key of the row icon. */
 export type PresenceState = 'here' | 'away' | 'standby'
 export type ThreadCounts = { waiting: number; working: number }
@@ -17,8 +17,8 @@ export type PresenceInput = {
   /** The time of the draw, in ms since the epoch. */
   now: number
 }
-/** One coloured piece of the row. A null tone is the muted colour. */
-export type Seg = { text: string; tone: PresenceTone | null }
+/** One coloured piece of the row. A null tone is the muted colour. The lead is the separator before the text, drawn dim. */
+export type Seg = { text: string; tone: PresenceTone | null; lead?: string }
 /** The row: its icon, state word, the words after it, and the state that the `p` key moves to. */
 export type PresenceView = { icon: PresenceState; state: Seg; words: Seg[]; toggleTo: 'here' | 'away' }
 
@@ -43,16 +43,14 @@ export function elapsed(since: string | undefined, now: number): string {
   return `${minutes}m`
 }
 
-const plural = (n: number, one: string, many: string) => (n === 1 ? one : many)
-
-/** Gives the judge words, each non-zero count in the order allowed, denied, escalated, waits for you. */
+/** Gives the judge words, each non-zero count in the order allowed, denied, escalated, waiting for you. */
 function judgeWords(counts: AwayCounts): Seg[] {
   const queued = counts.queued
   const words: [number, string, PresenceTone][] = [
     [counts.allow, `${counts.allow} allowed`, 'green'],
     [counts.deny + counts['hard-deny'], `${counts.deny + counts['hard-deny']} denied`, 'coral'],
-    [counts.escalate, `${counts.escalate} escalated`, 'amber'],
-    [queued, `${queued} ${plural(queued, 'waits', 'wait')} for you`, 'amber'],
+    [counts.escalate, `${counts.escalate} escalated`, 'violet'],
+    [queued, `${queued} waiting for you`, 'bright'],
   ]
   return words.filter(([n]) => n > 0).map(([, text, tone]) => ({ text, tone }))
 }
@@ -64,8 +62,8 @@ function standbyWords(threads: ThreadCounts | null): Seg[] {
   const { waiting, working } = threads
   if (waiting === 0 && working === 0) return [{ text: 'no team requests', tone: null }]
   return [
-    ...(waiting > 0 ? [{ text: `${waiting} ${plural(waiting, 'waits', 'wait')} for approval`, tone: 'steel' as const }] : []),
-    ...(working > 0 ? [{ text: `${working} in work`, tone: 'accent' as const }] : []),
+    ...(waiting > 0 ? [{ text: `${waiting} waiting for approval`, tone: 'steel' as const }] : []),
+    ...(working > 0 ? [{ text: `${working} in progress`, tone: 'accent' as const }] : []),
   ]
 }
 
@@ -81,7 +79,7 @@ export function presenceOf(p: PresenceInput): PresenceView {
   if (p.state === 'here') return { icon: 'here', state: { text: 'here', tone: 'steel' }, words: [], toggleTo }
   if (p.state === 'standby') {
     const team = standbyWords(p.threads)
-    return { icon: 'standby', state: { text: 'standby', tone: 'accent' }, words: [...team, ...judge], toggleTo }
+    return { icon: 'standby', state: { text: 'standby', tone: 'orange' }, words: [...team, ...judge], toggleTo }
   }
   const time = elapsed(p.since, p.now)
   return { icon: 'away', state: { text: time === '' ? 'away' : `away ${time}`, tone: 'amber' }, words: p.counts === null ? [NOT_READ] : judge, toggleTo }
@@ -89,8 +87,9 @@ export function presenceOf(p: PresenceInput): PresenceView {
 
 const GAP = 2
 const SEP = ' · '
-const widthOf = (segs: Seg[]) => segs.reduce((sum, seg) => sum + seg.text.length, 0)
-const joined = (words: Seg[], isFirstBare: boolean): Seg[] => words.map((w, i) => ({ ...w, text: isFirstBare && i === 0 ? w.text : `${SEP}${w.text}` }))
+const lengthOf = (seg: Seg) => (seg.lead ?? '').length + seg.text.length
+const widthOf = (segs: Seg[]) => segs.reduce((sum, seg) => sum + lengthOf(seg), 0)
+const joined = (words: Seg[], isFirstBare: boolean): Seg[] => words.map((w, i) => (isFirstBare && i === 0 ? w : { ...w, lead: SEP }))
 
 /** What stays of the row after the cut: the first line, the second line and the hint. */
 export type PresenceFit = { first: Seg[]; second: Seg[]; hint: string | null }
@@ -100,8 +99,8 @@ function takeWords(words: Seg[], room: number, used: number, isBare: boolean): {
   let width = used
   let count = 0
   for (const piece of joined(words, isBare)) {
-    if (width + piece.text.length > room) break
-    width += piece.text.length
+    if (width + lengthOf(piece) > room) break
+    width += lengthOf(piece)
     count += 1
   }
   return { taken: joined(words.slice(0, count), isBare), rest: words.slice(count) }

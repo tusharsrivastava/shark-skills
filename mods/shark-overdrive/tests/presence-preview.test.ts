@@ -19,11 +19,11 @@ test('nine preview cases exist and an unknown case gives none', () => {
 test('R6 the cases draw here, away and standby as the owner decided', () => {
   expect(shown(1)).toEqual({ icon: 'here', state: 'here', words: [], toggleTo: 'away' })
   expect(shown(2)).toEqual({ icon: 'away', state: 'away 3m', words: [], toggleTo: 'here' })
-  expect(shown(3)).toEqual({ icon: 'away', state: 'away 7h 42m', words: ['38 allowed', '4 denied', '2 escalated', '1 waits for you'], toggleTo: 'here' })
+  expect(shown(3)).toEqual({ icon: 'away', state: 'away 7h 42m', words: ['38 allowed', '4 denied', '2 escalated', '1 waiting for you'], toggleTo: 'here' })
   expect(shown(4)).toEqual({ icon: 'away', state: 'away 1d 3h', words: ['112 allowed', '9 denied'], toggleTo: 'here' })
   expect(shown(5)).toEqual({ icon: 'standby', state: 'standby', words: ['no team requests'], toggleTo: 'here' })
-  expect(shown(6)).toEqual({ icon: 'standby', state: 'standby', words: ['2 wait for approval', '1 in work'], toggleTo: 'here' })
-  expect(shown(7)).toEqual({ icon: 'standby', state: 'standby', words: ['1 waits for approval', '1 in work', '12 allowed', '1 denied', '1 escalated'], toggleTo: 'here' })
+  expect(shown(6)).toEqual({ icon: 'standby', state: 'standby', words: ['2 waiting for approval', '1 in progress'], toggleTo: 'here' })
+  expect(shown(7)).toEqual({ icon: 'standby', state: 'standby', words: ['1 waiting for approval', '1 in progress', '12 allowed', '1 denied', '1 escalated'], toggleTo: 'here' })
   expect(shown(8)).toEqual(shown(3))
   expect(shown(9)).toEqual({ icon: 'away', state: 'away 7h 42m', words: ['counts not read'], toggleTo: 'here' })
 })
@@ -31,26 +31,26 @@ test('R6 the cases draw here, away and standby as the owner decided', () => {
 test('R1 the words have the owner colours and the failed read is muted', () => {
   const tones = (n: number) => presenceOf(previewInput(n, NOW)!).words.map(w => w.tone)
   expect(presenceOf(previewInput(3, NOW)!).state.tone).toBe('amber')
-  expect(tones(3)).toEqual(['green', 'coral', 'amber', 'amber'])
+  expect(tones(3)).toEqual(['green', 'coral', 'violet', 'bright'])
   expect(presenceOf(previewInput(1, NOW)!).state.tone).toBe('steel')
-  expect(presenceOf(previewInput(6, NOW)!).state.tone).toBe('accent')
+  expect(presenceOf(previewInput(6, NOW)!).state.tone).toBe('orange')
   expect(tones(6)).toEqual(['steel', 'accent'])
   expect(tones(5)).toEqual([null])
   expect(tones(9)).toEqual([null])
 })
 
-const text = (segs: { text: string }[]) => segs.map(s => s.text).join('')
+const text = (segs: { text: string; lead?: string }[]) => segs.map(s => `${s.lead ?? ''}${s.text}`).join('')
 const fit = (n: number, columns: number) => {
   const cut = fitPresence(presenceOf(previewInput(n, NOW)!), columns)
   return { first: text(cut.first), second: text(cut.second), hint: cut.hint }
 }
 
 test('R2 one line when it fits, with the hint', () => {
-  expect(fit(3, 100)).toEqual({ first: 'away 7h 42m · 38 allowed · 4 denied · 2 escalated · 1 waits for you', second: '', hint: 'p: here' })
+  expect(fit(3, 100)).toEqual({ first: 'away 7h 42m · 38 allowed · 4 denied · 2 escalated · 1 waiting for you', second: '', hint: 'p: here' })
 })
 
 test('R2 a narrow row continues the words on a second line that starts with a word, no separator', () => {
-  expect(fit(3, 44)).toEqual({ first: 'away 7h 42m · 38 allowed · 4 denied', second: '2 escalated · 1 waits for you', hint: 'p: here' })
+  expect(fit(3, 44)).toEqual({ first: 'away 7h 42m · 38 allowed · 4 denied', second: '2 escalated · 1 waiting for you', hint: 'p: here' })
 })
 
 test('R2 the second line is cut from the right, whole words only', () => {
