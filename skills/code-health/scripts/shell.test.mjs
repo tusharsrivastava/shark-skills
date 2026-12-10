@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, statSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, test } from "node:test";
@@ -427,9 +427,27 @@ const isFolder = (path) => {
   }
 };
 
+const groupIsAlive = (pid) => {
+  try {
+    process.kill(-pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+/** Stops each process of the group that bash leads, also its background jobs, and returns when they are gone or after 1 s. */
+function stopGroup(pid) {
+  if (!groupIsAlive(pid)) return;
+  process.kill(-pid, "SIGKILL");
+  const pause = new Int32Array(new SharedArrayBuffer(4));
+  for (let waited = 0; waited < 1000 && groupIsAlive(pid); waited += 10) Atomics.wait(pause, 0, 0, 10);
+}
+
 /** The folder that bash gives to each probe of a script, as sets: a probe in a loop can run more than once. */
-function bashFolders(command, root) {
-  const run = spawnSync("bash", ["-c", `p(){ printf '%s\\t%s\\0' "$1" "$PWD"; }\n${command}`], { cwd: root, encoding: "utf8", timeout: 5000 });
+function bashFolders(command, root, timeout = 5000) {
+  const run = spawnSync("bash", ["-c", `p(){ printf '%s\\t%s\\0' "$1" "$PWD"; }\n${command}`], { cwd: root, encoding: "utf8", timeout, detached: true });
+  stopGroup(run.pid);
   const real = new Map();
   for (const line of run.stdout.split("\0").filter(Boolean)) {
     const [key, dir] = line.split("\t");
@@ -449,6 +467,26 @@ function compareWithBash(command, root) {
 }
 
 describe("oracle: a known folder is the folder of the shell", { skip: hasBash ? false : "bash is not installed: the oracle compares the reader with it" }, () => {
+  test("oracle: a bash run that times out leaves no background job, so the cleanup never races a late mkdir", () => {
+    const base = realpathSync(mkdtempSync(join(tmpdir(), "shell-oracle-bg-")));
+    try {
+      bashFolders("(sleep 0.5; mkdir late) & sleep 5", base, 200);
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 900);
+      assert.equal(existsSync(join(base, "late")), false);
+    } finally {
+      rmSync(base, { recursive: true, force: true });
+    }
+  });
+  test("oracle: a background pipeline that holds no output pipe of bash is stopped when bash returns, so the cleanup never races a late mkdir", () => {
+    const base = realpathSync(mkdtempSync(join(tmpdir(), "shell-oracle-pipe-")));
+    try {
+      bashFolders("{ sleep 0.5; mkdir late; } 2>/dev/null | true &\np 0", base);
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 900);
+      assert.equal(existsSync(join(base, "late")), false);
+    } finally {
+      rmSync(base, { recursive: true, force: true });
+    }
+  });
   test(`oracle, wide: ${SEEDS.length} seeds of ${SCRIPTS} scripts, each known folder is the PWD of bash, and at least 10 % are known`, () => {
     const base = realpathSync(mkdtempSync(join(tmpdir(), "shell-oracle-")));
     try {
