@@ -1,4 +1,5 @@
 import type { PlayerAnswer } from '../kit/player'
+import type { PresenceRead } from '../kit/presence'
 
 /** The session facts that the events set and that the status line and the side panel read. */
 export const facts = {
@@ -13,6 +14,8 @@ export const facts = {
   isMusicStarted: false,
   /** True once this copy of the board has checked at its first draw whether a grade runs and needs a follow. */
   isGradeFollowChecked: false,
+  /** The away status and the thread counts of the last board refresh; the presence row reads them. */
+  presence: { away: null, threads: null } as PresenceRead,
 }
 
 /** Gives the mode word of the status line and the panel header. */

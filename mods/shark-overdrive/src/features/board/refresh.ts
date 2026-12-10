@@ -5,6 +5,9 @@ import { gitFacts } from '../../kit/git'
 import { handoffFacts } from '../../kit/handoff'
 import { findHealthScript } from '../../kit/locate'
 import { kitPaths } from '../../kit/paths'
+import { readPresence } from '../../kit/presence'
+import { slackLink } from '../../kit/slack'
+import { facts } from '../session-facts'
 import { KEEP_BUCKETS, bucketOf } from '../../model/activity'
 import type { Activity } from '../../../types'
 import type { EngineInterface as Engine } from 'claude-code'
@@ -33,7 +36,8 @@ async function isKitTooOld($: Engine): Promise<boolean> {
 
 /** Reads the questions, the handoff file, git and the kit version again, and writes them to the board state. */
 export async function refreshBoard($: Engine) {
-  const [questions, handoff, git, kitUnsupported] = await Promise.all([questionsFromStore($), handoffFacts($), gitFacts($), isKitTooOld($)])
+  const [questions, handoff, git, kitUnsupported, presence] = await Promise.all([questionsFromStore($), handoffFacts($), gitFacts($), isKitTooOld($), readPresence($, slackLink.state === 'up')])
+  facts.presence = presence
   if (git !== null && sectionsNow().includes('health')) void runHealth($, git.tree, false)
   await updateBoard($, prev => ({
     questions,

@@ -64,7 +64,7 @@ describe('the ship row', () => {
     const el = { Box: 'Box', Text: 'Text', Button: 'Button' }
     const board = { questions: [], next: ['Ship A'], queue: 0, handoffPath: 'HANDOFF.md', branch: 'next', changed: 0 }
     const look = { kind: 'idle', text: 'idle', word: 'READY' } as const
-    const drawn = (b: object) => JSON.stringify(sessionPanel(el as never, iconSet('plain'), { board: b as never, lastGate: null, look, width: 60, sonar: null, refresh: null }).area)
+    const drawn = (b: object) => JSON.stringify(sessionPanel(el as never, iconSet('plain'), { board: b as never, lastGate: null, look, width: 60, presence: { slackUp: false, away: null, awayOn: false, threads: null }, sonar: null, refresh: null }).area)
     expect(drawn({ ...board, ship: SHIP })).toContain('"label":"next 0.4.0"')
     expect(drawn({ ...board, ship: SHIP })).toContain(' · not ready: not bench tested')
     expect(drawn({ ...board, ship: SHIP })).toContain(`"hover":${JSON.stringify({ scope: 'ship-row', backgroundColor: HOVER })}`)

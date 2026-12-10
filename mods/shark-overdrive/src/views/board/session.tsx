@@ -1,6 +1,7 @@
 /** The SESSION block of the board: tool activity, last test gate, changed files and the next item. */
 import { BUCKET_MS, samplesOf } from '../../model/activity'
 import { fit, seconds } from '../../model/format'
+import { presenceOf, type PresenceInput, type PresenceTone } from '../../model/presence'
 import { testMark } from '../../model/tests'
 import type { SessionLook } from '../../model/session'
 import { chartCells, sparkText } from '../../ui/braille'
@@ -47,6 +48,7 @@ type SessionData = {
   sonar: RenderChildren
   refresh: RenderChildren
   onShip?: () => void
+  presence: PresenceInput
   /** The music part; none when the `music` setting is off. */
   music?: MusicData
 }
@@ -75,6 +77,19 @@ function gateLine(el: El, I: Icons, d: SessionData): RenderChildren {
     <Text key="gate" wrap="truncate-end">
       <Text dimColor>{`${I.gate} gate     `}</Text>
       <Text color={colour} dimColor={g === null}>{fit(text, d.width - 11)}</Text>
+    </Text>
+  )
+}
+
+const PRESENCE_COLOUR: Record<PresenceTone, string> = { quiet: MUTED, away: AMBER, standby: ACCENT }
+
+function presenceLine(el: El, I: Icons, d: SessionData): RenderChildren {
+  const { Text } = el
+  const { text, tone } = presenceOf(d.presence)
+  return (
+    <Text key="presence" wrap="truncate-end">
+      <Text dimColor>{`${I.presence} presence  `}</Text>
+      <Text color={PRESENCE_COLOUR[tone]} dimColor={tone === 'quiet'}>{fit(text, d.width - 12)}</Text>
     </Text>
   )
 }
@@ -156,6 +171,7 @@ export function sessionPanel(el: El, I: Icons, d: SessionData): PanelSpec {
     keys: d.refresh,
     area: (
       <Box flexDirection="column">
+        {presenceLine(el, I, d)}
         {d.sonar}
         {gateLine(el, I, d)}
         {changedLine(el, I, d.board)}

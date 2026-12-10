@@ -2,7 +2,8 @@ import { switchScope, nextTab, openTab, overviewTab } from './health'
 import { openBoard, refreshBoardIfOpen, resumeOnDraw } from './open'
 import { layoutNow, sectionsNow, setBoardOptions } from './options'
 import { countCall, refreshBoard, refreshIfTested, rescanHealth } from './refresh'
-import { facts, modeWord } from '../session-facts'
+import { away, facts, modeWord } from '../session-facts'
+import { slackLink } from '../../kit/slack'
 import { liveAgents } from '../../kit/agents'
 import { playerArtPixels, playerPlay, playerSend } from '../../kit/player'
 import { gitFacts } from '../../kit/git'
@@ -196,6 +197,7 @@ function drawPane($: Engine, e: PaneInput, data: PaneData) {
         lastGate,
         look,
         width,
+        presence: { slackUp: slackLink.state === 'up', away: facts.presence.away, awayOn: away.on, threads: facts.presence.threads },
         sonar: sonarRow(el, I, { activity, width, isRaster: e.surface === 'terminal' }),
         refresh: <el.Button key="refresh" hotkey="r" plain dimColor label="refresh" onPress={() => void refreshBoard($)} />,
         onShip: () => {
