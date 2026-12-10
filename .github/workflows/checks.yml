@@ -24,8 +24,12 @@ jobs:
         run: node --test hooks/*.test.mjs
       - name: Skill script tests
         run: node --test skills/*/scripts/*.test.mjs
+      - name: Reader timing tests (alone, D-20261210-d375)
+        run: node --test skills/code-health/scripts/timing/*.test.mjs
       - name: Player tests
         run: node --test mods/shark-overdrive/player/*.test.mjs
+      - name: Slack channel tests
+        run: node --test mods/shark-overdrive/channel/*.test.mjs
       - name: Eval runner tests
         run: node --test evals/docker/*.test.mjs
       - name: Working rules script tests
