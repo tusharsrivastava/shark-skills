@@ -62,6 +62,14 @@ async function checkChannel(baseUrl, token, target) {
   return `${id} ${member ? "member" : "not_member"}`;
 }
 
+async function runCommand(baseUrl, token, command, target) {
+  if (command === "auth") {
+    await slack(baseUrl, token, "auth.test");
+    return { code: 0, line: "ok" };
+  }
+  return { code: 0, line: await checkChannel(baseUrl, token, target) };
+}
+
 /**
  * Runs one check against Slack and returns the one line to print.
  *
@@ -82,11 +90,7 @@ export async function run(argv, { readToken = keychainBotToken, baseUrl = "https
     return { code: 1, line: "no_token" };
   }
   try {
-    if (command === "auth") {
-      await slack(baseUrl, token, "auth.test");
-      return { code: 0, line: "ok" };
-    }
-    return { code: 0, line: await checkChannel(baseUrl, token, target) };
+    return await runCommand(baseUrl, token, command, target);
   } catch (error) {
     if (error instanceof SlackError) return { code: 1, line: error.message };
     throw error;

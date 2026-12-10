@@ -50,6 +50,15 @@ async function answerReply($: Engine, tag: ChannelTag, questions: Record<string,
   return { drop: `Slack request ${request} goes to triage again.` }
 }
 
+const fromChannelServer = (tag: ChannelTag): boolean => tag.attrs.source === undefined || tag.attrs.source.endsWith(SERVER)
+
+function planPost($: Engine, tag: ChannelTag): Plan | null {
+  const { request, channel, thread } = tag.attrs
+  if (request === undefined || channel === undefined || thread === undefined) return null
+  void triagePost($, judgeModel(), { id: request, text: tag.body, channel, thread }, null)
+  return { drop: `Slack post ${request} goes to triage.` }
+}
+
 /**
  * Plans what a prompt of the Slack channel server becomes. The sender, the channel, the thread and the request
  * come only from the attributes of the first `<channel …>` tag.
@@ -60,12 +69,10 @@ async function answerReply($: Engine, tag: ChannelTag, questions: Record<string,
  */
 export async function planChannelPrompt($: Engine, text: string, questions: Record<string, string>): Promise<Plan> {
   const tag = readChannelTag(text)
-  if (tag === null || (tag.attrs.source !== undefined && !tag.attrs.source.endsWith(SERVER))) return { drop: 'A Slack prompt without a channel tag was held.' }
-  const { kind, request, channel, thread } = tag.attrs
-  if (kind === 'post' && request !== undefined && channel !== undefined && thread !== undefined) {
-    void triagePost($, judgeModel(), { id: request, text: tag.body, channel, thread }, null)
-    return { drop: `Slack post ${request} goes to triage.` }
-  }
+  if (tag === null || !fromChannelServer(tag)) return { drop: 'A Slack prompt without a channel tag was held.' }
+  const { kind, request } = tag.attrs
+  const post = kind === 'post' ? planPost($, tag) : null
+  if (post) return post
   if (kind === 'approved' && request !== undefined) return startApproved($, request)
   if (kind === 'reply') return answerReply($, tag, questions)
   return { drop: `A Slack prompt of kind ${kind ?? 'none'} was held.` }

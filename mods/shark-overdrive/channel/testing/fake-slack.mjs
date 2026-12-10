@@ -54,6 +54,20 @@ export async function startFakeSlack() {
     }
   }
 
+  /** @type {Record<string, (body: string, url: URL) => Record<string, unknown>>} */
+  const routes = {
+    'auth.test': () => ({ user_id: 'UBOT' }),
+    'apps.connections.open': () => ({ url: `wss://fake/${++opens}` }),
+    'conversations.open': (body) => ({ channel: { id: `D${JSON.parse(body).users}` } }),
+    'chat.postMessage': (body) => {
+      const post = JSON.parse(body)
+      posts.push(post)
+      return { channel: post.channel, ts: `1800000000.${String(posts.length).padStart(6, '0')}` }
+    },
+    'conversations.history': (_body, url) => ({ messages: history[url.searchParams.get('channel') ?? ''] ?? [] }),
+    'conversations.replies': (_body, url) => ({ messages: replies[url.searchParams.get('ts') ?? ''] ?? [] }),
+  }
+
   const server = createServer((req, res) => {
     const url = new URL(req.url ?? '/', 'http://x')
     const method = url.pathname.slice(1)
@@ -61,20 +75,8 @@ export async function startFakeSlack() {
     let body = ''
     req.on('data', (c) => (body += c))
     req.on('end', () => {
-      /** @param {any} value */
-      const send = (value) => res.end(JSON.stringify({ ok: true, ...value }))
-      if (method === 'auth.test') return send({ user_id: 'UBOT' })
-      if (method === 'apps.connections.open') return send({ url: `wss://fake/${++opens}` })
-      if (method === 'conversations.open') return send({ channel: { id: `D${JSON.parse(body).users}` } })
-      if (method === 'chat.postMessage') {
-        const post = JSON.parse(body)
-        posts.push(post)
-        return send({ channel: post.channel, ts: `1800000000.${String(posts.length).padStart(6, '0')}` })
-      }
-      const channel = url.searchParams.get('channel') ?? ''
-      if (method === 'conversations.history') return send({ messages: history[channel] ?? [] })
-      if (method === 'conversations.replies') return send({ messages: replies[url.searchParams.get('ts') ?? ''] ?? [] })
-      res.end(JSON.stringify({ ok: false, error: 'unknown_method' }))
+      const route = Object.hasOwn(routes, method) ? routes[method] : null
+      res.end(JSON.stringify(route ? { ok: true, ...route(body, url) } : { ok: false, error: 'unknown_method' }))
     })
   })
   await new Promise((resolve) => server.listen(0, '127.0.0.1', () => resolve(undefined)))
