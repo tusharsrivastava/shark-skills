@@ -65,6 +65,15 @@ Code does not read a mod's options from the project or local settings, so the pa
 | `musicCache` | `200` | The audio cache in MB for the default playlist: `off`, `50`, `100` or `200`. |
 | `musicView` | `full` | The music part while a track plays: `full` (four rows, with the album art) or `compact` (two rows, no art). The key `z` on the board, or its button, switches it and saves the setting. |
 
+## Slack channel (optional)
+
+The Slack channel lets Claude post to a Slack channel, and lets you answer from Slack while you are away.
+Run `/shark-overdrive:setup-slack`. The skill guides you step by step and checks each step.
+It uses the app manifest `channel/slack-app-manifest.yaml` (Socket Mode, no public URL).
+The tokens stay in the macOS Keychain (service `shark-slack`, accounts `bot` and `app`), never in a setting.
+The settings are `slack`, `slackChannels`, `slackAllow` and `slackApprovers`. An empty `slackAllow` accepts nobody.
+Start Claude Code with `--dangerously-load-development-channels`: the skill prints the exact command.
+
 ## Layout of the code
 
 The code is in `src/`, in six layers: entry (`register.ts`), `features/`, `kit/`, `views/`, `ui/` and `model/`.
