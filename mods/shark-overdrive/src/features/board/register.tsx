@@ -6,6 +6,7 @@ import { away, facts, modeWord } from '../session-facts'
 import { slackLink } from '../../kit/slack'
 import { liveAgents } from '../../kit/agents'
 import { playerArtPixels, playerPlay, playerSend } from '../../kit/player'
+import { awayRun } from '../../kit/away'
 import { gitFacts } from '../../kit/git'
 import { answerLine, appended, backlogOf, explainAllLine, explainLine, layoutOf, shipLine, startLine, todoOf, touchesStore, type Layout, type Section } from '../../model/board'
 import { prettyModel } from '../../model/format'
@@ -146,6 +147,27 @@ async function addLine($: Engine, line: string) {
   await $.prompt.fill({ text: appended(box, line), mode: 'append' })
 }
 
+let isToggling = false
+
+/**
+ * Turns away mode on or off through the kit, as `/shark-away` does, then reads the board again.
+ * A press while an earlier call runs is ignored. Turning off shows the kit digest as a toast.
+ */
+async function toggleAway($: Engine) {
+  if (isToggling) return
+  isToggling = true
+  try {
+    const turnOff = away.on || facts.presence.away?.on === true
+    const out = await awayRun($, [turnOff ? 'off' : 'on'])
+    if (out === null) return void $.ui.toast(`shark-overdrive: away ${turnOff ? 'off' : 'on'} failed; see the debug log.`)
+    away.on = !turnOff
+    await refreshBoard($)
+    if (turnOff && out !== '') $.ui.toast(out)
+  } finally {
+    isToggling = false
+  }
+}
+
 function drawPane($: Engine, e: PaneInput, data: PaneData) {
   const el: El = $.ui.resolve(e)
   const { board, activity, health, grades, lanes, lastGate, width, look, model, art } = data
@@ -197,7 +219,8 @@ function drawPane($: Engine, e: PaneInput, data: PaneData) {
         lastGate,
         look,
         width,
-        presence: { slackUp: slackLink.state === 'up', away: facts.presence.away, awayOn: away.on, threads: facts.presence.threads },
+        presence: { slackUp: slackLink.state === 'up', away: facts.presence.away, awayOn: away.on, threads: facts.presence.threads, now: Date.now() },
+        onTogglePresence: () => void toggleAway($),
         sonar: sonarRow(el, I, { activity, width, isRaster: e.surface === 'terminal' }),
         refresh: <el.Button key="refresh" hotkey="r" plain dimColor label="refresh" onPress={() => void refreshBoard($)} />,
         onShip: () => {

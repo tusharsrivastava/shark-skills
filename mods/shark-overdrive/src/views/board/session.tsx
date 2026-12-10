@@ -1,12 +1,12 @@
 /** The SESSION block of the board: tool activity, last test gate, changed files and the next item. */
 import { BUCKET_MS, samplesOf } from '../../model/activity'
 import { fit, seconds } from '../../model/format'
-import { presenceOf, type PresenceInput, type PresenceTone } from '../../model/presence'
+import { fitPresence, hintWord, presenceOf, type PresenceIcon, type PresenceInput, type PresenceTone } from '../../model/presence'
 import { testMark } from '../../model/tests'
 import type { SessionLook } from '../../model/session'
 import { chartCells, sparkText } from '../../ui/braille'
 import type { Icons } from '../../ui/icons'
-import { ACCENT, AMBER, CORAL, MUTED } from '../../ui/palette'
+import { ACCENT, AMBER, CORAL, GREEN, MUTED, STEEL } from '../../ui/palette'
 import { rowButton, rowHover, type El, type PanelSpec } from '../../ui/panel'
 import { musicPart, type MusicData } from './music'
 import type { RenderChildren } from 'claude-code'
@@ -49,6 +49,8 @@ type SessionData = {
   refresh: RenderChildren
   onShip?: () => void
   presence: PresenceInput
+  /** The `p` key: turns away mode on or off. */
+  onTogglePresence?: () => void
   /** The music part; none when the `music` setting is off. */
   music?: MusicData
 }
@@ -81,16 +83,33 @@ function gateLine(el: El, I: Icons, d: SessionData): RenderChildren {
   )
 }
 
-const PRESENCE_COLOUR: Record<PresenceTone, string> = { quiet: MUTED, away: AMBER, standby: ACCENT }
+const TONE_COLOUR: Record<PresenceTone, string> = { accent: ACCENT, amber: AMBER, green: GREEN, coral: CORAL, steel: STEEL }
+const PRESENCE_ICON: Record<PresenceIcon, (I: Icons) => string> = { here: I => I.presence, away: I => I.presenceAway, standby: I => I.presenceStandby }
 
+/** Draws the presence row: icon, three-part switch, then on the right the marks and the key hint. */
 function presenceLine(el: El, I: Icons, d: SessionData): RenderChildren {
-  const { Text } = el
-  const { text, tone } = presenceOf(d.presence)
+  const { Box, Text } = el
+  const view = presenceOf(d.presence)
+  const label = `${PRESENCE_ICON[view.icon](I)} presence `
+  const { parts, marks, hint } = fitPresence(view, d.width - label.length)
   return (
-    <Text key="presence" wrap="truncate-end">
-      <Text dimColor>{`${I.presence} presence  `}</Text>
-      <Text color={PRESENCE_COLOUR[tone]} dimColor={tone === 'quiet'}>{fit(text, d.width - 12)}</Text>
-    </Text>
+    <Box key="presence" flexDirection="row" justifyContent="space-between">
+      <Text wrap="truncate-end">
+        <Text dimColor>{label}</Text>
+        {parts.flatMap((part, i) => [
+          i > 0 ? <Text key={`gap-${i}`}>{'  '}</Text> : null,
+          <Text key={part.text} color={part.tone === null ? MUTED : TONE_COLOUR[part.tone]}>{part.text}</Text>,
+        ])}
+      </Text>
+      <Box flexShrink={0} marginLeft={2} gap={1}>
+        {marks.map(m => (
+          <Text key={m.text} color={TONE_COLOUR[m.tone]}>{m.text}</Text>
+        ))}
+        {hint === null ? null : (
+          <el.Button key="presence-toggle" hotkey="p" plain dimColor label={hintWord(view.isAway)} onPress={d.onTogglePresence ?? (() => {})} />
+        )}
+      </Box>
+    </Box>
   )
 }
 

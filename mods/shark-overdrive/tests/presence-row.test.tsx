@@ -2,8 +2,9 @@ import type { On } from 'claude-code'
 import { describe, expect, mock, test } from 'claude-code/testing'
 
 import { OPTIONS, START } from './slack-harness'
-import { countThreads } from '../src/model/presence'
-import { ACCENT, AMBER, MUTED } from '../src/ui/palette'
+import { countThreads, elapsed } from '../src/model/presence'
+import { iconSet } from '../src/ui/icons'
+import { ACCENT, AMBER, CORAL, GREEN, MUTED, STEEL } from '../src/ui/palette'
 
 // Owner decision D-20261210-4b10: the first row of the SESSION block says here, away or standby.
 const pane = (bodyColumns: number, surface: 'terminal' | 'desktop') =>
@@ -17,9 +18,6 @@ const pane = (bodyColumns: number, surface: 'terminal' | 'desktop') =>
 
 const UP = { options: OPTIONS }
 const COUNTS = { allow: 0, deny: 0, reconsider: 0, escalate: 0, 'hard-deny': 0, queued: 0 }
-const SINCE = '2026-12-10T09:05:00'
-const hhmm = (iso: string) => `${String(new Date(iso).getHours()).padStart(2, '0')}:${String(new Date(iso).getMinutes()).padStart(2, '0')}`
-const awayAnswer = (counts: Partial<typeof COUNTS>) => JSON.stringify({ on: true, since: SINCE, counts: { ...COUNTS, ...counts } })
 const OFF = JSON.stringify({ on: false, counts: COUNTS })
 const request = (state: string, repo = '/w') => ({ id: `r-${state}-${repo}`, repo, state })
 
@@ -68,51 +66,90 @@ const settle = async (clock: { advance: (ms: number) => Promise<unknown> }) => {
   for (let i = 0; i < 5; i += 1) await clock.advance(10)
 }
 
-/** Ends a turn so that the board refreshes, mounts the pane, and gives the text of the presence row. */
+/** Ends a turn so that the board refreshes, mounts the pane, and gives the texts of the presence row. */
 async function rowOf($: Parameters<Parameters<typeof test>[1]>[0], on: On, world: World, link: 'off' | 'up', columns = 100, surface: 'terminal' | 'desktop' = 'terminal') {
   const clock = mock.clock(on)
   const seen = session(on, world)
+  const toasts: string[] = []
+  on('ui.toast', (_, e) => {
+    toasts.push((e as { text: string }).text)
+    return { value: undefined } as never
+  })
   if (link === 'up') await $.session.start(START)
   await $.turn.complete({ answer: 'done', durationMs: 1000, isAborted: false, turnId: 't1', reason: 'answer' } as never)
   await settle(clock)
   const ui = await $.ui.mount(pane(columns, surface))
-  const node = await ui.find({ type: 'Text', text: /presence/ })
-  const colour = (await ui.find({ type: 'Text', text: /^(here|away|standby)/ }))?.props?.color
-  const texts = await ui.findAll?.({ type: 'Text' })
-  await ui.unmount()
-  return { text: node?.text ?? '', colour, texts: (texts ?? []).map((t: { text: string }) => t.text), ...seen }
+  const texts = (await ui.findAll({ type: 'Text' })) as { text: string; props: { color?: string; dimColor?: boolean } }[]
+  const button = await ui.find({ key: 'presence-toggle' })
+  const press = async () => {
+    await ui.press({ key: 'presence-toggle' })
+    await settle(clock)
+  }
+  const pressTwice = async () => {
+    await Promise.all([ui.press({ key: 'presence-toggle' }), ui.press({ key: 'presence-toggle' })])
+    await settle(clock)
+  }
+  const left = texts.find(t => t.text.includes('presence'))?.text ?? ''
+  const part = (re: RegExp) => texts.find(t => re.test(t.text))
+  return { left, part, texts: texts.map(t => t.text), button: button?.props as { hotkey?: string; label?: string } | undefined, press, pressTwice, toasts, unmount: () => ui.unmount(), ...seen }
 }
+
+const NEAR = (ms: number) => new Date(Date.now() - ms).toISOString()
+const away2h = (counts: Partial<typeof COUNTS>) => JSON.stringify({ on: true, since: NEAR(2 * 3_600_000 + 14 * 60_000 + 5_000), counts: { ...COUNTS, ...counts } })
+const PERSON = '\u{f007}'
+const MOON = '\u{f186}'
+const SIGNAL = '\u{f012}'
 
 for (const surface of ['terminal', 'desktop'] as const) {
   describe(`the presence row on the ${surface}`, () => {
-    test('P1 Slack not connected and away off: here, dim', async ($, on) => {
+    test('D1 here: person icon, three parts with the active one lit, hint p: away', async ($, on) => {
       const row = await rowOf($, on, { away: OFF, threads: null }, 'off', 100, surface)
-      expect(row.text).toMatch(/presence {2}here$/)
-      expect(row.colour).toBe(MUTED)
+      expect(row.left).toBe(`${PERSON} presence ● here  ○ away  ○ standby`)
+      expect(row.part(/^● here$/)?.props.color).toBe(ACCENT)
+      expect(row.part(/^○ away$/)?.props.color).toBe(MUTED)
+      expect(row.part(/^○ standby$/)?.props.color).toBe(MUTED)
+      expect(row.button).toMatchObject({ hotkey: 'p', label: 'away' })
     })
 
-    test('P2 away on, Slack not connected: since, counts without zeros, queued, amber', async ($, on) => {
-      const row = await rowOf($, on, { away: awayAnswer({ allow: 4, deny: 1, 'hard-deny': 1, escalate: 2, queued: 3 }), threads: null }, 'off', 100, surface)
-      expect(row.text).toContain(`presence  away since ${hhmm(SINCE)} · 4 allowed · 2 denied · 2 escalated · 3 queued`)
-      expect(row.colour).toBe(AMBER)
+    test('D2 away: moon icon, lit away part with the elapsed time, marks without zeros, hint p: here', async ($, on) => {
+      const row = await rowOf($, on, { away: away2h({ allow: 4, deny: 1, 'hard-deny': 1, escalate: 2, queued: 3 }), threads: null }, 'off', 100, surface)
+      expect(row.left).toMatch(new RegExp(`^${MOON} presence ○ here  ● away 2h 14m  ○ standby$`))
+      expect(row.part(/^● away 2h 14m$/)?.props.color).toBe(AMBER)
+      expect(row.part(/^✓4$/)?.props.color).toBe(GREEN)
+      expect(row.part(/^✗2$/)?.props.color).toBe(CORAL)
+      expect(row.part(/^↑2$/)?.props.color).toBe(AMBER)
+      expect(row.part(/^⏸3$/)?.props.color).toBe(AMBER)
+      expect(row.button).toMatchObject({ hotkey: 'p', label: 'here' })
     })
 
-    test('P2 a zero count is left out', async ($, on) => {
-      const row = await rowOf($, on, { away: awayAnswer({ allow: 1 }), threads: null }, 'off', 100, surface)
-      expect(row.text).toContain(`away since ${hhmm(SINCE)} · 1 allowed`)
-      expect(row.text).not.toMatch(/denied|escalated|queued/)
+    test('D2 a zero mark is left out', async ($, on) => {
+      const row = await rowOf($, on, { away: away2h({ allow: 1 }), threads: null }, 'off', 100, surface)
+      expect(row.texts.join('|')).toContain('✓1')
+      expect(row.texts.join('|')).not.toMatch(/✗|↑|⏸/)
     })
 
-    test('P3 Slack connected: standby with the waiting and working requests of this repository, accent', UP, async ($, on) => {
+    test('D2 no marks show when all are zero', async ($, on) => {
+      const row = await rowOf($, on, { away: away2h({}), threads: null }, 'off', 100, surface)
+      expect(row.texts.join('|')).not.toMatch(/[✓✗↑⏸]/)
+    })
+
+    test('D3 standby: antenna icon, lit standby part, waiting and working marks of this repository', UP, async ($, on) => {
       const items = [request('triaged-wait'), request('triaged-wait'), request('working'), request('working', '/other'), request('approved'), { id: 'e1', status: 'open' }]
       const row = await rowOf($, on, { away: OFF, threads: JSON.stringify(items) }, 'up', 100, surface)
-      expect(row.text).toMatch(/presence {2}standby · 2 waiting · 1 working$/)
-      expect(row.colour).toBe(ACCENT)
+      expect(row.left).toBe(`${SIGNAL} presence ○ here  ○ away  ● standby`)
+      expect(row.part(/^● standby$/)?.props.color).toBe(ACCENT)
+      expect(row.part(/^◷2 waiting$/)?.props.color).toBe(STEEL)
+      expect(row.part(/^▶1 working$/)?.props.color).toBe(ACCENT)
+      expect(row.button).toMatchObject({ hotkey: 'p', label: 'away' })
     })
 
-    test('P3 Slack connected and away on: the away counts follow after a dot', UP, async ($, on) => {
-      const row = await rowOf($, on, { away: awayAnswer({ allow: 2 }), threads: JSON.stringify([request('working')]) }, 'up', 100, surface)
-      expect(row.text).toContain(`standby · 0 waiting · 1 working · away since ${hhmm(SINCE)} · 2 allowed`)
+    test('D3 standby with away on: the away marks follow and the hint says here', UP, async ($, on) => {
+      const row = await rowOf($, on, { away: away2h({ allow: 2 }), threads: JSON.stringify([request('working')]) }, 'up', 100, surface)
+      expect(row.left).toContain('● standby')
+      expect(row.left).toContain('● away 2h 14m')
+      const marks = row.texts.filter(t => /^(◷|▶|✓)/.test(t))
+      expect(marks).toEqual(['◷0 waiting', '▶1 working', '✓2'])
+      expect(row.button).toMatchObject({ label: 'here' })
     })
 
     test('P4 the row is the first of the block, above tools', async ($, on) => {
@@ -122,23 +159,71 @@ for (const surface of ['terminal', 'desktop'] as const) {
       expect([at('presence'), at('tools'), at('gate'), at('changed')].every((n, i, all) => n > (all[i - 1] ?? -1))).toBe(true)
     })
 
-    test('P6 a failed kit read shows the row without counts and logs one line for each read', UP, async ($, on) => {
+    test('D8 a failed kit read shows the row without marks, no error text, and logs one line for each read', UP, async ($, on) => {
       const row = await rowOf($, on, { away: null, threads: null }, 'up', 100, surface)
-      expect(row.text).toMatch(/presence {2}standby$/)
-      expect(row.text).not.toMatch(/error|Error/)
+      expect(row.left).toBe(`${SIGNAL} presence ○ here  ○ away  ● standby`)
+      expect(row.texts.join('|')).not.toMatch(/error|Error|[◷▶✓✗]/)
       const reads = row.runs.filter(r => r.includes('threads.mjs')).length
       expect(reads).toBeGreaterThan(0)
       expect(row.logs.filter(l => l.includes('presence threads not read'))).toHaveLength(reads)
     })
 
-    test('P7 a narrow pane cuts the row from the right', async ($, on) => {
-      const row = await rowOf($, on, { away: awayAnswer({ allow: 4, deny: 1, escalate: 2, queued: 3 }), threads: null }, 'off', 40, surface)
-      const shown = row.texts.find(t => t.startsWith('away since')) ?? ''
-      expect(shown.endsWith('…')).toBe(true)
-      expect(shown.startsWith('away since')).toBe(true)
+    const NARROW = { away: away2h({ allow: 4, deny: 1, escalate: 2, queued: 3 }), threads: null }
+
+    test('D6 a wide pane shows the marks', async ($, on) => {
+      const row = await rowOf($, on, NARROW, 'off', 100, surface)
+      expect(row.texts).toContain('✓4')
+    })
+
+    test('D6 a narrow pane cuts the marks and the hint first and keeps the switch', async ($, on) => {
+      const row = await rowOf($, on, NARROW, 'off', 50, surface)
+      expect(row.texts.some(t => /^[✓✗↑⏸]/.test(t))).toBe(false)
+      expect(row.left).toContain('○ standby')
+      expect(row.button).toBeUndefined()
+    })
+
+    test('D6 a tiny pane cuts the dim parts; the lit part stays', async ($, on) => {
+      const row = await rowOf($, on, NARROW, 'off', 24, surface)
+      expect(row.left).toContain('● away 2h 14m')
+      expect(row.left).not.toContain('standby')
+      expect(row.button).toBeUndefined()
+    })
+
+    test('D4 p turns away on through the kit, once for two presses, and refreshes the board', async ($, on) => {
+      const row = await rowOf($, on, { away: OFF, threads: null }, 'off', 100, surface)
+      const reads = () => row.runs.filter(r => r.includes('away.mjs status')).length
+      const before = reads()
+      await row.pressTwice()
+      expect(row.runs.filter(r => r.includes('away.mjs on'))).toHaveLength(1)
+      expect(reads()).toBeGreaterThan(before)
+    })
+
+    test('D4 p turns away off through the kit and shows the digest as a toast', async ($, on) => {
+      const row = await rowOf($, on, { away: away2h({ allow: 1 }), threads: null }, 'off', 100, surface)
+      await row.press()
+      expect(row.runs.filter(r => r.includes('away.mjs off'))).toHaveLength(1)
+      expect(row.toasts).toHaveLength(1)
     })
   })
 }
+
+describe('the presence model', () => {
+  const NOW = Date.parse('2026-12-10T12:00:00Z')
+  test('D2 elapsed is minutes, hours and minutes, or days and hours', () => {
+    const cases: [string, string][] = [
+      ['2026-12-10T11:46:00Z', '14m'],
+      ['2026-12-10T09:46:00Z', '2h 14m'],
+      ['2026-12-09T09:00:00Z', '1d 3h'],
+      ['2026-12-10T12:00:30Z', '0m'],
+      ['not a time', ''],
+    ]
+    expect(cases.map(([since]) => elapsed(since, NOW))).toEqual(cases.map(([, text]) => text))
+  })
+
+  test('D5 the plain icon set has plain glyphs for the three presence icons', () => {
+    expect([iconSet('plain').presence, iconSet('plain').presenceAway, iconSet('plain').presenceStandby]).toEqual(['◉', '☾', '⌁'])
+  })
+})
 
 describe('the presence refresh', () => {
   test('P5 a turn end reads the kit and the store again, with no timer of its own', UP, async ($, on) => {
