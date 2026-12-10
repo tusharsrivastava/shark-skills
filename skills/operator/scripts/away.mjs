@@ -1,0 +1,277 @@
+#!/usr/bin/env node
+// Away mode: while the owner is away, no tool call waits on a permission prompt. This script owns the away state,
+// the hard-deny rules and the away log. The away-guard hook and the shark-overdrive mod call it; nobody else writes
+// these files. State: `.shark/local/away.json`. Log: `.shark/local/away-log.jsonl` (append-only, gitignored).
+//
+//   away.mjs on [--until <ISO time>]   turn away mode on; print {"on":true,"since","until"?}
+//   away.mjs off                       turn it off; print the Markdown digest of the period
+//   away.mjs status [--json]           print {"on","since"?,"until"?,"counts":{allow,deny,reconsider,hard-deny,queued}}
+//   away.mjs check --json              stdin {"tool","input"}; print {"hard":true,"reason"} or {"hard":false}
+//   away.mjs log                       stdin: one log entry (JSON); append it to the log
+//   away.mjs context --json            print {"ownerRules","invariants","places"} for the judge
+//
+// A state with `until` in the past, a missing state file or an unreadable one reads as off: the guard never blocks
+// a call because of its own fault. Every reason text starts with `Away mode is on: `.
+//
+// Exit codes: 0 done; 2 usage error or a bad log entry.
+import { execFileSync } from "node:child_process";
+import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
+import { basename, dirname, isAbsolute, join, resolve } from "node:path";
+import { findRoot, findWorkspace, projectSection, projectText, repositories } from "../../code-health/scripts/project.mjs";
+import { isMain } from "../../code-health/scripts/main.mjs";
+
+export const STATE = ".shark/local/away.json";
+export const LOG = ".shark/local/away-log.jsonl";
+export const PREFIX = "Away mode is on: ";
+const VERDICTS = ["allow", "deny", "reconsider", "hard-deny"];
+const MAKERS = ["rule", "judge", "fallback"];
+const INPUT_LIMIT = 2000;
+
+class UsageError extends Error {}
+
+export const REASONS = {
+  push: `${PREFIX}push and publish wait for the owner; queued.`,
+  settings: `${PREFIX}permission settings change only with the owner; queued.`,
+  ask: `${PREFIX}the owner cannot answer. Take your recommended option, record it as taken by default (decisions.mjs ask --default), and continue.`,
+  plan: `${PREFIX}nobody can approve the plan. Write it to a file, then continue with work that needs no approval.`,
+  fallback: `${PREFIX}no judge is loaded, so this call waits for the owner; queued. Continue with other work.`,
+};
+
+const SEGMENT_START = String.raw`(?:^|[;&|(\n])\s*(?:\w+=\S*\s+)*(?:sudo\s+)?`;
+const GIT_OPTIONS = String.raw`(?:-\S+\s+(?:[^\s-]\S*\s+)?)*`;
+const PUSH_FAMILY = new RegExp(
+  `${SEGMENT_START}(?:git\\s+${GIT_OPTIONS}push\\b|gh\\s+pr\\s+merge\\b|gh\\s+release\\s+create\\b|npm\\s+publish\\b)`,
+);
+const FILE_TOOLS = { Edit: "file_path", MultiEdit: "file_path", Write: "file_path", NotebookEdit: "notebook_path" };
+const SETTINGS_FILES = ["settings.json", "settings.local.json"];
+
+const stateFile = (root) => join(root, STATE);
+const logFile = (root) => join(root, LOG);
+
+/** The project root that holds the away files: the nearest folder with `.git` at or above `dir`. */
+export const rootOf = (dir) => findRoot(dir);
+
+/**
+ * Reads the away state of a project.
+ *
+ * @param root - The project root.
+ * @param now - The time to compare with `until`, in milliseconds.
+ * @returns `{ on, since?, until? }`. A missing, expired or unreadable state gives `on: false`.
+ */
+export function readState(root, now = Date.now()) {
+  let text;
+  try {
+    text = readFileSync(stateFile(root), "utf8");
+  } catch (e) {
+    if (e.code === "ENOENT") return { on: false };
+    process.stderr.write(`shark away.state_unreadable: ${stateFile(root)}: ${e.message}\n`);
+    return { on: false };
+  }
+  try {
+    const state = JSON.parse(text);
+    if (state === null || typeof state !== "object") throw new Error("not an object");
+    const expired = state.until !== undefined && Date.parse(state.until) <= now;
+    return state.on === true && !expired ? state : { ...state, on: false };
+  } catch (e) {
+    process.stderr.write(`shark away.state_unreadable: ${stateFile(root)}: ${e.message}\n`);
+    return { on: false };
+  }
+}
+
+function writeState(root, state) {
+  mkdirSync(dirname(stateFile(root)), { recursive: true });
+  writeFileSync(stateFile(root), `${JSON.stringify(state)}\n`);
+}
+
+/** Turns away mode on. A second call keeps the period and changes `until`. */
+export function turnOn(root, until, now = new Date()) {
+  const current = readState(root, now.getTime());
+  const state = { on: true, since: current.on ? current.since : now.toISOString() };
+  if (until !== undefined) {
+    const time = Date.parse(until);
+    if (Number.isNaN(time)) throw new UsageError(`--until needs an ISO time, got "${until}"`);
+    state.until = new Date(time).toISOString();
+  }
+  writeState(root, state);
+  return state;
+}
+
+/** The decision of the hard-deny rules for one call: `{ hard: true, reason }` or `{ hard: false }`. */
+export function checkCall({ tool, input }, home = homedir()) {
+  if (tool === "AskUserQuestion") return { hard: true, reason: REASONS.ask };
+  if (tool === "ExitPlanMode") return { hard: true, reason: REASONS.plan };
+  if (tool === "Bash" && PUSH_FAMILY.test(String(input?.command ?? ""))) return { hard: true, reason: REASONS.push };
+  const path = input?.[FILE_TOOLS[tool]];
+  if (typeof path === "string" && isSettingsFile(path, home)) return { hard: true, reason: REASONS.settings };
+  return { hard: false };
+}
+
+function isSettingsFile(path, home) {
+  const full = resolve(path.startsWith("~/") ? join(home, path.slice(2)) : path);
+  return SETTINGS_FILES.includes(basename(full)) && basename(dirname(full)) === ".claude";
+}
+
+const cut = (value) => (typeof value === "string" ? value : JSON.stringify(value ?? "")).slice(0, INPUT_LIMIT);
+
+/**
+ * Appends one entry to the away log.
+ *
+ * @param root - The project root.
+ * @param entry - `{ tool, input, verdict, reason, by, queued?, agentId?, at?, period? }`.
+ * @returns The entry as written.
+ * @throws UsageError The entry has no tool, an unknown verdict or maker, or a reason without the away prefix.
+ */
+export function record(root, entry, now = new Date()) {
+  if (entry === null || typeof entry !== "object") throw new UsageError("a log entry is a JSON object");
+  if (typeof entry.tool !== "string" || !entry.tool) throw new UsageError("a log entry needs a tool");
+  if (!VERDICTS.includes(entry.verdict)) throw new UsageError(`verdict must be one of ${VERDICTS.join(", ")}`);
+  if (!MAKERS.includes(entry.by)) throw new UsageError(`by must be one of ${MAKERS.join(", ")}`);
+  if (typeof entry.reason !== "string" || !entry.reason.startsWith(PREFIX)) throw new UsageError(`reason must start with "${PREFIX}"`);
+  const line = {
+    at: entry.at ?? now.toISOString(),
+    period: entry.period ?? readState(root, now.getTime()).since ?? "",
+    ...(entry.agentId ? { agentId: entry.agentId } : {}),
+    tool: entry.tool,
+    input: cut(entry.input),
+    verdict: entry.verdict,
+    queued: entry.queued === true,
+    reason: entry.reason,
+    by: entry.by,
+  };
+  mkdirSync(dirname(logFile(root)), { recursive: true });
+  appendFileSync(logFile(root), `${JSON.stringify(line)}\n`);
+  return line;
+}
+
+/** The log entries of one period, oldest first. A line that is not JSON is skipped. */
+export function entriesOf(root, since) {
+  let text = "";
+  try {
+    text = readFileSync(logFile(root), "utf8");
+  } catch (e) {
+    if (e.code !== "ENOENT") throw e;
+  }
+  return text.split("\n").flatMap((l) => {
+    try {
+      const line = l ? JSON.parse(l) : null;
+      return line && line.period === since ? [line] : [];
+    } catch {
+      return [];
+    }
+  });
+}
+
+function countsOf(entries) {
+  const counts = { allow: 0, deny: 0, reconsider: 0, "hard-deny": 0, queued: 0 };
+  for (const e of entries) {
+    if (e.verdict in counts) counts[e.verdict] += 1;
+    if (e.queued) counts.queued += 1;
+  }
+  return counts;
+}
+
+/** The status of away mode: the state fields and the counts of the current period. */
+export function statusOf(root, now = Date.now()) {
+  const { on, since, until } = readState(root, now);
+  return { on, ...(since ? { since } : {}), ...(until ? { until } : {}), counts: countsOf(since ? entriesOf(root, since) : []) };
+}
+
+function digestOf(since, entries) {
+  const counts = countsOf(entries);
+  const queued = entries.filter((e) => e.queued);
+  return [
+    `# Away mode: ${since || "no period"}`,
+    "",
+    ...Object.entries(counts).map(([name, n]) => `- ${name}: ${n}`),
+    "",
+    "## Queued calls",
+    "",
+    ...(queued.length ? queued.map((e) => `- ${e.at} \`${e.tool}\` \`${e.input.slice(0, 200).replaceAll("`", "'")}\`: ${e.reason}`) : ["None."]),
+    "",
+  ].join("\n");
+}
+
+/** Turns away mode off and returns the Markdown digest of the period. */
+export function turnOff(root, now = new Date()) {
+  const { since } = readState(root, now.getTime());
+  const digest = digestOf(since, since ? entriesOf(root, since) : []);
+  writeState(root, { on: false, ...(since ? { since } : {}), endedAt: now.toISOString() });
+  return digest;
+}
+
+function gitWorktrees(root) {
+  try {
+    const out = execFileSync("git", ["worktree", "list", "--porcelain"], { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
+    return out.split("\n").filter((l) => l.startsWith("worktree ")).map((l) => l.slice(9));
+  } catch {
+    return [];
+  }
+}
+
+/** What the judge reads: the owner rules and invariants text of the project, and the folders that count as places. */
+export function contextOf(root, env = process.env) {
+  const section = (name) => projectSection(root, name)?.text.trim() ?? "";
+  const workspace = findWorkspace(root);
+  const members = workspace ? repositories(projectText(workspace), workspace).map((r) => r.path) : [];
+  const places = [root, ...gitWorktrees(root), ...members, ...(env.CLAUDE_SCRATCHPAD ? [env.CLAUDE_SCRATCHPAD] : []), tmpdir()];
+  return { ownerRules: section("Owner rules"), invariants: section("Invariants"), places: [...new Set(places.filter(isAbsolute))] };
+}
+
+function flag(args, name) {
+  const i = args.indexOf(name);
+  return i === -1 ? undefined : args[i + 1];
+}
+
+function readStdin() {
+  try {
+    return readFileSync(0, "utf8");
+  } catch {
+    return "";
+  }
+}
+
+function parseStdin(what) {
+  try {
+    return JSON.parse(readStdin());
+  } catch {
+    throw new UsageError(`${what} needs one JSON object on stdin`);
+  }
+}
+
+/** Runs one command; returns the text to print. */
+export function run(args, root) {
+  const [command, ...rest] = args;
+  const json = (value) => `${JSON.stringify(value)}\n`;
+  switch (command) {
+    case "on":
+      return json(turnOn(root, flag(rest, "--until")));
+    case "off":
+      return turnOff(root);
+    case "status": {
+      const status = statusOf(root);
+      return rest.includes("--json") ? json(status) : `${Object.entries(status.counts).map(([k, n]) => `${k}: ${n}`).join(", ")}\naway mode is ${status.on ? "on" : "off"}\n`;
+    }
+    case "check": {
+      const call = parseStdin("check");
+      return json(checkCall({ tool: call?.tool, input: call?.input }));
+    }
+    case "log":
+      record(root, parseStdin("log"));
+      return "";
+    case "context":
+      return json(contextOf(root));
+    default:
+      throw new UsageError("usage: away.mjs on [--until <ISO time>] | off | status [--json] | check --json | log | context --json");
+  }
+}
+
+if (isMain(import.meta.url)) {
+  try {
+    process.stdout.write(run(process.argv.slice(2), rootOf(process.cwd())));
+  } catch (e) {
+    if (!(e instanceof UsageError)) throw e;
+    process.stderr.write(`away.mjs: ${e.message}\n`);
+    process.exit(2);
+  }
+}
