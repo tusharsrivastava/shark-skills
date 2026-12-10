@@ -84,7 +84,10 @@ Expected: `<ID> member`. Keep the channel ID (it starts with `C` or `G`).
 | --- | --- |
 | `<ID> not_member` | Tell the user: invite the bot. In the channel, type `/invite @shark`. Run the check again. |
 | `channel_not_found` | The name is wrong, or the channel is private and the bot is not in it. Invite the bot, then run the check again. |
-| `missing_scope` | The app cannot list channels. Ask the user for the channel ID: open the channel, choose its name, then About. The ID is at the bottom. Run `channel <ID>` instead. |
+| `missing_scope` | The app was made from an older manifest. Add `channels:read` and `groups:read` in OAuth & Permissions and reinstall the app. Or use the fallback below. |
+
+Fallback: ask the user for the channel ID. Open the channel, choose its name, then About. The ID is at the bottom.
+Run `channel <ID>` instead. It checks membership with the scopes that the app already has.
 
 ## Step 6. Get the member ID of the user
 

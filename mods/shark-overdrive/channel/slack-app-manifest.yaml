@@ -18,6 +18,8 @@ features:
 oauth_config:
   scopes:
     bot:
+      - channels:read # find a channel ID from its name: lists names and topics, no message access
+      - groups:read # the same for private channels that the bot joined
       - channels:history # read the posts in public channels that the bot joined
       - groups:history # read the posts in private channels that the bot joined
       - im:history # read the direct messages that the owner sends to the bot
