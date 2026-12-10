@@ -10,6 +10,7 @@
 //   away.mjs log                       stdin: one log entry (JSON); append it to the log
 //   away.mjs context --json            print {"ownerRules","invariants","places"} for the judge
 //
+// The files live in the main working tree: every linked worktree of the repository reads and writes the same state.
 // A state with `until` in the past, a missing state file or an unreadable one reads as off: the guard never blocks
 // a call because of its own fault. Every reason text starts with `Away mode is on: `.
 //
@@ -49,8 +50,21 @@ const SETTINGS_FILES = ["settings.json", "settings.local.json"];
 const stateFile = (root) => join(root, STATE);
 const logFile = (root) => join(root, LOG);
 
-/** The project root that holds the away files: the nearest folder with `.git` at or above `dir`. */
-export const rootOf = (dir) => findRoot(dir);
+/**
+ * Finds the folder that holds the away files: the main working tree of the repository.
+ *
+ * @param dir - Any folder in the repository or in one of its linked worktrees.
+ * @returns The main working tree. Outside git, or for a bare repository, the nearest folder with `.git`.
+ */
+export function rootOf(dir) {
+  const root = findRoot(dir);
+  try {
+    const common = execFileSync("git", ["rev-parse", "--path-format=absolute", "--git-common-dir"], { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+    return basename(common) === ".git" ? dirname(common) : root;
+  } catch {
+    return root;
+  }
+}
 
 /**
  * Reads the away state of a project.

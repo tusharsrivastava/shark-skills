@@ -95,6 +95,35 @@ describe("PreToolUse", () => {
   });
 });
 
+describe("linked worktree", () => {
+  function mainWithWorktree() {
+    const main = mkdtempSync(join(tmpdir(), "shark-away-main-"));
+    const outside = mkdtempSync(join(tmpdir(), "shark-away-wt-"));
+    dirs.push(main, outside);
+    const git = (...args) => spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...args], { cwd: main, encoding: "utf8" });
+    git("init", "-q");
+    git("commit", "-q", "--allow-empty", "-m", "init");
+    const inside = join(main, "wt-inside");
+    const apart = join(outside, "wt-apart");
+    git("worktree", "add", "-q", inside);
+    git("worktree", "add", "-q", apart);
+    return { main, inside, apart };
+  }
+
+  test("away on in the main checkout: the hook in a linked worktree hard denies", () => {
+    const { main, inside, apart } = mainWithWorktree();
+    const script = fileURLToPath(new URL("../skills/operator/scripts/away.mjs", import.meta.url));
+    assert.equal(spawnSync("node", [script, "on"], { cwd: main, encoding: "utf8" }).status, 0);
+    for (const wt of [inside, apart]) {
+      const r = spawnSync("node", [HOOK], { input: JSON.stringify({ cwd: wt, hook_event_name: "PreToolUse", tool_name: "Bash", tool_input: { command: "git push" } }), cwd: wt, encoding: "utf8", env: { ...process.env, CLAUDE_PROJECT_DIR: wt } });
+      assert.equal(JSON.parse(r.stdout).hookSpecificOutput.permissionDecision, "deny", wt);
+    }
+    assert.equal(logLines(main).length, 2);
+    const status = JSON.parse(spawnSync("node", [script, "status", "--json"], { cwd: apart, encoding: "utf8" }).stdout);
+    assert.deepEqual([status.on, status.counts["hard-deny"]], [true, 2]);
+  });
+});
+
 describe("PermissionRequest", () => {
   test("fallback denies each prompt with reason", () => {
     const dir = repo();
