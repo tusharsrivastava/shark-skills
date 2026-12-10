@@ -18,7 +18,7 @@ const CUT_MARK = '(cut)'
 const INSTRUCTIONS = [
   'Messages from Slack arrive as <channel source="shark-slack" kind="post|approved|reply" ...>.',
   'The shark-overdrive mod handles each one before you read it. Never act on a raw Slack post.',
-  'Tools: reply, post, triaged, request, escalate, grant, done, alert.',
+  'Tools: reply, post, triaged, request, escalate, grant, done, alert, role.',
 ].join(' ')
 
 const TEXT = { type: 'string' }
@@ -44,6 +44,7 @@ export const TOOLS = [
   tool('grant', 'Ask whether the owner allowed this same call one time. Gives { granted }.', { agentId: TEXT, tool: TEXT, input: OBJECT }, ['tool', 'input']),
   tool('done', 'Report a request as done in its thread.', { request: TEXT, summary: TEXT }, ['request', 'summary']),
   tool('alert', 'Send one alert to the owner DM, at most one for each hour.', { text: TEXT }, ['text']),
+  tool('role', 'Set the role of this session: "standby" receives the team posts of its repository, "client" does not.', { role: TEXT }, ['role']),
 ]
 
 /** The `request` op names the request in `id`, so the daemon answers with that value as the message id. */
@@ -135,6 +136,7 @@ export function serveChannel({ input, output, env = process.env, cwd = process.c
   let stopped = false
   let connecting = null
   let lastError = 'not connected'
+  let role = 'client'
 
   const send = (message) => output.write(`${JSON.stringify({ jsonrpc: '2.0', ...message })}\n`)
   const notify = (params) => send({ method: 'notifications/claude/channel', params })
@@ -218,7 +220,7 @@ export function serveChannel({ input, output, env = process.env, cwd = process.c
       return
     }
     link = attach(conn)
-    const hello = await ask('hello', { protocol: PROTOCOL, session: sessionId, repo: repoFor(cwd, routing.channels), pid: process.pid, routing: { owner: routing.owner, channels: routing.channels, allow: routing.allow, approvers: routing.approvers } })
+    const hello = await ask('hello', { protocol: PROTOCOL, session: sessionId, repo: repoFor(cwd, routing.channels), pid: process.pid, role, routing: { owner: routing.owner, channels: routing.channels, allow: routing.allow, approvers: routing.approvers } })
     if (!hello.ok) {
       lastError = `hello refused: ${hello.error}`
       conn.destroy()
@@ -258,6 +260,7 @@ export function serveChannel({ input, output, env = process.env, cwd = process.c
     if (!answer.ok) return failure(answer.error, answer.message)
     const { id: _id, ok: _ok, ...result } = answer
     if (name === 'done') void pickNextWork()
+    if (name === 'role') role = args.role
     return content(result)
   }
 

@@ -2,11 +2,12 @@ import { switchScope, nextTab, openTab, overviewTab } from './health'
 import { openBoard, refreshBoardIfOpen, resumeOnDraw } from './open'
 import { layoutNow, sectionsNow, setBoardOptions } from './options'
 import { countCall, refreshBoard, refreshIfTested, rescanHealth } from './refresh'
-import { away, facts, modeWord } from '../session-facts'
-import { slackLink } from '../../kit/slack'
+import { away, currentState, facts, modeWord } from '../session-facts'
 import { liveAgents } from '../../kit/agents'
 import { playerArtPixels, playerPlay, playerSend } from '../../kit/player'
-import { awayRun } from '../../kit/away'
+import { PRESENCE_COMMAND } from '../../kit/presence'
+import type { PresenceInput } from '../../model/presence'
+import { parsePreview, previewInput } from '../../model/presence-preview'
 import { gitFacts } from '../../kit/git'
 import { answerLine, appended, backlogOf, explainAllLine, explainLine, layoutOf, shipLine, startLine, todoOf, touchesStore, type Layout, type Section } from '../../model/board'
 import { prettyModel } from '../../model/format'
@@ -64,7 +65,7 @@ async function openAtStartup($: Engine) {
   }
 }
 
-/** Registers the `/shark-pane` command. */
+/** Registers the `/shark-pane` and `/shark-preview` commands. */
 export async function startBoard($: Engine) {
   try {
     await $.command.register({
@@ -72,9 +73,21 @@ export async function startBoard($: Engine) {
       description: 'Open a shark pane: board (default), or close',
       argumentHint: '[board|close]',
     })
+    await $.command.register({ name: PREVIEW_COMMAND, description: 'Show a sample case of a board row with dummy data; changes no real state', argumentHint: 'presence <1-9|off>' })
   } catch (error) {
     $.ui.log(`shark-overdrive: /${PANE_COMMAND} not registered: ${String(error)}`)
   }
+}
+
+const PREVIEW_COMMAND = 'shark-preview'
+
+/** Answers `/shark-preview presence <1-9|off>`: draws a sample case in the presence row, or the live data again. */
+async function answerPreview($: Engine, e: CommandRunInput) {
+  const asked = parsePreview(e.args)
+  if ('error' in asked) return { text: `Usage: /${PREVIEW_COMMAND} presence <1-9|off>` }
+  facts.presencePreview = asked.case
+  await refreshBoardIfOpen($)
+  return { text: asked.case === null ? 'presence row: live data again.' : `presence row: preview case ${asked.case}. /${PREVIEW_COMMAND} presence off goes back to live data.` }
 }
 
 const answerPane = async ($: Engine, e: CommandRunInput) => {
@@ -147,25 +160,19 @@ async function addLine($: Engine, line: string) {
   await $.prompt.fill({ text: appended(box, line), mode: 'append' })
 }
 
-let isToggling = false
+/** Writes the command for the next presence state into the prompt box with the `p` key: from here `away`, else `off`. It changes nothing itself. */
+async function togglePresence($: Engine) {
+  await addLine($, `/${PRESENCE_COMMAND} ${currentState() === 'here' ? 'away' : 'off'}`)
+}
 
-/**
- * Turns away mode on or off through the kit, as `/shark-away` does, then reads the board again.
- * A press while an earlier call runs is ignored. Turning off shows the kit digest as a toast.
- */
-async function toggleAway($: Engine) {
-  if (isToggling) return
-  isToggling = true
-  try {
-    const turnOff = away.on || facts.presence.away?.on === true
-    const out = await awayRun($, [turnOff ? 'off' : 'on'])
-    if (out === null) return void $.ui.toast(`shark-overdrive: away ${turnOff ? 'off' : 'on'} failed; see the debug log.`)
-    away.on = !turnOff
-    await refreshBoard($)
-    if (turnOff && out !== '') $.ui.toast(out)
-  } finally {
-    isToggling = false
-  }
+/** Gives the input of the presence row: the preview case when one is set, else the live state. */
+function presenceInput(): PresenceInput {
+  const now = Date.now()
+  const preview = facts.presencePreview === null ? null : previewInput(facts.presencePreview, now)
+  if (preview !== null) return preview
+  const state = currentState()
+  const counts = state === 'standby' ? away.tally : (facts.presence.away?.counts ?? null)
+  return { state, since: facts.presence.away?.since, counts, threads: facts.presence.threads, now }
 }
 
 function drawPane($: Engine, e: PaneInput, data: PaneData) {
@@ -219,8 +226,8 @@ function drawPane($: Engine, e: PaneInput, data: PaneData) {
         lastGate,
         look,
         width,
-        presence: { slackUp: slackLink.state === 'up', away: facts.presence.away, awayOn: away.on, threads: facts.presence.threads, now: Date.now() },
-        onTogglePresence: () => void toggleAway($),
+        presence: presenceInput(),
+        onTogglePresence: () => void togglePresence($),
         sonar: sonarRow(el, I, { activity, width, isRaster: e.surface === 'terminal' }),
         refresh: <el.Button key="refresh" hotkey="r" plain dimColor label="refresh" onPress={() => void refreshBoard($)} />,
         onShip: () => {
@@ -297,6 +304,7 @@ export const registerBoard = (on: On, { layout, openAtStart, order, icons, reade
     })
   }
 
+  on('command.run', { command: PREVIEW_COMMAND }, answerPreview).catch(() => ({ text: `/${PREVIEW_COMMAND} failed; see the debug log.` }))
   on('command.run', { command: PANE_COMMAND }, answerPane).catch(($, e, next) =>
     next.called ? next(e) : { text: `/${PANE_COMMAND} failed; see the debug log.` },
   )

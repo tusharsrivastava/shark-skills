@@ -19,8 +19,12 @@ const APPROVAL_OPS = new Set(['approve', 'approved', 'yes', 'grant-yes', 'allow'
 
 /**
  * @typedef {{ channels: Record<string, string>, owner: string, allow: string[], approvers: string[] }} Routing
- * @typedef {{ repo: string, pid: number, lastSeen: number, conn: import('node:net').Socket }} Session
+ * @typedef {'standby' | 'client'} Role
+ * @typedef {{ repo: string, pid: number, lastSeen: number, role: Role, conn: import('node:net').Socket }} Session
  */
+
+/** @param {unknown} role @returns {Role | undefined} The role, or undefined when `role` is neither value. */
+const roleOf = (role) => (role === 'standby' || role === 'client' ? role : undefined)
 
 class OpError extends Error {
   /** @param {string} code @param {string} message */
@@ -218,6 +222,9 @@ export async function startDaemon(options = {}) {
   /** @param {string | undefined} repo */
   const sessionOfRepo = (repo) => [...sessions].find(([, s]) => s.repo === repo)?.[0]
 
+  /** @param {string | undefined} repo @returns {string | undefined} The session of the repository that serves team posts. */
+  const standbyOfRepo = (repo) => [...sessions].find(([, s]) => s.repo === repo && s.role === 'standby')?.[0]
+
   /** @param {string} id */
   const requestOf = (id) => threads.fold(store).requests?.[id]
 
@@ -264,7 +271,7 @@ export async function startDaemon(options = {}) {
     const dm = event.channel_type === 'im'
     const repo = routing.channels[dm ? 'dm' : event.channel]
     const result = threads.onPost(store, { repo, channel: event.channel, thread: event.ts, user: event.user, text: event.text ?? '' })
-    const target = sessionOfRepo(repo)
+    const target = standbyOfRepo(repo)
     if (target) pushTo(target, { ...result, push: 'post', channel: event.channel, user: event.user, thread: event.ts, text: event.text })
   }
 
@@ -471,11 +478,18 @@ export async function startDaemon(options = {}) {
         throw new OpError('version', `daemon speaks protocol ${PROTOCOL}, client speaks ${m.protocol}`)
       }
       if (m.routing) helloRouting = { channels: m.routing.channels ?? {}, owner: m.routing.owner ?? '', allow: m.routing.allow ?? [], approvers: m.routing.approvers ?? [] }
-      sessions.set(m.session, { repo: m.repo, pid: m.pid, lastSeen: now(), conn })
+      sessions.set(m.session, { repo: m.repo, pid: m.pid, lastSeen: now(), role: roleOf(m.role) ?? 'client', conn })
       idleSince = null
       threads.register(store, { session: m.session, repo: m.repo, pid: m.pid })
-      log('session.register', { session: m.session, repo: m.repo, pid: m.pid })
+      log('session.register', { session: m.session, repo: m.repo, pid: m.pid, role: sessions.get(m.session)?.role })
       return { daemon: VERSION }
+    },
+    role(m) {
+      const role = roleOf(m.role)
+      if (!role) throw new OpError('bad-role', `role must be standby or client, not ${m.role}`)
+      liveSession(m.session).role = role
+      log('session.role', { session: m.session, role })
+      return { role }
     },
     async alert(m) {
       liveSession(m.session)

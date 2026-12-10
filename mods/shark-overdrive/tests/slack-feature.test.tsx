@@ -9,7 +9,7 @@ import { fakeEngine, OPTIONS, postTag, REQUEST, slackWorld, START, triaged } fro
 /** The tests of the prompt plans use a stand-in `$`: the test's own `$` has no `$.mcp`, and a channel origin cannot be raised from a test. */
 const slackTest = (name: string, body: TestBody) => test(name, { options: OPTIONS }, body)
 const offTest = (name: string, body: TestBody) => test(name, { options: { ...OPTIONS, slack: false } }, body)
-const TYPED = { command: 'shark-away', origin: { kind: 'composer' }, presentation: { isFullscreen: true, columns: 180 } } as const
+const TYPED = { command: 'shark-presence', origin: { kind: 'composer' }, presentation: { isFullscreen: true, columns: 180 } } as const
 const APPROVED = 'kind="approved" request="R-1" channel="C1" user="U1" thread="1.1"'
 const REPLY = 'kind="reply" request="R-1" channel="C1" user="U1" thread="1.1"'
 
@@ -199,7 +199,7 @@ describe('B11 to B16 escalation, grant and questions', () => {
 })
 
 describe('B19 G10 B24 B21 G6 the owner channel and slack off', () => {
-  slackTest('B19 /shark-away off posts the digest to the owner DM', async ($, on) => {
+  slackTest('B19 /shark-presence off posts the digest to the owner DM', async ($, on) => {
     const world = slackWorld(on, () => triaged('bug'), true)
     await $.session.start(START)
     const off = await $.command.run({ ...TYPED, args: 'off' })

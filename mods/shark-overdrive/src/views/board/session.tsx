@@ -1,7 +1,7 @@
 /** The SESSION block of the board: tool activity, last test gate, changed files and the next item. */
 import { BUCKET_MS, samplesOf } from '../../model/activity'
 import { fit, seconds } from '../../model/format'
-import { fitPresence, hintWord, presenceOf, type PresenceIcon, type PresenceInput, type PresenceTone } from '../../model/presence'
+import { fitPresence, presenceOf, type PresenceInput, type PresenceState, type PresenceTone, type Seg } from '../../model/presence'
 import { testMark } from '../../model/tests'
 import type { SessionLook } from '../../model/session'
 import { chartCells, sparkText } from '../../ui/braille'
@@ -84,29 +84,37 @@ function gateLine(el: El, I: Icons, d: SessionData): RenderChildren {
 }
 
 const TONE_COLOUR: Record<PresenceTone, string> = { accent: ACCENT, amber: AMBER, green: GREEN, coral: CORAL, steel: STEEL }
-const PRESENCE_ICON: Record<PresenceIcon, (I: Icons) => string> = { here: I => I.presence, away: I => I.presenceAway, standby: I => I.presenceStandby }
+const PRESENCE_ICON: Record<PresenceState, (I: Icons) => string> = { here: I => I.presence, away: I => I.presenceAway, standby: I => I.presenceStandby }
 
-/** Draws the presence row: icon, three-part switch, then on the right the marks and the key hint. */
+const segTexts = (Text: El['Text'], segs: Seg[]) => segs.map((seg, i) => <Text key={`${i}-${seg.text}`} color={seg.tone === null ? MUTED : TONE_COLOUR[seg.tone]}>{seg.text}</Text>)
+
+/**
+ * Draws the presence row: the icon and label, then a column with the state word, its words and the key hint. A second
+ * line of words sits in the same column, so its first character is under the first character of the state word.
+ */
 function presenceLine(el: El, I: Icons, d: SessionData): RenderChildren {
   const { Box, Text } = el
   const view = presenceOf(d.presence)
   const label = `${PRESENCE_ICON[view.icon](I)} presence `
-  const { parts, marks, hint } = fitPresence(view, d.width - label.length)
+  const { first, second, hint } = fitPresence(view, d.width - label.length)
   return (
-    <Box key="presence" flexDirection="row" justifyContent="space-between">
-      <Text wrap="truncate-end">
+    <Box key="presence" flexDirection="row">
+      <Box flexShrink={0}>
         <Text dimColor>{label}</Text>
-        {parts.flatMap((part, i) => [
-          i > 0 ? <Text key={`gap-${i}`}>{'  '}</Text> : null,
-          <Text key={part.text} color={part.tone === null ? MUTED : TONE_COLOUR[part.tone]}>{part.text}</Text>,
-        ])}
-      </Text>
-      <Box flexShrink={0} marginLeft={2} gap={1}>
-        {marks.map(m => (
-          <Text key={m.text} color={TONE_COLOUR[m.tone]}>{m.text}</Text>
-        ))}
-        {hint === null ? null : (
-          <el.Button key="presence-toggle" hotkey="p" plain dimColor label={hintWord(view.isAway)} onPress={d.onTogglePresence ?? (() => {})} />
+      </Box>
+      <Box key="presence-body" flexDirection="column" flexGrow={1}>
+        <Box key="presence-first" flexDirection="row" justifyContent="space-between">
+          <Text wrap="truncate-end">{segTexts(Text, first)}</Text>
+          {hint === null ? null : (
+            <Box flexShrink={0} marginLeft={2}>
+              <el.Button key="presence-toggle" hotkey="p" plain dimColor label={view.toggleTo} onPress={d.onTogglePresence ?? (() => {})} />
+            </Box>
+          )}
+        </Box>
+        {second.length === 0 ? null : (
+          <Box key="presence-second">
+            <Text wrap="truncate-end">{segTexts(Text, second)}</Text>
+          </Box>
         )}
       </Box>
     </Box>

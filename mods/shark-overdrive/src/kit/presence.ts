@@ -7,6 +7,9 @@ import type { EngineInterface as Engine } from 'claude-code'
 
 const READ_MS = 10_000
 
+/** The slash command that sets the presence of a session. */
+export const PRESENCE_COMMAND = 'shark-presence'
+
 export type PresenceRead = { away: AwayStatus | null; threads: ThreadCounts | null }
 
 /** Reads the requests of this repository with `threads.mjs list --json`. A failed read is logged once and gives null. */
@@ -25,11 +28,11 @@ async function readThreads($: Engine): Promise<ThreadCounts | null> {
 }
 
 /**
- * Reads the away status and, when `slackUp` is true, the thread counts. A failed read gives null.
+ * Reads the away status and, when `isStandby` is true, the thread counts. A failed read gives null.
  *
- * @param slackUp - True when the Slack link is connected; the store is read only then.
+ * @param isStandby - True when this session is standby; the store is read only then.
  */
-export async function readPresence($: Engine, slackUp: boolean): Promise<PresenceRead> {
-  const [away, threads] = await Promise.all([awayStatus($), slackUp ? readThreads($) : Promise.resolve(null)])
+export async function readPresence($: Engine, isStandby: boolean): Promise<PresenceRead> {
+  const [away, threads] = await Promise.all([awayStatus($), isStandby ? readThreads($) : Promise.resolve(null)])
   return { away, threads }
 }

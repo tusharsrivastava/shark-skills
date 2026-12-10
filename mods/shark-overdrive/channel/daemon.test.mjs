@@ -86,10 +86,10 @@ async function client(sock) {
   }
 }
 
-/** @param {Awaited<ReturnType<typeof harness>>} h @param {string} session @param {string} [repo] */
-async function session(h, session, repo = '/repo/one') {
+/** @param {Awaited<ReturnType<typeof harness>>} h @param {string} session @param {string} [repo] @param {'standby' | 'client'} [role] */
+async function session(h, session, repo = '/repo/one', role = 'standby') {
   const c = await client(h.daemon.sock)
-  const hello = await c.call('hello', { protocol: PROTOCOL, session, repo, pid: 1 })
+  const hello = await c.call('hello', { protocol: PROTOCOL, session, repo, pid: 1, role })
   assert.equal(hello.ok, true)
   return c
 }
@@ -145,6 +145,39 @@ test('a new post is pushed to one session of the channel repository', async () =
   await until(() => mine.pushes.length === 1, 'push')
   assert.deepEqual([mine.pushes[0].push, mine.pushes[0].thread, mine.pushes[0].user], ['post', '1700000001.000001', 'U9'])
   assert.equal(other.pushes.length, 0)
+})
+
+test('R5 a post goes only to a standby session; a client session gets none, and the post waits in the store', async () => {
+  const h = await harness()
+  const client1 = await session(h, 's1', '/repo/one', 'client')
+  h.slack.message({ channel: 'C1', user: 'U9', text: 'nobody on standby', ts: '1700000003.000001' })
+  await until(() => Object.keys(threads.fold(h.daemon.store).requests).length === 1, 'post stored')
+  assert.equal(client1.pushes.length, 0)
+  assert.equal(Object.values(threads.fold(h.daemon.store).requests)[0].state, 'new')
+})
+
+test('R5 the role op moves a session to standby and back; a bad role is refused', async () => {
+  const h = await harness()
+  const c = await session(h, 's1', '/repo/one', 'client')
+  assert.equal((await c.call('role', { session: 's1', role: 'standby' })).ok, true)
+  h.slack.message({ channel: 'C1', user: 'U9', text: 'now standby', ts: '1700000004.000001' })
+  await until(() => c.pushes.length === 1, 'post after role standby')
+  assert.equal((await c.call('role', { session: 's1', role: 'client' })).ok, true)
+  h.slack.message({ channel: 'C1', user: 'U9', text: 'client again', ts: '1700000005.000001' })
+  await until(() => Object.keys(threads.fold(h.daemon.store).requests).length === 2, 'second post stored')
+  assert.equal(c.pushes.length, 1)
+  const bad = await c.call('role', { session: 's1', role: 'boss' })
+  assert.deepEqual([bad.ok, bad.error], [false, 'bad-role'])
+})
+
+test('R5 a hello with no role is a client; escalation replies still reach a client session', async () => {
+  const h = await harness()
+  const c = await client(h.daemon.sock)
+  assert.equal((await c.call('hello', { protocol: PROTOCOL, session: 'a', repo: '/repo/one', pid: 1 })).ok, true)
+  await c.call('escalate', { session: 'a', kind: 'question', tool: 'AskUserQuestion', input: { q: 1 }, reason: 'The agent asks: Which store?', since: 'T0' })
+  h.slack.message({ channel: 'DUOWNER', channel_type: 'im', user: 'UOWNER', text: 'yes', thread_ts: '1800000000.000001', ts: nextTs() })
+  await until(() => c.pushes.length === 1, 'reply push to a client')
+  assert.equal(c.pushes[0].kind, 'direction')
 })
 
 test('triage ask posts kind, estimate and approvers; deny posts the label', async () => {
@@ -421,11 +454,11 @@ test('A1 routing comes from the most recent hello', async () => {
   const h = await harness({ getRouting: undefined })
   const first = await client(h.daemon.sock)
   const routing = (channels) => ({ channels, allow: ['UOWNER'], approvers: ['U1'] })
-  await first.call('hello', { protocol: PROTOCOL, session: 's1', repo: '/repo/one', pid: 1, routing: routing({ C1: '/repo/one' }) })
+  await first.call('hello', { protocol: PROTOCOL, session: 's1', repo: '/repo/one', pid: 1, role: 'standby', routing: routing({ C1: '/repo/one' }) })
   h.slack.message({ channel: 'C1', user: 'U9', text: 'one', ts: nextTs() })
   await until(() => first.pushes.length === 1, 'post routed by the first hello')
   const second = await client(h.daemon.sock)
-  await second.call('hello', { protocol: PROTOCOL, session: 's2', repo: '/repo/two', pid: 2, routing: routing({ C2: '/repo/two' }) })
+  await second.call('hello', { protocol: PROTOCOL, session: 's2', repo: '/repo/two', pid: 2, role: 'standby', routing: routing({ C2: '/repo/two' }) })
   h.slack.message({ channel: 'C1', user: 'U9', text: 'dropped now', ts: nextTs() })
   h.slack.message({ channel: 'C2', user: 'U9', text: 'two', ts: nextTs() })
   await until(() => second.pushes.length === 1, 'post routed by the second hello')

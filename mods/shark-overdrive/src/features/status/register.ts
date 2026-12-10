@@ -39,7 +39,7 @@ let costUsd: number | undefined
 const modelText = () => (modelName === undefined ? '' : `  ${sgr(STEEL)}${prettyModel(modelName)}${RESET}`)
 const costText = () => (costUsd === undefined ? '' : `  ${sgr(MUTED)}$${costUsd.toFixed(2)}${RESET}`)
 
-const awayText = () => (away.on ? `  ${sgr(CORAL)}away${RESET}` : '')
+const awayText = () => (away.standby ? `  ${sgr(ACCENT)}standby${RESET}` : away.on ? `  ${sgr(CORAL)}away${RESET}` : '')
 
 const slackText = () => (slackLink.state === 'off' ? '' : slackLink.state === 'up' ? `  ${sgr(STEEL)}slack${RESET}` : `  ${sgr(CORAL)}slack down${RESET}`)
 

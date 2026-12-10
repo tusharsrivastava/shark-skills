@@ -74,7 +74,7 @@ describe('slack channel server', () => {
     assert.ok(init.capabilities.tools)
     assert.match(init.instructions, /shark-slack/)
     const names = (await s.reply(2)).result.tools.map((t) => t.name)
-    assert.deepEqual(names, ['reply', 'post', 'triaged', 'request', 'escalate', 'grant', 'done', 'alert'])
+    assert.deepEqual(names, ['reply', 'post', 'triaged', 'request', 'escalate', 'grant', 'done', 'alert', 'role'])
     assert.deepEqual(TOOLS.map((t) => t.name), names)
     const props = (name) => Object.keys(TOOLS.find((t) => t.name === name).inputSchema.properties)
     assert.ok(props('escalate').includes('kind'))
@@ -132,6 +132,32 @@ describe('slack channel server', () => {
     const bad = (await s.reply(2)).result
     assert.equal(bad.isError, true)
     assert.equal(JSON.parse(bad.content[0].text).error, 'forbidden')
+  })
+
+  test('R5 a session says client in hello, the role tool changes it, and a new hello keeps the last role', async () => {
+    const home = freshHome()
+    const daemon = await fakeDaemon(home)
+    const s = startServer({ SHARK_SLACK_HOME: home, ...ON })
+    await s.server.ready()
+    assert.equal(daemon.got.find((m) => m.op === 'hello').role, 'client')
+    s.rpc(1, 'tools/call', { name: 'role', arguments: { role: 'standby' } })
+    assert.equal((await s.reply(1)).result.isError, undefined)
+    assert.deepEqual(daemon.got.find((m) => m.op === 'role'), { id: daemon.got.find((m) => m.op === 'role').id, op: 'role', role: 'standby', session: s.server.sessionId })
+    daemon.conns.forEach((c) => c.destroy())
+    for (let i = 0; i < 100 && daemon.got.filter((m) => m.op === 'hello').length < 2; i++) await new Promise((r) => setTimeout(r, 25))
+    assert.deepEqual(daemon.got.filter((m) => m.op === 'hello').map((m) => m.role), ['client', 'standby'])
+  })
+
+  test('R5 a refused role leaves the role of the next hello as it was', async () => {
+    const home = freshHome()
+    const daemon = await fakeDaemon(home, { answer: (m) => (m.op === 'role' ? { ok: false, error: 'bad-role', message: 'no' } : {}) })
+    const s = startServer({ SHARK_SLACK_HOME: home, ...ON })
+    await s.server.ready()
+    s.rpc(1, 'tools/call', { name: 'role', arguments: { role: 'boss' } })
+    assert.equal((await s.reply(1)).result.isError, true)
+    daemon.conns.forEach((c) => c.destroy())
+    for (let i = 0; i < 100 && daemon.got.filter((m) => m.op === 'hello').length < 2; i++) await new Promise((r) => setTimeout(r, 25))
+    assert.deepEqual(daemon.got.filter((m) => m.op === 'hello').map((m) => m.role), ['client', 'client'])
   })
 
   test('slack off: the server does not connect and each tool says so', async () => {

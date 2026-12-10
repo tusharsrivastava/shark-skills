@@ -129,9 +129,9 @@ The message must arrive in the session as a channel notification.
 
 ## Step 9. Check away mode
 
-Tell the user to run `/shark-away status`.
+Tell the user to run `/shark-presence` with no word, then `/shark-presence standby`.
 
-Check: the output shows that away mode can be turned on. When away mode is on, a request that needs the owner goes to the
+Check: the first answer shows the presence state. The second answer says that the session is standby, and the board row shows `standby`. Team posts of the repository reach only a standby session. When away mode is on, a request that needs the owner goes to the
 direct message of `slackOwner` in Slack.
 
 ## Done

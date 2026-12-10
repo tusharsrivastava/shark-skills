@@ -3,6 +3,7 @@
  * and sends the owner's escalations, questions, digest and login alerts to Slack. With the setting off, it registers nothing.
  */
 import { awayStatus } from '../../kit/away'
+import { PRESENCE_COMMAND } from '../../kit/presence'
 import { slackLink, tell, writeRouting } from '../../kit/slack'
 import { askOwner } from '../../kit/slack-owner'
 import { readSlack, slackConfig, updateSlack, type SlackConfig } from '../../kit/slack-state'
@@ -61,7 +62,7 @@ export const registerSlack = (on: On, config: SlackConfig) => {
     return done
   }).catch(($, e, next) => next(e))
 
-  on('command.run', { command: 'shark-away' }, async ($, e, next) => {
+  on('command.run', { command: PRESENCE_COMMAND }, async ($, e, next) => {
     const since = e.args.trim() === 'off' ? (await awayStatus($))?.since : undefined
     const done = await next(e)
     if (since !== undefined) await tell($, 'post', { to: 'dm', since, text: done.text })
