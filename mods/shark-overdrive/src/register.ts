@@ -13,6 +13,7 @@ import { operatorMarked, watchMarker } from './features/status/operator'
 import { registerStatus, startTips, type StatusLineMode } from './features/status/register'
 import { registerAgents } from './features/agents/register'
 import { registerAway, startAway } from './features/away/register'
+import { registerSlack, startSlack } from './features/slack/register'
 import { registerMusic, registerMusicOff, startMusic } from './features/music/register'
 
 /**
@@ -71,6 +72,11 @@ export const config = (options: PluginOptions) => {
     musicCache: value('musicCache') as 'off' | '50' | '100' | '200',
     musicView: value('musicView') as 'full' | 'compact',
     awayJudgeModel: value('awayJudgeModel') as string,
+    slack: value('slack') as boolean,
+    slackOwner: value('slackOwner') as string,
+    slackChannels: value('slackChannels') as string,
+    slackAllow: value('slackAllow') as string,
+    slackApprovers: value('slackApprovers') as string,
   }
 }
 
@@ -103,6 +109,7 @@ export function register(on: On, options: PluginOptions) {
     await startTips($)
     await startMusic($, e.isInteractive)
     await startAway($)
+    await startSlack($)
     facts.operatorOn = facts.manualOperator === await $.session.id() || await operatorMarked($)
     watchMarker($)
     void refreshBoardIfOpen($)
@@ -112,5 +119,6 @@ export function register(on: On, options: PluginOptions) {
 
   registerStatus(on, cfg)
   registerAgents(on)
+  registerSlack(on, { ...cfg, judgeModel: cfg.awayJudgeModel })
   registerAway(on, cfg.awayJudgeModel)
 }

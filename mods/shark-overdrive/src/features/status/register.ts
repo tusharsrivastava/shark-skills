@@ -1,6 +1,6 @@
 import { refreshBoardIfOpen } from '../board/open'
-import { away } from '../away/state'
-import { facts } from '../session-facts'
+import { away, facts } from '../session-facts'
+import { slackLink } from '../../kit/slack'
 import { operatorMarked } from './operator'
 import { prettyModel } from '../../model/format'
 import { readTips } from '../../kit/tips'
@@ -41,8 +41,10 @@ const costText = () => (costUsd === undefined ? '' : `  ${sgr(MUTED)}$${costUsd.
 
 const awayText = () => (away.on ? `  ${sgr(CORAL)}away${RESET}` : '')
 
+const slackText = () => (slackLink.state === 'off' ? '' : slackLink.state === 'up' ? `  ${sgr(STEEL)}slack${RESET}` : `  ${sgr(CORAL)}slack down${RESET}`)
+
 const markText = () =>
-  `${sgr(ACCENT)}▲ shark${RESET}  ${modeText()}${awayText()}  ${contextBar()}${modelText()}${costText()}`
+  `${sgr(ACCENT)}▲ shark${RESET}  ${modeText()}${awayText()}${slackText()}  ${contextBar()}${modelText()}${costText()}`
 
 let tips: string[] = []
 let tipIndex = 0

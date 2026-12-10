@@ -1,0 +1,596 @@
+// @ts-check
+import { execFile, spawn } from 'node:child_process'
+import { appendFileSync, chmodSync, mkdirSync, unlinkSync, writeFileSync } from 'node:fs'
+import { connect, createServer } from 'node:net'
+import { homedir } from 'node:os'
+import { join } from 'node:path'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+
+export const PROTOCOL = 1
+export const VERSION = '0.1.0'
+export const HEARTBEAT_DEAD_MS = 90_000
+export const IDLE_EXIT_MS = 12 * 60 * 60 * 1000
+export const TEXT_MAX = 3500
+export const LOG_TEXT_MAX = 80
+export const ALERT_INTERVAL_MS = 3_600_000
+export const NO_WORKER_NOTICE = 'No active worker is available to pick it up right away; it will be picked up soon.'
+const SLACK_API = 'https://slack.com/api'
+const APPROVAL_OPS = new Set(['approve', 'approved', 'yes', 'grant-yes', 'allow', 'reply-as'])
+
+/**
+ * @typedef {{ channels: Record<string, string>, owner: string, allow: string[], approvers: string[] }} Routing
+ * @typedef {{ repo: string, pid: number, lastSeen: number, conn: import('node:net').Socket }} Session
+ */
+
+class OpError extends Error {
+  /** @param {string} code @param {string} message */
+  constructor(code, message) {
+    super(message)
+    this.code = code
+  }
+}
+
+/**
+ * Returns the data folder of the daemon.
+ *
+ * @param {NodeJS.ProcessEnv} [env] - The environment. `SHARK_SLACK_HOME` wins.
+ */
+export function slackHome(env = process.env) {
+  return env.SHARK_SLACK_HOME || join(homedir(), 'Library', 'Application Support', 'shark-slack')
+}
+
+/**
+ * Reads one token from the macOS Keychain.
+ *
+ * @param {'bot' | 'app'} kind - The token kind.
+ * @returns {Promise<string>} The token.
+ */
+export function readKeychainToken(kind) {
+  return new Promise((resolve, reject) => {
+    execFile('security', ['find-generic-password', '-s', 'shark-slack', '-a', kind, '-w'], (err, out) =>
+      err ? reject(new Error(`keychain: no ${kind} token`)) : resolve(out.trim()),
+    )
+  })
+}
+
+/** @param {string} a @param {string} b */
+const tsAfter = (a, b) => BigInt(a.replace('.', '')) > BigInt(b.replace('.', ''))
+
+/**
+ * Starts the daemon: the socket server and the Slack connection.
+ *
+ * @param {object} [options] - Injection points. Tests set all of them.
+ * @param {string} [options.home] - The data folder.
+ * @param {string} [options.slackBase] - The Slack Web API base URL.
+ * @param {(kind: 'bot' | 'app') => Promise<string>} [options.readToken] - The token source.
+ * @param {() => Promise<Routing> | Routing} [options.getRouting] - Replaces the routing of the most recent `hello`. Tests use it.
+ * @param {typeof WebSocket} [options.WebSocketImpl] - The WebSocket class.
+ * @param {any} [options.threads] - The thread service module (contract section 3).
+ * @param {() => number} [options.now] - The clock in milliseconds.
+ * @param {number} [options.sweepMs] - The interval of the dead-session and idle check.
+ * @param {number} [options.idleExitMs] - The idle time without a session before the daemon exits.
+ * @param {number} [options.reconnectMs] - The first reconnect delay. It doubles up to 30 s.
+ * @param {() => void} [options.onExit] - Called after the daemon stopped by itself.
+ * @param {() => void} [options.restart] - Starts a fresh daemon process. The default spawns this file.
+ * @returns The handle: `sock`, `ready`, `stop`, `sweep`, `sessions`, `home`, `store`.
+ * @throws An `already-running` error when a live daemon holds the socket.
+ */
+export async function startDaemon(options = {}) {
+  const home = options.home ?? slackHome()
+  const slackBase = options.slackBase ?? SLACK_API
+  const readToken = options.readToken ?? readKeychainToken
+  /** @type {Routing} */
+  let helloRouting = { channels: {}, owner: '', allow: [], approvers: [] }
+  const getRouting = options.getRouting ?? (() => helloRouting)
+  const WebSocketImpl = options.WebSocketImpl ?? WebSocket
+  const now = options.now ?? Date.now
+  const sweepMs = options.sweepMs ?? 5_000
+  const idleExitMs = options.idleExitMs ?? IDLE_EXIT_MS
+  const onExit = options.onExit ?? (() => process.exit(0))
+  const threads = options.threads ?? (await import('./threads.mjs'))
+  const sockPath = join(home, 'daemon.sock')
+  const logPath = join(home, 'daemon.log')
+
+  mkdirSync(home, { recursive: true, mode: 0o700 })
+  chmodSync(home, 0o700)
+  const store = threads.openStore(join(home, 'threads.jsonl'))
+  const recovered = threads.recover(store)
+
+  /** @type {string[]} */
+  const secrets = []
+  /** @param {string} event @param {Record<string, unknown>} [fields] */
+  const log = (event, fields = {}) => {
+    const cut = Object.fromEntries(
+      Object.entries(fields).map(([k, v]) => [k, k === 'text' && typeof v === 'string' ? v.slice(0, LOG_TEXT_MAX) : v]),
+    )
+    let line = JSON.stringify({ at: new Date(now()).toISOString(), event, ...cut })
+    for (const s of secrets) line = line.split(s).join('[token]')
+    appendFileSync(logPath, `${line}\n`, { mode: 0o600 })
+  }
+
+  /** @type {Map<string, Session>} */
+  const sessions = new Map()
+  /** @type {Set<import('node:net').Socket>} */
+  const conns = new Set()
+  let idleSince = /** @type {number | null} */ (now())
+  let stopped = false
+
+  /** @param {string} method @param {'bot' | 'app'} kind @param {Record<string, unknown>} [args] @param {'GET' | 'POST'} [verb] */
+  async function api(method, kind, args = {}, verb = 'POST') {
+    const token = await readToken(kind)
+    if (!secrets.includes(token)) secrets.push(token)
+    const headers = { Authorization: `Bearer ${token}` }
+    const res =
+      verb === 'GET'
+        ? await fetch(`${slackBase}/${method}?${new URLSearchParams(/** @type {any} */ (args))}`, { headers })
+        : await fetch(`${slackBase}/${method}`, {
+            method: 'POST',
+            headers: { ...headers, 'Content-Type': 'application/json; charset=utf-8' },
+            body: JSON.stringify(args),
+          })
+    const body = /** @type {any} */ (await res.json())
+    if (!body.ok) throw new OpError('slack', `${method}: ${body.error ?? res.status}`)
+    return body
+  }
+
+  /** @param {string} text */
+  function cutText(text) {
+    if (text.length <= TEXT_MAX) return text
+    const path = join(home, `long-${now()}.txt`)
+    writeFileSync(path, text, { mode: 0o600 })
+    const tail = `\n(cut; full text in ${path})`
+    return text.slice(0, TEXT_MAX - tail.length) + tail
+  }
+
+  /** @param {string} channel @param {string | undefined} thread @param {string} text */
+  async function postMessage(channel, thread, text) {
+    const body = await api('chat.postMessage', 'bot', { channel, text: cutText(text), ...(thread ? { thread_ts: thread } : {}) })
+    log('slack.post', { channel, thread, ts: body.ts, text })
+    return { channel: /** @type {string} */ (body.channel ?? channel), ts: /** @type {string} */ (body.ts) }
+  }
+
+  /** @param {string | undefined} channel @param {string | undefined} thread @param {string} text */
+  async function postQuietly(channel, thread, text) {
+    if (!channel) return
+    try {
+      await postMessage(channel, thread, text)
+    } catch (err) {
+      log('slack.post_failed', { channel, error: String(err) })
+    }
+  }
+
+  /** @param {Routing} routing */
+  const allowedUsers = (routing) => (routing.owner ? [routing.owner, ...routing.allow] : routing.allow)
+  /** @param {Routing} routing @param {string} user */
+  const isAllowed = (routing, user) => allowedUsers(routing).includes(user)
+
+  /** @type {Map<string, string>} */
+  const dmOf = new Map()
+  /** @returns {Promise<string | undefined>} The channel ID of the owner DM, opened once for each owner. */
+  async function ownerDm() {
+    const { owner } = await getRouting()
+    if (!owner) return undefined
+    if (!dmOf.has(owner)) dmOf.set(owner, (await api('conversations.open', 'bot', { users: owner })).channel.id)
+    return dmOf.get(owner)
+  }
+  let lastAlertAt = -Infinity
+
+  /** @param {string} sessionId @param {Record<string, unknown>} message */
+  function pushTo(sessionId, message) {
+    const target = sessions.get(sessionId)
+    if (!target) return false
+    target.conn.write(`${JSON.stringify(message)}\n`)
+    return true
+  }
+
+  /** @param {string | undefined} repo */
+  const sessionOfRepo = (repo) => [...sessions].find(([, s]) => s.repo === repo)?.[0]
+
+  /** @param {string} id */
+  const requestOf = (id) => threads.fold(store).requests?.[id]
+
+  /** @param {string} channel */
+  function cursorOf(channel) {
+    return /** @type {string | undefined} */ (threads.fold(store).cursors?.[channel])
+  }
+
+  /** @param {string} channel @param {string} ts */
+  function advanceCursor(channel, ts) {
+    const current = cursorOf(channel)
+    if (!current || tsAfter(ts, current)) threads.record(store, { type: 'cursor', channel, ts })
+  }
+
+  // ---- Slack events ------------------------------------------------------
+
+  /** @type {Set<string>} */
+  const seen = new Set()
+  /** @type {string | undefined} */
+  let selfUser
+
+  /** @param {any} event @param {Routing} routing @returns {string | null} The drop reason, or null. */
+  function dropReason(event, routing) {
+    const isDm = event.channel_type === 'im'
+    if (isDm ? !('dm' in routing.channels) || !isAllowed(routing, event.user) : !(event.channel in routing.channels))
+      return 'channel'
+    if (event.bot_id || event.subtype || (selfUser && event.user === selfUser)) return 'bot-or-edit'
+    return null
+  }
+
+  /** @param {any} event */
+  async function onMessage(event) {
+    const routing = await getRouting()
+    const key = `${event.channel}:${event.ts}`
+    const reason = dropReason(event, routing)
+    if (reason) return log('slack.drop', { reason, channel: event.channel, ts: event.ts })
+    if (seen.has(key)) return
+    seen.add(key)
+    if (seen.size > 2000) seen.delete(/** @type {string} */ (seen.values().next().value))
+    advanceCursor(event.channel, event.ts)
+    const isReply = event.thread_ts && event.thread_ts !== event.ts
+    log('slack.event', { channel: event.channel, user: event.user, ts: event.ts, reply: Boolean(isReply), text: event.text })
+    if (isReply) return onReply(event, routing)
+    const dm = event.channel_type === 'im'
+    const repo = routing.channels[dm ? 'dm' : event.channel]
+    const result = threads.onPost(store, { repo, channel: event.channel, thread: event.ts, user: event.user, text: event.text ?? '' })
+    const target = sessionOfRepo(repo)
+    if (target) pushTo(target, { ...result, push: 'post', channel: event.channel, user: event.user, thread: event.ts, text: event.text })
+  }
+
+  /** @param {string} text */
+  const withoutBotMention = (text) => (selfUser ? text.split(`<@${selfUser}>`).join('').trim() : text.trim())
+
+  /** @param {any} event @param {Routing} routing */
+  async function onReply(event, routing) {
+    const reply = { channel: event.channel, thread: event.thread_ts, user: event.user, text: withoutBotMention(event.text ?? ''), ts: event.ts }
+    const result = threads.onThreadReply(store, reply, { approvers: routing.approvers, allow: allowedUsers(routing) })
+    const state = threads.fold(store)
+    const holder = state.requests[result.request ?? result.id] ?? state.escalations[result.escalation ?? result.id]
+    log('slack.reply', { channel: event.channel, kind: result.kind, target: holder?.id })
+    if (result.kind === 'not-approver') return postQuietly(event.channel, event.thread_ts, 'Only an approver can approve.')
+    if (result.kind === 'approved') {
+      await postQuietly(event.channel, event.thread_ts, `Approved by <@${event.user}>. Working.`)
+      const target = sessionOfRepo(holder?.repo)
+      return target && pushTo(target, { ...result, push: 'approved', channel: event.channel, thread: event.thread_ts })
+    }
+    if (result.kind === 'retriage') {
+      const target = sessionOfRepo(holder?.repo)
+      return target && pushTo(target, { ...result, ...reply, push: 'reply' })
+    }
+    if (result.kind !== 'direction' && result.kind !== 'granted') return
+    if (result.sessionGone) return postQuietly(event.channel, event.thread_ts, NO_WORKER_NOTICE)
+    if (holder?.claimedBy) pushTo(holder.claimedBy, { ...result, ...reply, push: 'reply' })
+  }
+
+  /** @param {string} channel @param {boolean} isDm */
+  async function catchUpChannel(channel, isDm) {
+    const since = cursorOf(channel)
+    if (!since) return 0
+    const history = await api('conversations.history', 'bot', { channel, oldest: since }, 'GET')
+    /** @type {any[]} */
+    const missed = [...history.messages]
+    for (const m of history.messages) {
+      if (!m.reply_count) continue
+      const replies = await api('conversations.replies', 'bot', { channel, ts: m.thread_ts ?? m.ts, oldest: since }, 'GET')
+      missed.push(...replies.messages.filter((/** @type {any} */ r) => r.ts !== (m.thread_ts ?? m.ts)))
+    }
+    const fresh = missed.filter((m) => tsAfter(m.ts, since)).sort((a, b) => (tsAfter(a.ts, b.ts) ? 1 : -1))
+    for (const m of fresh) await onMessage({ channel_type: isDm ? 'im' : 'channel', ...m, channel })
+    log('slack.catch_up', { channel, since, events: fresh.length })
+    return fresh.length
+  }
+
+  async function catchUp() {
+    const routing = await getRouting()
+    const dm = await ownerDm().catch(() => undefined)
+    const channels = Object.keys(routing.channels).filter((c) => c !== 'dm')
+    for (const channel of dm ? [...channels, dm] : channels) {
+      try {
+        await catchUpChannel(channel, channel === dm)
+      } catch (err) {
+        log('slack.catch_up_failed', { channel, error: String(err) })
+      }
+    }
+  }
+
+  // ---- Slack connection --------------------------------------------------
+
+  /** @type {WebSocket | undefined} */
+  let ws
+  let reconnectDelay = options.reconnectMs ?? 1000
+  const reconnectBase = reconnectDelay
+  /** @type {ReturnType<typeof setTimeout> | undefined} */
+  let reconnectTimer
+  /** @type {() => void} */
+  let markReady = () => {}
+  const ready = new Promise((resolve) => {
+    markReady = () => resolve(undefined)
+  })
+
+  function scheduleReconnect() {
+    if (stopped || reconnectTimer) return
+    reconnectTimer = setTimeout(() => {
+      reconnectTimer = undefined
+      void connectSlack()
+    }, reconnectDelay)
+    reconnectDelay = Math.min(reconnectDelay * 2, 30_000)
+  }
+
+  /** @param {string} raw */
+  async function onEnvelope(raw) {
+    const env = JSON.parse(raw)
+    if (env.envelope_id) ws?.send(JSON.stringify({ envelope_id: env.envelope_id }))
+    if (env.type === 'hello') {
+      reconnectDelay = reconnectBase
+      await catchUp()
+      markReady()
+    } else if (env.type === 'disconnect') ws?.close()
+    else if (env.type === 'events_api' && env.payload?.event?.type === 'message') await onMessage(env.payload.event)
+  }
+
+  async function connectSlack() {
+    if (stopped) return
+    try {
+      selfUser ??= (await api('auth.test', 'bot')).user_id
+      const { url } = await api('apps.connections.open', 'app')
+      const socket = new WebSocketImpl(url)
+      ws = socket
+      socket.addEventListener('message', (e) => {
+        onEnvelope(String(e.data)).catch((err) => log('slack.envelope_failed', { error: String(err) }))
+      })
+      socket.addEventListener('close', () => {
+        log('slack.closed')
+        if (ws === socket) scheduleReconnect()
+      })
+    } catch (err) {
+      log('slack.connect_failed', { error: String(err) })
+      scheduleReconnect()
+    }
+  }
+
+  // ---- Socket ops --------------------------------------------------------
+
+  /** @param {string} sessionId */
+  function liveSession(sessionId) {
+    const s = sessions.get(sessionId)
+    if (!s) throw new OpError('unknown-session', `session ${sessionId} is not registered`)
+    return s
+  }
+
+  /** @param {string} sessionId */
+  function dropSession(sessionId) {
+    sessions.delete(sessionId)
+    if (!sessions.size) idleSince = now()
+  }
+
+  /** @param {string | undefined} since @param {string | undefined} channel */
+  async function ensurePeriodThread(since, channel) {
+    if (!since || !channel) throw new OpError('no-owner', 'no owner DM: routing.owner is empty')
+    if (threads.periodThread(store, { since })) return
+    const root = await postMessage(channel, undefined, `Away mode since ${since}: escalations`)
+    threads.periodThread(store, { since, channel: root.channel, thread: root.ts })
+  }
+
+  /** @param {any} m */
+  async function escalate(m) {
+    liveSession(m.session)
+    if (!m.request) {
+      if (!m.since) throw new OpError('bad-args', 'escalate without a request needs `since`')
+      await ensurePeriodThread(m.since, await ownerDm())
+    }
+    const { op: _op, id: _id, ...call } = m
+    const result = threads.escalate(store, call)
+    if (!result.reused) {
+      const input = JSON.stringify(m.input).slice(0, 300)
+      const ending = m.kind === 'question' ? 'Reply with your answer.' : 'Reply "yes" to allow this call one time.'
+      await postQuietly(result.channel, result.thread, `Escalation ${result.escalation}: ${m.tool} ${input}\n${m.reason}\n${ending}`)
+    }
+    return { escalation: result.escalation }
+  }
+
+  /** @param {any} m */
+  async function triaged(m) {
+    const { op: _op, id: _id, ...triage } = m
+    const req = requestOf(m.request)
+    const result = threads.onTriage(store, triage)
+    if (result.verdict === 'ask') {
+      const approvers = (await getRouting()).approvers.map((u) => `<@${u}>`).join(', ')
+      await postQuietly(req.channel, req.thread, `${m.kind}, estimate ${m.estimate}. ${m.reason}\nReply "approved" (approvers: ${approvers}).`)
+    } else if (result.verdict === 'deny') {
+      await postQuietly(req.channel, req.thread, `Denied: ${result.denial}. ${m.reason}`)
+    }
+    return {}
+  }
+
+  /** @param {any} m @returns {{ work: any }} */
+  function next(m) {
+    const { repo } = liveSession(m.session)
+    return { work: threads.nextWork(store, { session: m.session, repo }) }
+  }
+
+  /** @type {Record<string, (m: any, conn: import('node:net').Socket) => Promise<Record<string, unknown>> | Record<string, unknown>>} */
+  const ops = {
+    hello(m, conn) {
+      if (m.protocol !== PROTOCOL) {
+        log('session.version_refused', { session: m.session, protocol: m.protocol })
+        if (!sessions.size) setImmediate(() => void restartSelf())
+        throw new OpError('version', `daemon speaks protocol ${PROTOCOL}, client speaks ${m.protocol}`)
+      }
+      if (m.routing) helloRouting = { channels: m.routing.channels ?? {}, owner: m.routing.owner ?? '', allow: m.routing.allow ?? [], approvers: m.routing.approvers ?? [] }
+      sessions.set(m.session, { repo: m.repo, pid: m.pid, lastSeen: now(), conn })
+      idleSince = null
+      threads.register(store, { session: m.session, repo: m.repo, pid: m.pid })
+      log('session.register', { session: m.session, repo: m.repo, pid: m.pid })
+      return { daemon: VERSION }
+    },
+    async alert(m) {
+      liveSession(m.session)
+      if (now() - lastAlertAt < ALERT_INTERVAL_MS) return { posted: false }
+      const channel = await ownerDm()
+      if (!channel) throw new OpError('no-owner', 'no owner DM: routing.owner is empty')
+      lastAlertAt = now()
+      await postMessage(channel, undefined, m.text)
+      return { posted: true }
+    },
+    heartbeat(m) {
+      liveSession(m.session).lastSeen = now()
+      return {}
+    },
+    bye(m) {
+      liveSession(m.session)
+      threads.deregister(store, { session: m.session })
+      dropSession(m.session)
+      log('session.deregister', { session: m.session })
+      return {}
+    },
+    next,
+    request: (m) => ({ request: requestOf(m.id) ?? null }),
+    triaged,
+    async reply(m) {
+      return { ts: (await postMessage(m.channel, m.thread, m.text)).ts }
+    },
+    async post(m) {
+      const channel = m.to === 'dm' ? await ownerDm() : m.to
+      if (!channel) throw new OpError('no-owner', 'no owner DM: routing.owner is empty')
+      if (m.to === 'dm' && m.since) {
+        await ensurePeriodThread(m.since, channel)
+        const period = threads.periodThread(store, { since: m.since })
+        return postMessage(period.channel, period.thread, m.text)
+      }
+      return postMessage(channel, undefined, m.text)
+    },
+    escalate,
+    grant(m) {
+      liveSession(m.session)
+      const { granted } = threads.useGrant(store, { session: m.session, agentId: m.agentId, tool: m.tool, inputKey: threads.inputKey(m.input) })
+      return { granted }
+    },
+    async done(m) {
+      liveSession(m.session)
+      threads.finish(store, { session: m.session, request: m.request, summary: m.summary })
+      const req = requestOf(m.request)
+      await postQuietly(req?.channel, req?.thread, `Done: ${m.summary}`)
+      return {}
+    },
+  }
+
+  /** @param {import('node:net').Socket} conn @param {any} msg */
+  async function dispatch(conn, msg) {
+    const reply = { id: msg?.id ?? null }
+    try {
+      if (APPROVAL_OPS.has(msg?.op)) throw new OpError('forbidden', 'approvals and grants come only from Slack events')
+      const handler = Object.hasOwn(ops, msg?.op) ? ops[msg.op] : null
+      if (!handler) throw new OpError('unknown-op', `unknown op ${msg?.op}`)
+      conn.write(`${JSON.stringify({ ...reply, ok: true, ...(await handler(msg, conn)) })}\n`)
+    } catch (err) {
+      const code = typeof (/** @type {any} */ (err)).code === 'string' ? /** @type {any} */ (err).code : 'internal'
+      log('socket.error', { op: msg?.op, code, error: String(err) })
+      conn.write(`${JSON.stringify({ ...reply, ok: false, error: code, message: String(err instanceof Error ? err.message : err) })}\n`)
+    }
+  }
+
+  /** @param {import('node:net').Socket} conn */
+  function onConnection(conn) {
+    conns.add(conn)
+    let buffer = ''
+    conn.setEncoding('utf8')
+    conn.on('data', (chunk) => {
+      buffer += chunk
+      let nl
+      while ((nl = buffer.indexOf('\n')) >= 0) {
+        const line = buffer.slice(0, nl)
+        buffer = buffer.slice(nl + 1)
+        let msg
+        try {
+          msg = JSON.parse(line)
+        } catch {
+          msg = { op: '<bad-json>' }
+        }
+        void dispatch(conn, msg)
+      }
+    })
+    conn.on('close', () => conns.delete(conn))
+    conn.on('error', () => conn.destroy())
+  }
+
+  // ---- Lifecycle ---------------------------------------------------------
+
+  function sweep() {
+    for (const [id, s] of sessions) {
+      if (now() - s.lastSeen <= HEARTBEAT_DEAD_MS) continue
+      threads.markDead(store, { session: id })
+      dropSession(id)
+      log('session.dead', { session: id })
+    }
+    for (const r of threads.expire(store, now()).expired) {
+      log('request.expired', { request: r.request })
+      void postQuietly(r.channel, r.thread, 'Expired: no approval in 24 h.')
+    }
+    if (idleSince !== null && now() - idleSince >= idleExitMs) {
+      log('daemon.idle_exit')
+      void stop().then(onExit)
+    }
+  }
+
+  async function stop() {
+    stopped = true
+    clearInterval(sweepTimer)
+    clearTimeout(reconnectTimer)
+    const socket = ws
+    ws = undefined
+    socket?.close()
+    for (const c of conns) c.destroy()
+    await new Promise((resolve) => server.close(resolve))
+    try {
+      unlinkSync(sockPath)
+    } catch {}
+    log('daemon.stop')
+  }
+
+  async function restartSelf() {
+    if (sessions.size) return
+    log('daemon.restart')
+    await stop()
+    if (options.restart) options.restart()
+    else spawn(process.execPath, [fileURLToPath(import.meta.url)], { detached: true, stdio: 'ignore', env: process.env }).unref()
+    onExit()
+  }
+
+  await clearStaleSock(sockPath)
+  const server = createServer(onConnection)
+  await new Promise((resolve, reject) => {
+    server.once('error', reject)
+    server.listen(sockPath, () => resolve(undefined))
+  })
+  chmodSync(sockPath, 0o600)
+  const sweepTimer = setInterval(sweep, sweepMs)
+  log('daemon.start', { sock: sockPath, version: VERSION })
+  for (const r of recovered.reverted) void postQuietly(r.channel, r.thread, 'Session restarted; approve again to continue.')
+  void connectSlack()
+
+  return { sock: sockPath, ready, stop, sweep, sessions, home, store }
+}
+
+/**
+ * Removes a socket file that no daemon answers on.
+ *
+ * @param {string} sockPath - The socket path.
+ * @throws An `already-running` error when a daemon answers.
+ */
+async function clearStaleSock(sockPath) {
+  const alive = await new Promise((resolve) => {
+    const probe = connect(sockPath)
+    probe.once('connect', () => (probe.destroy(), resolve(true)))
+    probe.once('error', () => resolve(false))
+  })
+  if (alive) throw Object.assign(new Error(`a daemon already answers on ${sockPath}`), { code: 'already-running' })
+  try {
+    unlinkSync(sockPath)
+  } catch {}
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  startDaemon().catch((err) => {
+    console.error(err.message)
+    process.exit(err.code === 'already-running' ? 0 : 1)
+  })
+}

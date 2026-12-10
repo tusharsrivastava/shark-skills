@@ -1,21 +1,20 @@
 /**
  * The away-mode feature: while the kit's away state is on, each tool call whose permission verdict is `ask` goes to
- * one model call that answers allow, deny or reconsider. Nobody is asked. The `/shark-away` command runs the kit.
+ * one model call that answers allow, deny, reconsider or escalate. Nobody is asked. The `/shark-away` command runs the kit.
  */
-import { awayContext, awayLog, awayRun, awayStatus } from './kit'
+import { escalateToOwner, ownerGrant } from './escalate'
+import { awayContext, awayLog, awayRun, awayStatus } from '../../kit/away'
 import {
-  allowReason, callKey, denyReason, inputText, JUDGE_TIMEOUT_MS, judgePrompt, readJudgement, reconsiderReason, STILL_UNCLEAR, SYSTEM,
-  unansweredReason, VERDICT_SCHEMA, type Turn, type Verdict,
+  allowReason, callKey, denyReason, escalatedOutcome, grantedOutcome, inputText, judged, JUDGE_TIMEOUT_MS, judgePrompt, NO_ROUTING, readJudgement, reconsiderReason, STILL_UNCLEAR,
+  SYSTEM, unansweredReason, VERDICT_SCHEMA, type Outcome, type Turn,
 } from './judge'
-import { away } from './state'
+import { away } from '../session-facts'
 import type { AwayCounts, AwayLogEntry, AwayStatus } from '../../../types'
 import type { EngineInterface as Engine, On, ToolCheckInput } from 'claude-code'
 
 const COMMAND = 'shark-away'
 const USAGE = `Usage: /${COMMAND} on [--until <ISO time>], off, status.`
 const LOOP_MESSAGES = 3
-
-type Outcome = { verdict: Verdict; reason: string; queued: boolean }
 
 /** The reason of the first round for each call that got `reconsider`: lost at a reload, as the spec says. */
 const reconsidered = new Map<string, string>()
@@ -44,6 +43,13 @@ async function askJudge($: Engine, model: string, prompt: string) {
   return reply.isAnswered ? readJudgement(reply.text) : { cause: reply.reason }
 }
 
+/** Sends the call to the owner when Slack routing answers; else gives the queued deny that `fallback` names. */
+async function escalate($: Engine, e: ToolCheckInput, fallback: string, reason: string): Promise<Outcome> {
+  const routed = await escalateToOwner($, e, reason)
+  if (routed !== null) $.ui.log(`shark-overdrive: away mode escalated a ${e.tool} call to the owner: ${routed.escalation}`, { to: 'debug' })
+  return escalatedOutcome(routed, fallback)
+}
+
 /** Gives the outcome of one call. A failure of the judge is a queued deny, never an allow. */
 async function decide($: Engine, model: string, e: ToolCheckInput): Promise<Outcome> {
   const key = callKey(e.agentId, e.tool, e.input)
@@ -55,19 +61,30 @@ async function decide($: Engine, model: string, e: ToolCheckInput): Promise<Outc
     const earlier = firstReason === undefined ? null : { reason: firstReason, agentSaid }
     const prompt = judgePrompt({ tool: e.tool, input: e.input }, await awayContext($), turns, earlier)
     const answer = await askJudge($, model, prompt)
-    if ('cause' in answer) return { verdict: 'deny', reason: unansweredReason(answer.cause), queued: true }
-    if (answer.verdict === 'allow') return { verdict: 'allow', reason: allowReason(answer.reason), queued: false }
-    if (answer.verdict === 'deny') return { verdict: 'deny', reason: denyReason(answer.reason), queued: false }
-    if (earlier !== null) return { verdict: 'deny', reason: STILL_UNCLEAR, queued: true }
+    if ('cause' in answer) return judged('deny', unansweredReason(answer.cause), true)
+    if (answer.verdict === 'allow') return judged('allow', allowReason(answer.reason))
+    if (answer.verdict === 'deny') return judged('deny', denyReason(answer.reason))
+    if (answer.verdict === 'escalate') return await escalate($, e, NO_ROUTING, answer.reason)
+    if (earlier !== null) return await escalate($, e, STILL_UNCLEAR, answer.reason)
     reconsidered.set(key, answer.reason)
-    return { verdict: 'reconsider', reason: reconsiderReason(answer.reason), queued: false }
+    return judged('reconsider', reconsiderReason(answer.reason))
   } catch (error) {
-    return { verdict: 'deny', reason: unansweredReason(String(error).slice(0, 120)), queued: true }
+    return judged('deny', unansweredReason(String(error).slice(0, 120)), true)
+  }
+}
+
+/** Tells whether the owner allowed this call in Slack. A failed check reads as no grant. */
+async function granted($: Engine, e: ToolCheckInput): Promise<boolean> {
+  try {
+    return await ownerGrant($, e)
+  } catch (error) {
+    $.ui.log(`shark-overdrive: away owner grant not read: ${String(error)}`, { to: 'debug' })
+    return false
   }
 }
 
 async function judgeAsk($: Engine, model: string, e: ToolCheckInput, status: AwayStatus) {
-  const outcome = await decide($, model, e)
+  const outcome: Outcome = (await granted($, e)) ? grantedOutcome() : await decide($, model, e)
   const entry: AwayLogEntry = {
     at: new Date().toISOString(),
     period: status.since ?? '',
@@ -77,7 +94,7 @@ async function judgeAsk($: Engine, model: string, e: ToolCheckInput, status: Awa
     verdict: outcome.verdict,
     queued: outcome.queued,
     reason: outcome.reason,
-    by: 'judge',
+    by: outcome.by,
   }
   await awayLog($, entry)
   if (outcome.queued) $.ui.log(`shark-overdrive: away mode queued a ${e.tool} call: ${outcome.reason}`)

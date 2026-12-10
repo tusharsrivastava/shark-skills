@@ -1,0 +1,15 @@
+{
+  "mcpServers": {
+    "shark-slack": {
+      "command": "node",
+      "args": ["${CLAUDE_PLUGIN_ROOT}/channel/slack.mjs"],
+      "env": {
+        "SLACK_ENABLED": "${user_config.slack}",
+        "SLACK_OWNER": "${user_config.slackOwner}",
+        "SLACK_CHANNELS": "${user_config.slackChannels}",
+        "SLACK_ALLOW": "${user_config.slackAllow}",
+        "SLACK_APPROVERS": "${user_config.slackApprovers}"
+      }
+    }
+  }
+}

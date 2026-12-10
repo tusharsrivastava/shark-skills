@@ -1,6 +1,6 @@
 /** The calls of the mod to the kit's `away.mjs` (the kit owns the away state, the hard-deny rules and the log). */
-import { sharkDataDir } from '../../kit/locate'
-import type { AwayContext, AwayLogEntry, AwayStatus } from '../../../types'
+import { sharkDataDir } from './locate'
+import type { AwayContext, AwayLogEntry, AwayStatus } from '../../types'
 import type { EngineInterface as Engine } from 'claude-code'
 
 const SCRIPT = 'skills/operator/scripts/away.mjs'

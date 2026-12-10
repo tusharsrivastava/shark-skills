@@ -32,6 +32,11 @@ export const FIELDS: readonly Field[] = [
   { key: 'musicCache', label: 'Cache (MB)', group: 'music', kind: 'pick', choices: ['off', '50', '100', '200'], fallback: '200' },
   { key: 'musicView', label: 'View', group: 'music', kind: 'pick', choices: ['full', 'compact'], fallback: 'full' },
   { key: 'awayJudgeModel', label: 'Away judge model', group: 'work', kind: 'pick', choices: ['opus', 'sonnet', 'haiku'], fallback: 'opus', anyText: true },
+  { key: 'slack', label: 'Slack channel', group: 'work', kind: 'toggle', choices: ['on', 'off'], fallback: false },
+  { key: 'slackOwner', label: 'Slack owner', group: 'work', kind: 'pick', choices: [''], fallback: '', anyText: true },
+  { key: 'slackChannels', label: 'Slack channels', group: 'work', kind: 'pick', choices: [''], fallback: '', anyText: true },
+  { key: 'slackAllow', label: 'Slack allow list', group: 'work', kind: 'pick', choices: [''], fallback: '', anyText: true },
+  { key: 'slackApprovers', label: 'Slack approvers', group: 'work', kind: 'pick', choices: [''], fallback: '', anyText: true },
 ]
 
 export const asChoice = (field: Field, value: Value) => (field.kind === 'toggle' ? (value ? 'on' : 'off') : String(value))

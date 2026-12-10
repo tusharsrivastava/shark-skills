@@ -19,3 +19,6 @@ export const facts = {
 export const modeWord = () =>
   !facts.operatorOn ? 'operator off' : facts.sharkAgents > 0 ? `orchestrated · ${facts.sharkAgents}` : 'direct'
 
+
+/** The away state of this session as the mod last read it from the kit: the status line badge reads it. */
+export const away = { on: false }
