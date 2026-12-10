@@ -160,6 +160,19 @@ function isSettingsFile(path, home) {
 
 const cut = (value) => (typeof value === "string" ? value : JSON.stringify(value ?? "")).slice(0, INPUT_LIMIT);
 
+const ENTRY_RULES = [
+  [(e) => e !== null && typeof e === "object", () => "a log entry is a JSON object"],
+  [(e) => typeof e.tool === "string" && e.tool !== "", () => "a log entry needs a tool"],
+  [(e) => VERDICTS.includes(e.verdict), () => `verdict must be one of ${VERDICTS.join(", ")}`],
+  [(e) => MAKERS.includes(e.by), () => `by must be one of ${MAKERS.join(", ")}`],
+  [(e) => typeof e.reason === "string" && e.reason.startsWith(PREFIX), () => `reason must start with "${PREFIX}"`],
+];
+
+/** Throws a UsageError for the first rule that a log entry breaks. */
+function checkEntry(entry) {
+  for (const [holds, message] of ENTRY_RULES) if (!holds(entry)) throw new UsageError(message());
+}
+
 /**
  * Appends one entry to the away log.
  *
@@ -169,11 +182,7 @@ const cut = (value) => (typeof value === "string" ? value : JSON.stringify(value
  * @throws UsageError The entry has no tool, an unknown verdict or maker, or a reason without the away prefix.
  */
 export function record(root, entry, now = new Date()) {
-  if (entry === null || typeof entry !== "object") throw new UsageError("a log entry is a JSON object");
-  if (typeof entry.tool !== "string" || !entry.tool) throw new UsageError("a log entry needs a tool");
-  if (!VERDICTS.includes(entry.verdict)) throw new UsageError(`verdict must be one of ${VERDICTS.join(", ")}`);
-  if (!MAKERS.includes(entry.by)) throw new UsageError(`by must be one of ${MAKERS.join(", ")}`);
-  if (typeof entry.reason !== "string" || !entry.reason.startsWith(PREFIX)) throw new UsageError(`reason must start with "${PREFIX}"`);
+  checkEntry(entry);
   const line = {
     at: entry.at ?? now.toISOString(),
     period: entry.period ?? readState(root, now.getTime()).since ?? "",
