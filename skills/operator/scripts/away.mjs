@@ -5,7 +5,7 @@
 //
 //   away.mjs on [--until <ISO time>]   turn away mode on; print {"on":true,"since","until"?}
 //   away.mjs off                       turn it off; print the Markdown digest of the period
-//   away.mjs status [--json]           print {"on","since"?,"until"?,"counts":{allow,deny,reconsider,hard-deny,queued}}
+//   away.mjs status [--json]           print {"on","since"?,"until"?,"counts":{allow,deny,reconsider,escalate,hard-deny,queued}}
 //   away.mjs check --json              stdin {"tool","input"}; print {"hard":true,"reason"} or {"hard":false}
 //   away.mjs log                       stdin: one log entry (JSON); append it to the log
 //   away.mjs context --json            print {"ownerRules","invariants","places"} for the judge
@@ -25,8 +25,8 @@ import { isMain } from "../../code-health/scripts/main.mjs";
 export const STATE = ".shark/local/away.json";
 export const LOG = ".shark/local/away-log.jsonl";
 export const PREFIX = "Away mode is on: ";
-const VERDICTS = ["allow", "deny", "reconsider", "hard-deny"];
-const MAKERS = ["rule", "judge", "fallback"];
+const VERDICTS = ["allow", "deny", "reconsider", "escalate", "hard-deny"];
+const MAKERS = ["rule", "judge", "fallback", "owner"];
 const INPUT_LIMIT = 2000;
 
 class UsageError extends Error {}
@@ -218,7 +218,7 @@ export function entriesOf(root, since) {
 }
 
 function countsOf(entries) {
-  const counts = { allow: 0, deny: 0, reconsider: 0, "hard-deny": 0, queued: 0 };
+  const counts = { allow: 0, deny: 0, reconsider: 0, escalate: 0, "hard-deny": 0, queued: 0 };
   for (const e of entries) {
     if (e.verdict in counts) counts[e.verdict] += 1;
     if (e.queued) counts.queued += 1;
@@ -235,6 +235,8 @@ export function statusOf(root, now = Date.now()) {
 function digestOf(since, entries) {
   const counts = countsOf(entries);
   const queued = entries.filter((e) => e.queued);
+  const escalated = entries.filter((e) => e.verdict === "escalate");
+  const listing = (rows) => (rows.length ? rows.map((e) => `- ${e.at} \`${e.tool}\` \`${e.input.slice(0, 200).replaceAll("`", "'")}\`: ${e.reason}`) : ["None."]);
   return [
     `# Away mode: ${since || "no period"}`,
     "",
@@ -242,7 +244,11 @@ function digestOf(since, entries) {
     "",
     "## Queued calls",
     "",
-    ...(queued.length ? queued.map((e) => `- ${e.at} \`${e.tool}\` \`${e.input.slice(0, 200).replaceAll("`", "'")}\`: ${e.reason}`) : ["None."]),
+    ...listing(queued),
+    "",
+    "## Escalated calls",
+    "",
+    ...listing(escalated),
     "",
   ].join("\n");
 }
