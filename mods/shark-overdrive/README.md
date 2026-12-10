@@ -64,6 +64,11 @@ Code does not read a mod's options from the project or local settings, so the pa
 | `musicPlaylist` | `lofijazz:the-whole-night` | The source when the player starts: `lofijazz:the-whole-night`, or the path or URL of an `.m3u`, `.m3u8` or `.pls` file. |
 | `musicCache` | `200` | The audio cache in MB for the default playlist: `off`, `50`, `100` or `200`. |
 | `musicView` | `full` | The music part while a track plays: `full` (four rows, with the album art) or `compact` (two rows, no art). The key `z` on the board, or its button, switches it and saves the setting. |
+| `slack` | off | The Slack channel (see below): serves Slack posts in standby and sends away-mode escalations to the owner. Off: nothing changes. |
+| `slackOwner` | | The user ID of the owner: the target of the DMs and of the away-mode escalations. The owner always may answer them. |
+| `slackChannels` | | Pairs `C0123ABC=/path/to/repo`, comma-separated. `dm=/path` serves DMs to the bot. |
+| `slackAllow` | | User IDs, comma-separated, who can give work in away mode and reply to escalations. |
+| `slackApprovers` | | At most 2 user IDs, comma-separated, who can approve a triaged request. |
 
 ## Slack channel (optional)
 

@@ -11,6 +11,8 @@ export const facts = {
   music: null as null | { playlist: string; cache: string; answer: PlayerAnswer | null; frame: number },
   /** True once this copy of the mod has started the player work, from `session.start` or from its first board draw. */
   isMusicStarted: false,
+  /** The Slack channel: `off` (setting off), `up` (the server answered last), `down` (the server or the daemon did not answer). */
+  slack: 'off' as 'off' | 'up' | 'down',
   /** True once this copy of the board has checked at its first draw whether a grade runs and needs a follow. */
   isGradeFollowChecked: false,
 }

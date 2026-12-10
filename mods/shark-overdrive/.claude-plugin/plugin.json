@@ -148,6 +148,36 @@
         "compact"
       ],
       "default": "full"
+    },
+    "slack": {
+      "type": "boolean",
+      "title": "Slack channel",
+      "description": "Serve Slack posts in this session and send away-mode escalations to the owner in Slack. Needs /shark-overdrive:setup-slack and a session started with the channel flag. Off: nothing changes.",
+      "default": false
+    },
+    "slackOwner": {
+      "type": "string",
+      "title": "Slack owner",
+      "description": "The Slack user ID (U...) of the owner. The owner gets the DMs and the away-mode escalations, and is always allowed to answer them.",
+      "default": ""
+    },
+    "slackChannels": {
+      "type": "string",
+      "title": "Slack channels",
+      "description": "Comma-separated pairs of a channel ID and the repository path that it serves, for example C0123ABC=/work/app. Add dm=/work/app to serve DMs to the bot.",
+      "default": ""
+    },
+    "slackAllow": {
+      "type": "string",
+      "title": "Slack allow list",
+      "description": "Comma-separated user IDs who can give work in away mode and reply to escalations. Empty: nobody except the owner.",
+      "default": ""
+    },
+    "slackApprovers": {
+      "type": "string",
+      "title": "Slack approvers",
+      "description": "Comma-separated user IDs (at most 2) who can approve a triaged request with a reply that starts with approved.",
+      "default": ""
     }
   },
   "types": "./types/index.d.ts"

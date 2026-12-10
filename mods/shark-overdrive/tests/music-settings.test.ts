@@ -8,9 +8,9 @@ const OLD_KEYS = FIELDS.slice(0, 11).map(field => field.key)
 
 describe('B47 the music settings', () => {
   test('music fields come last and keep the keys', () => {
-    expect(FIELDS.slice(-5, -1).map(field => field.key)).toEqual(MUSIC_KEYS)
-    expect(FIELDS).toHaveLength(16)
-    expect(FIELDS.slice(-5, -1).every(field => field.group === 'music')).toBe(true)
+    expect(FIELDS.slice(11, 15).map(field => field.key)).toEqual(MUSIC_KEYS)
+    expect(FIELDS).toHaveLength(21)
+    expect(FIELDS.slice(11, 15).every(field => field.group === 'music')).toBe(true)
     expect(OLD_KEYS).toEqual(['statusLine', 'spinnerVerbs', 'tips', 'theme', 'icons', 'panesOnStartup', 'layout', 'dockSections', 'reader', 'readerShowFiles', 'renderDiagrams'])
     expect(FIELD_KEYS.slice(0, 11)).toBe('123456789ab')
     expect(FIELDS.slice(11, 15).map(field => field.key)).toEqual(MUSIC_KEYS)
@@ -18,14 +18,14 @@ describe('B47 the music settings', () => {
   })
 
   test('the fields have the pinned choices, defaults and labels', () => {
-    const [music, playlist, cache] = FIELDS.slice(-5, -1)
+    const [music, playlist, cache] = FIELDS.slice(11, 15)
     expect(music).toMatchObject({ kind: 'toggle', choices: ['on', 'off'], fallback: false, label: 'Music player' })
     expect(playlist).toMatchObject({ kind: 'pick', choices: ['lofijazz:the-whole-night'], fallback: 'lofijazz:the-whole-night', anyText: true, label: 'Playlist' })
     expect(cache).toMatchObject({ kind: 'pick', choices: ['off', '50', '100', '200'], fallback: '200', label: 'Cache (MB)' })
   })
 
   test('music view setting', () => {
-    expect(FIELDS.at(-2)).toMatchObject({ key: 'musicView', kind: 'pick', choices: ['full', 'compact'], fallback: 'full', label: 'View', group: 'music' })
+    expect(FIELDS[14]).toMatchObject({ key: 'musicView', kind: 'pick', choices: ['full', 'compact'], fallback: 'full', label: 'View', group: 'music' })
     expect(config({})).toMatchObject({ musicView: 'full' })
     expect(config({ musicView: 'compact' })).toMatchObject({ musicView: 'compact' })
     expect(config({ musicView: 'wide' })).toMatchObject({ musicView: 'full' })

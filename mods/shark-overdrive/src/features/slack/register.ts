@@ -1,0 +1,77 @@
+/**
+ * The Slack feature: it holds the raw posts of the channel server, triages them with no tools, starts approved work,
+ * and sends the owner's escalations, questions, digest and login alerts to Slack. With the setting off, it registers nothing.
+ */
+import { awayStatus } from '../away/kit'
+import { writeRouting } from '../../kit/slack'
+import { isSlackOrigin, SERVER } from '../../model/slack'
+import { facts } from '../session-facts'
+import { planChannelPrompt } from './channel'
+import { askOwner } from './owner'
+import { readSlack, slackConfig, updateSlack, type SlackConfig } from './state'
+import { tell } from './tell'
+import type { EngineInterface as Engine, On } from 'claude-code'
+
+const DONE_TOOL = new RegExp(`${SERVER}.*__done$`)
+
+async function hostName($: Engine): Promise<string> {
+  try {
+    const ran = await $.process.run(['hostname'], { timeoutMs: 3000 })
+    return ran.exitCode === 0 && ran.stdout.trim() !== '' ? ran.stdout.trim() : 'this machine'
+  } catch {
+    return 'this machine'
+  }
+}
+
+/** Writes the routing file, probes the channel server, and sets the status word. Does nothing when the setting is off. */
+export async function startSlack($: Engine) {
+  const config = slackConfig.value
+  if (config === null || !config.slack) {
+    facts.slack = 'off'
+    return
+  }
+  await writeRouting($, config)
+  await tell($, 'request', { id: 'status' })
+  $.ui.invalidate('ui.render')
+}
+
+/**
+ * Registers the Slack hooks for the session.
+ *
+ * @param on - The engine's event registrar.
+ * @param config - The Slack settings and the `awayJudgeModel`.
+ */
+export const registerSlack = (on: On, config: SlackConfig) => {
+  slackConfig.value = config
+  if (!config.slack) return
+
+  on('prompt.submit', { origin: { kind: 'channel' } }, async ($, e, next) => {
+    if (!isSlackOrigin(e.origin)) return next(e)
+    const plan = await planChannelPrompt($, e.text, (await readSlack($)).questions)
+    if ('drop' in plan) return { drop: plan.drop }
+    if (plan.request !== undefined) await updateSlack($, state => ({ ...state, request: plan.request ?? null }))
+    return next({ ...e, text: plan.text })
+  }).catch(($, e) => ({ drop: 'A Slack prompt failed in shark-overdrive and was held; see the debug log.' }))
+
+  on('tool.check', { tool: 'AskUserQuestion' }, async ($, e, next) => {
+    return (await askOwner($, e)) ?? next(e)
+  }).catch(($, e, next) => next(e))
+
+  on('tool.run', { tool: DONE_TOOL }, async ($, e, next) => {
+    const done = await next(e)
+    await updateSlack($, state => ({ ...state, request: null }))
+    return done
+  }).catch(($, e, next) => next(e))
+
+  on('command.run', { command: 'shark-away' }, async ($, e, next) => {
+    const since = e.args.trim() === 'off' ? (await awayStatus($))?.since : undefined
+    const done = await next(e)
+    if (since !== undefined) await tell($, 'post', { to: 'dm', text: done.text })
+    return done
+  }).catch(($, e, next) => next(e))
+
+  on('classic.StopFailure', async ($, e, next) => {
+    if (e.error === 'authentication_failed') await tell($, 'alert', { text: `Claude needs /login on ${await hostName($)}; work is stopped.` })
+    return next(e)
+  }).catch(($, e, next) => next(e))
+}

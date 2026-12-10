@@ -41,8 +41,10 @@ const costText = () => (costUsd === undefined ? '' : `  ${sgr(MUTED)}$${costUsd.
 
 const awayText = () => (away.on ? `  ${sgr(CORAL)}away${RESET}` : '')
 
+const slackText = () => (facts.slack === 'off' ? '' : facts.slack === 'up' ? `  ${sgr(STEEL)}slack${RESET}` : `  ${sgr(CORAL)}slack down${RESET}`)
+
 const markText = () =>
-  `${sgr(ACCENT)}▲ shark${RESET}  ${modeText()}${awayText()}  ${contextBar()}${modelText()}${costText()}`
+  `${sgr(ACCENT)}▲ shark${RESET}  ${modeText()}${awayText()}${slackText()}  ${contextBar()}${modelText()}${costText()}`
 
 let tips: string[] = []
 let tipIndex = 0

@@ -133,6 +133,9 @@ export type AwayStatus = { on: boolean; since?: string; until?: string; counts: 
 export type AwayContext = { ownerRules: string; invariants: string; places: string[]; allow?: string[] }
 export type AwayLogEntry = { at: string; period: string; agentId?: string; tool: string; input: string; verdict: Exclude<AwayVerdict, 'hard-deny'>; queued: boolean; reason: string; by: 'judge' | 'owner' }
 
+// What the Slack feature keeps: the request in work (so an escalation goes to its thread) and the question text of each escalation that asked one.
+export type SlackState = { request: string | null; questions: Record<string, string> }
+
 declare module 'claude-code' {
   interface PluginState {
     'shark-overdrive': {
@@ -142,6 +145,7 @@ declare module 'claude-code' {
       health: Shaped<Health>
       grades: Shaped<Grades>
       reading: Shaped<Reading>
+      slack: Shaped<SlackState>
     }
   }
 }
