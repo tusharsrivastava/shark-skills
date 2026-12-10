@@ -6,6 +6,16 @@
       "id": "a53ca1f69193",
       "reason": "A rule test case on purpose: the ruleid line that sec-unsafe-deserialize must flag (rules/cases, excluded from analyze:full).",
       "at": "2026-12-04T12:43:35.048Z"
+    },
+    {
+      "id": "1594244fd036",
+      "reason": "startDaemon holds the daemon's shared state in one closure; ccn is 5 after the refactor (3b44b89..a9099b4); fewer lines need a context-object redesign, tracked as a backlog task",
+      "at": "2026-12-10T14:06:26.694Z"
+    },
+    {
+      "id": "75116f421c85",
+      "reason": "startDaemon 95 lines after the role op (was 93, accepted as 1594244fd036); same cause and backlog task T-20261210-013e",
+      "at": "2026-12-10T15:43:35.462Z"
     }
   ]
 }
