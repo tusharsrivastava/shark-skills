@@ -9,7 +9,7 @@ describe('away mode judge', () => {
     const fake = away(on, () => say('allow', 'The folder is scratch space.'))
     await $.session.start(START)
     await $.tool.call({ ...SCRATCH_RM })
-    const done = await $.tool.run({ ...SCRATCH_RM, tool_use_id: fake.runIds[0] })
+    const done = await $.tool.run({ ...SCRATCH_RM, tool_use_id: fake.runIds[0] ?? '' })
     expect(done.context).toEqual([`${PREFIX}the judge allowed this call: The folder is scratch space.`])
     expect(fake.entries).toHaveLength(1)
     expect(fake.entries[0]).toMatchObject({ verdict: 'allow', by: 'judge', queued: false, tool: 'Bash', period: '2026-12-10T20:00:00.000Z' })
@@ -30,6 +30,16 @@ describe('away mode judge', () => {
     expect(done.isError).toBe(true)
     expect(done.text).toContain(`${PREFIX}the judge denied this call: Use /tmp/scratch instead.`)
     expect(fake.entries[0]).toMatchObject({ verdict: 'deny', queued: false, by: 'judge' })
+  })
+
+  test('the log entry has the kit contract shape: input as text cut to 2000 characters', async ($, on) => {
+    const fake = away(on, () => say('deny', 'no'))
+    await $.session.start(START)
+    await $.tool.call({ tool: 'Bash', command: `echo ${'a'.repeat(3000)}` })
+    const entry = fake.entries[0] ?? {}
+    expect(Object.keys(entry).sort()).toEqual(['at', 'by', 'input', 'period', 'queued', 'reason', 'tool', 'verdict'])
+    expect(typeof entry.input).toBe('string')
+    expect(String(entry.input)).toHaveLength(2000)
   })
 
   test('B9 judge prompt holds places and loop messages', async ($, on) => {
@@ -69,7 +79,7 @@ describe('away mode judge', () => {
     await $.session.start(START)
     await $.tool.call({ ...SCRATCH_RM })
     await $.tool.call({ ...SCRATCH_RM })
-    const second = await $.tool.run({ ...SCRATCH_RM, tool_use_id: fake.runIds.at(-1) })
+    const second = await $.tool.run({ ...SCRATCH_RM, tool_use_id: fake.runIds.at(-1) ?? '' })
     expect(second.context).toEqual([`${PREFIX}the judge allowed this call: Now clear.`])
     expect(fake.prompts[1]).toContain('Why this folder')
     expect(fake.prompts[1]).toContain('It is the build output.')

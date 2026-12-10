@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'claude-code/testing'
+import { describe, expect, test, type TestBody } from 'claude-code/testing'
 import { away, say } from './away-harness'
 
 const START = { cwd: '/w', surface: 'terminal', isInteractive: true } as const
@@ -7,13 +7,13 @@ const STATUS = { plugin: 'shark-overdrive', component: 'StatusLine', requestId: 
 
 /** Draws the status line once and gives its text. The `ui.render` hook beneath the mod is set by `watchStatus`. */
 const shown = { text: '' }
-const watchStatus = (on: Parameters<Parameters<typeof test>[1]>[1]) =>
+const watchStatus = (on: Parameters<TestBody>[1]) =>
   on('ui.render', { component: 'StatusLine' }, ($, e) => {
     shown.text = String(e.props.text)
     const { Text } = $.ui.resolve(e)
     return <Text>ok</Text>
   })
-async function badge($: Parameters<Parameters<typeof test>[1]>[0]) {
+async function badge($: Parameters<TestBody>[0]) {
   await (await $.ui.mount({ ...STATUS })).unmount()
   return shown.text
 }

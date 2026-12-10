@@ -6,7 +6,7 @@ type Use = Parameters<typeof mock.clock>[0]
 export const AWAY_SCRIPT = '/kit/skills/operator/scripts/away.mjs'
 export const SINCE = '2026-12-10T20:00:00.000Z'
 export const COUNTS = { allow: 2, deny: 1, reconsider: 0, 'hard-deny': 3, queued: 1 }
-export const CONTEXT = { ownerRules: 'OWNER-RULES-TEXT', invariants: 'INVARIANTS-TEXT', places: ['/w', '/tmp/scratch'], allow: ['Bash(git push origin scratch-*)'] }
+export const CONTEXT = { ownerRules: 'OWNER-RULES-TEXT', invariants: 'INVARIANTS-TEXT', places: ['/w', '/tmp/scratch'], allow: ['git push origin scratch-*'] }
 export const SCRATCH_RM = { tool: 'Bash', command: 'rm -rf /tmp/scratch/x' } as const
 
 type Message = { role: 'user' | 'assistant'; text: string; toolUses: never[] }
