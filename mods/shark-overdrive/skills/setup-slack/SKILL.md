@@ -89,9 +89,9 @@ Expected: `<ID> member`. Keep the channel ID (it starts with `C` or `G`).
 Fallback: ask the user for the channel ID. Open the channel, choose its name, then About. The ID is at the bottom.
 Run `channel <ID>` instead. It checks membership with the scopes that the app already has.
 
-## Step 6. Get the member ID of the user
+## Step 6. Get the member ID of the owner
 
-Tell the user: in Slack, open your profile. Choose More (the three dots), then Copy member ID.
+Tell the user: in Slack, open your own profile. Choose More (the three dots), then Copy member ID.
 The ID starts with `U`. It is not a secret. The user can paste it in the chat.
 
 Check: the ID matches `U` followed by capital letters and digits.
@@ -104,11 +104,12 @@ The settings:
 | Setting | Value |
 | --- | --- |
 | `slack` | `on` |
+| `slackOwner` | Your own member ID from step 6. Set this first. Direct messages, away escalations and login alerts go to this person. An empty `slackOwner` turns the direct message features off. |
 | `slackChannels` | `<channel ID>=<absolute path of the repository>`. Add `dm` to use the direct message with the bot. |
-| `slackAllow` | The member IDs that the bot accepts. An empty list accepts nobody. Add the ID from step 6. |
-| `slackApprovers` | The member IDs that can approve. At most 2. Away escalations go to the direct message of the owner. |
+| `slackAllow` | The member IDs that the bot accepts. An empty list accepts nobody. The order means nothing. Add the ID from step 6, and the IDs of other people the bot accepts. |
+| `slackApprovers` | The member IDs that can approve. At most 2. |
 
-Check: ask the user to read back the four values (IDs and paths only). Check that `slackAllow` is not empty.
+Check: ask the user to read back the five values (IDs and paths only). Check that `slackOwner` is set (one ID) and that `slackAllow` is not empty.
 
 ## Step 8. Start Claude Code with the channel
 
@@ -131,7 +132,7 @@ The message must arrive in the session as a channel notification.
 Tell the user to run `/shark-away status`.
 
 Check: the output shows that away mode can be turned on. When away mode is on, a request that needs the owner goes to the
-owner's direct message in Slack.
+direct message of `slackOwner` in Slack.
 
 ## Done
 
