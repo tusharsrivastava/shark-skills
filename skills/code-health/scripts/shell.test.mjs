@@ -256,10 +256,11 @@ describe("odd characters", () => {
 describe("cost", () => {
   test("a long command is read in linear time", () => {
     for (const c of ["(".repeat(5000), "$(".repeat(2000), "((".repeat(3000), "cat <<E\n".repeat(3000), "`".repeat(9999), "if ".repeat(9999), "for x in a; do cd b; ".repeat(2000), "a ".repeat(50000)]) {
-      const start = Date.now();
-      read(c);
-      withoutHeredocs(c);
-      assert.ok(Date.now() - start < 1000, c.slice(0, 20));
+      const ms = fastest(() => {
+        read(c);
+        withoutHeredocs(c);
+      }, 3);
+      assert.ok(ms < 1000, `${c.slice(0, 20)}: ${ms.toFixed(0)} ms (fastest of 3 runs)`);
     }
   });
 });
@@ -293,10 +294,11 @@ const shapesOf = (n) => ({
 const LONG_SHAPES = shapesOf(LONG);
 const SHORT_SHAPES = shapesOf(SHORT);
 
-/** The fastest of three runs in ms: the least load noise. */
-function fastest(run) {
+/** The fastest of `runs` runs in ms, after one warm-up run: load only adds time, so the minimum is the least noise. */
+function fastest(run, runs = 5) {
+  run();
   let best = Infinity;
-  for (let i = 0; i < 3; i++) {
+  for (let i = 0; i < runs; i++) {
     const start = performance.now();
     run();
     best = Math.min(best, performance.now() - start);
@@ -308,15 +310,14 @@ function fastest(run) {
 // characters takes about 5 times as long when the reader is linear, and about 25 times when it is quadratic.
 const MAX_RATIO = 12;
 const FLOOR_MS = 2;
-// Noise makes one ratio too high (14.4 for a linear shape on a CI runner, 2026-12-03); a quadratic reader is high in each try.
+// Noise made one ratio too high (14.4 for a linear shape on a CI runner, 2026-12-03); the fuzz test below tries again.
 const TRIES = 3;
 
 describe("the reader takes linear time", () => {
   for (const name of Object.keys(LONG_SHAPES)) {
     const grows = (run) => {
-      const ratioOnce = () => fastest(() => run(LONG_SHAPES[name])) / Math.max(fastest(() => run(SHORT_SHAPES[name])), FLOOR_MS);
-      const ratio = Math.min(...Array.from({ length: TRIES }, ratioOnce));
-      assert.ok(ratio < MAX_RATIO, `${name}: ${LONG} characters took ${ratio.toFixed(1)} times as long as ${SHORT} (lowest of ${TRIES} tries)`);
+      const ratio = fastest(() => run(LONG_SHAPES[name])) / Math.max(fastest(() => run(SHORT_SHAPES[name])), FLOOR_MS);
+      assert.ok(ratio < MAX_RATIO, `${name}: ${LONG} characters took ${ratio.toFixed(1)} times as long as ${SHORT} (fastest of 5 runs each)`);
     };
     test(`${name}: ${LONG} characters take at most ${MAX_RATIO} times as long as ${SHORT}`, () =>
       grows((command) => {
