@@ -48,7 +48,7 @@ import { openTasks, readTasks, releaseOf, TASKS_STORE, taskText } from "./task-s
 import { nextVersion, shipState } from "./ship.mjs";
 import { COMPLEXITY_DEFAULTS, isBlocking, isWorse, metricsOf } from "./limits.mjs";
 import { scanMarkers } from "./markers.mjs";
-import { cells, findRoot, isNoneRow, projectFile, projectText, readCommands, repositories, sectionOf, unquote } from "./project.mjs";
+import { cells, findRoot, isNoneRow, LOCAL_FILES, projectFile, projectText, readCommands, repositories, sectionOf, unquote } from "./project.mjs";
 import { readReviewed, recordReviewed, reviewState, signatures } from "./reviewed.mjs";
 import { HAS_GROUPS, shq, WATCHER } from "./shell-group.mjs";
 import { stepsOf } from "./shell.mjs";
@@ -74,10 +74,8 @@ export const DEFAULT_BUDGETS = {
   "hook.grade": "on",
   ...DEFAULT_GRADE_BUDGETS,
 };
-// A file of this machine, not committed: its `## Commands` rows and `## Quality budgets` win, key by key, over the
-// project file's. For a repository whose project file is shared text (a template), or a person who tries rows first.
-// This machine's rows and budgets: .shark/local/ (shark:init adds it to .gitignore), then the older names.
-export const LOCAL_FILES = [".shark/local/AGENTS.md", "AGENTS.local.md", "CLAUDE.local.md"];
+// The file of this machine: its `## Commands` rows and `## Quality budgets` win, key by key (LOCAL_FILES of project.mjs).
+export { LOCAL_FILES };
 const DIGEST_CHARS = 1500;
 const MESSAGE_CHARS = 120;
 
