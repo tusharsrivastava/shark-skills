@@ -57,6 +57,50 @@ export function readKeychainToken(kind) {
 const tsAfter = (a, b) => BigInt(a.replace('.', '')) > BigInt(b.replace('.', ''))
 
 /**
+ * @param {NonNullable<Parameters<typeof startDaemon>[0]>} options - The options of `startDaemon`.
+ * @returns The settings of `startDaemon` with each unset option at its default.
+ */
+async function withDefaults(options) {
+  return {
+    home: options.home ?? slackHome(),
+    slackBase: options.slackBase ?? SLACK_API,
+    readToken: options.readToken ?? readKeychainToken,
+    WebSocketImpl: options.WebSocketImpl ?? WebSocket,
+    now: options.now ?? Date.now,
+    sweepMs: options.sweepMs ?? 5_000,
+    idleExitMs: options.idleExitMs ?? IDLE_EXIT_MS,
+    onExit: options.onExit ?? (() => process.exit(0)),
+    threads: options.threads ?? (await import('./threads.mjs')),
+  }
+}
+
+/**
+ * @param {string} logPath - The log file.
+ * @param {() => number} now - The clock in milliseconds.
+ * @param {string[]} secrets - The tokens to hide. The caller adds to it later.
+ * @returns A function that appends one JSON line. It cuts `text` fields and hides each secret.
+ */
+function createLogger(logPath, now, secrets) {
+  /** @param {string} event @param {Record<string, unknown>} [fields] */
+  return (event, fields = {}) => {
+    const cut = Object.fromEntries(
+      Object.entries(fields).map(([k, v]) => [k, k === 'text' && typeof v === 'string' ? v.slice(0, LOG_TEXT_MAX) : v]),
+    )
+    let line = JSON.stringify({ at: new Date(now()).toISOString(), event, ...cut })
+    for (const s of secrets) line = line.split(s).join('[token]')
+    appendFileSync(logPath, `${line}\n`, { mode: 0o600 })
+  }
+}
+
+/** @param {import('node:net').Server} server @param {string} sockPath */
+function listenOn(server, sockPath) {
+  return new Promise((resolve, reject) => {
+    server.once('error', reject)
+    server.listen(sockPath, () => resolve(undefined))
+  })
+}
+
+/**
  * Starts the daemon: the socket server and the Slack connection.
  *
  * @param {object} [options] - Injection points. Tests set all of them.
@@ -76,18 +120,10 @@ const tsAfter = (a, b) => BigInt(a.replace('.', '')) > BigInt(b.replace('.', '')
  * @throws An `already-running` error when a live daemon holds the socket.
  */
 export async function startDaemon(options = {}) {
-  const home = options.home ?? slackHome()
-  const slackBase = options.slackBase ?? SLACK_API
-  const readToken = options.readToken ?? readKeychainToken
+  const { home, slackBase, readToken, WebSocketImpl, now, sweepMs, idleExitMs, onExit, threads } = await withDefaults(options)
   /** @type {Routing} */
   let helloRouting = { channels: {}, owner: '', allow: [], approvers: [] }
   const getRouting = options.getRouting ?? (() => helloRouting)
-  const WebSocketImpl = options.WebSocketImpl ?? WebSocket
-  const now = options.now ?? Date.now
-  const sweepMs = options.sweepMs ?? 5_000
-  const idleExitMs = options.idleExitMs ?? IDLE_EXIT_MS
-  const onExit = options.onExit ?? (() => process.exit(0))
-  const threads = options.threads ?? (await import('./threads.mjs'))
   const sockPath = join(home, 'daemon.sock')
   const logPath = join(home, 'daemon.log')
 
@@ -98,15 +134,7 @@ export async function startDaemon(options = {}) {
 
   /** @type {string[]} */
   const secrets = []
-  /** @param {string} event @param {Record<string, unknown>} [fields] */
-  const log = (event, fields = {}) => {
-    const cut = Object.fromEntries(
-      Object.entries(fields).map(([k, v]) => [k, k === 'text' && typeof v === 'string' ? v.slice(0, LOG_TEXT_MAX) : v]),
-    )
-    let line = JSON.stringify({ at: new Date(now()).toISOString(), event, ...cut })
-    for (const s of secrets) line = line.split(s).join('[token]')
-    appendFileSync(logPath, `${line}\n`, { mode: 0o600 })
-  }
+  const log = createLogger(logPath, now, secrets)
 
   /** @type {Map<string, Session>} */
   const sessions = new Map()
@@ -246,19 +274,42 @@ export async function startDaemon(options = {}) {
     const state = threads.fold(store)
     const holder = state.requests[result.request ?? result.id] ?? state.escalations[result.escalation ?? result.id]
     log('slack.reply', { channel: event.channel, kind: result.kind, target: holder?.id })
-    if (result.kind === 'not-approver') return postQuietly(event.channel, event.thread_ts, 'Only an approver can approve.')
-    if (result.kind === 'approved') {
-      await postQuietly(event.channel, event.thread_ts, `Approved by <@${event.user}>. Working.`)
-      const target = sessionOfRepo(holder?.repo)
-      return target && pushTo(target, { ...result, push: 'approved', channel: event.channel, thread: event.thread_ts })
-    }
-    if (result.kind === 'retriage') {
-      const target = sessionOfRepo(holder?.repo)
-      return target && pushTo(target, { ...result, ...reply, push: 'reply' })
-    }
-    if (result.kind !== 'direction' && result.kind !== 'granted') return
+    const handler = replyHandlers[result.kind]
+    return handler?.({ event, reply, result, holder })
+  }
+
+  /** @typedef {{ event: any, reply: any, result: any, holder: any }} ReplyCase */
+
+  /** @param {ReplyCase} c */
+  function replyNotApprover({ event }) {
+    return postQuietly(event.channel, event.thread_ts, 'Only an approver can approve.')
+  }
+
+  /** @param {ReplyCase} c */
+  async function replyApproved({ event, result, holder }) {
+    await postQuietly(event.channel, event.thread_ts, `Approved by <@${event.user}>. Working.`)
+    const target = sessionOfRepo(holder?.repo)
+    return target && pushTo(target, { ...result, push: 'approved', channel: event.channel, thread: event.thread_ts })
+  }
+
+  /** @param {ReplyCase} c */
+  function replyRetriage({ reply, result, holder }) {
+    const target = sessionOfRepo(holder?.repo)
+    return target && pushTo(target, { ...result, ...reply, push: 'reply' })
+  }
+
+  /** @param {ReplyCase} c */
+  function replyForward({ event, reply, result, holder }) {
     if (result.sessionGone) return postQuietly(event.channel, event.thread_ts, NO_WORKER_NOTICE)
     if (holder?.claimedBy) pushTo(holder.claimedBy, { ...result, ...reply, push: 'reply' })
+  }
+
+  const replyHandlers = {
+    'not-approver': replyNotApprover,
+    approved: replyApproved,
+    retriage: replyRetriage,
+    direction: replyForward,
+    granted: replyForward,
   }
 
   /** @param {string} channel @param {boolean} isDm */
@@ -557,10 +608,7 @@ export async function startDaemon(options = {}) {
 
   await clearStaleSock(sockPath)
   const server = createServer(onConnection)
-  await new Promise((resolve, reject) => {
-    server.once('error', reject)
-    server.listen(sockPath, () => resolve(undefined))
-  })
+  await listenOn(server, sockPath)
   chmodSync(sockPath, 0o600)
   const sweepTimer = setInterval(sweep, sweepMs)
   log('daemon.start', { sock: sockPath, version: VERSION })
