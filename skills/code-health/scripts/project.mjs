@@ -7,6 +7,11 @@
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 
+// A file of this machine, not committed: its rows win, key by key, over the project file's. For a repository whose
+// project file is shared text (a template), or a person who tries rows first. This machine's rows: .shark/local/
+// (shark:init adds it to .gitignore), then the older names.
+export const LOCAL_FILES = [".shark/local/AGENTS.md", "AGENTS.local.md", "CLAUDE.local.md"];
+
 /** The project files at the root, the first one first. */
 export const ROOT_FILES = ["CLAUDE.md", "AGENTS.md"];
 /** All project files; `.claude/CLAUDE.md` comes last and does not count for the secrets guard. */
@@ -77,6 +82,11 @@ function firstTable(body) {
   const rest = lines.slice(start + 1);
   const end = rest.indexOf(null);
   return (end === -1 ? rest : rest.slice(0, end)).filter((row) => row.length > 1);
+}
+
+/** The rows of the `Key | Value` table of a section as { key: value }, the cell text without its backticks. */
+export function keyValueRows(text, name) {
+  return Object.fromEntries(firstTable(sectionOf(text, name) ?? "").map(([key, value]) => [unquote(key), unquote(value)]));
 }
 
 /** The commands of one cell: its code spans, or its text; a `&&` makes two. */

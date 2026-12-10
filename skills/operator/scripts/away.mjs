@@ -16,10 +16,10 @@
 //
 // Exit codes: 0 done; 2 usage error or a bad log entry.
 import { execFileSync } from "node:child_process";
-import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
-import { findRoot, findWorkspace, projectSection, projectText, repositories } from "../../code-health/scripts/project.mjs";
+import { findRoot, findWorkspace, hasPlaceholder, keyValueRows, LOCAL_FILES, projectSection, projectText, repositories, unquote } from "../../code-health/scripts/project.mjs";
 import { isMain } from "../../code-health/scripts/main.mjs";
 
 export const STATE = ".shark/local/away.json";
@@ -33,17 +33,17 @@ class UsageError extends Error {}
 
 export const REASONS = {
   push: `${PREFIX}push and publish wait for the owner; queued.`,
+  force: `${PREFIX}force push waits for the owner; queued.`,
   settings: `${PREFIX}permission settings change only with the owner; queued.`,
   ask: `${PREFIX}the owner cannot answer. Take your recommended option, record it as taken by default (decisions.mjs ask --default), and continue.`,
   plan: `${PREFIX}nobody can approve the plan. Write it to a file, then continue with work that needs no approval.`,
   fallback: `${PREFIX}no judge is loaded, so this call waits for the owner; queued. Continue with other work.`,
 };
 
-const SEGMENT_START = String.raw`(?:^|[;&|(\n])\s*(?:\w+=\S*\s+)*(?:sudo\s+)?`;
+const PREFIX_WORDS = /^(?:\w+=\S*\s+|sudo\s+)*/;
 const GIT_OPTIONS = String.raw`(?:-\S+\s+(?:[^\s-]\S*\s+)?)*`;
-const PUSH_FAMILY = new RegExp(
-  `${SEGMENT_START}(?:git\\s+${GIT_OPTIONS}push\\b|gh\\s+pr\\s+merge\\b|gh\\s+release\\s+create\\b|npm\\s+publish\\b)`,
-);
+const PUSH_FAMILY = new RegExp(`^(?:git\\s+${GIT_OPTIONS}push\\b|gh\\s+pr\\s+merge\\b|gh\\s+release\\s+create\\b|npm\\s+publish\\b)`);
+const FORCE_PUSH = /\s(?:-f|--force(?:-with-lease)?(?:=\S*)?|\+\S+)(?=\s|$)/;
 const FILE_TOOLS = { Edit: "file_path", MultiEdit: "file_path", Write: "file_path", NotebookEdit: "notebook_path" };
 const SETTINGS_FILES = ["settings.json", "settings.local.json"];
 
@@ -111,14 +111,46 @@ export function turnOn(root, until, now = new Date()) {
   return state;
 }
 
+/**
+ * The command patterns of the owner's exceptions: the `allow` row of `## Away mode`. A row of the local file wins.
+ *
+ * @param root - The project root.
+ * @returns The patterns, in order. A missing section, a `none` value or a placeholder gives an empty list.
+ */
+export function readAllow(root) {
+  const localFile = LOCAL_FILES.find((name) => existsSync(join(root, name)));
+  const read = (name) => keyValueRows(readFileSync(join(root, name), "utf8"), "Away mode");
+  let rows = {};
+  try {
+    rows = { ...keyValueRows(projectText(root), "Away mode"), ...(localFile ? read(localFile) : {}) };
+  } catch (e) {
+    process.stderr.write(`shark away.rows_unreadable: ${root}: ${e.message}\n`);
+  }
+  const value = rows.allow ?? "";
+  return /^none$/i.test(value) || hasPlaceholder(value) ? [] : value.split(";").map((p) => unquote(p.trim())).filter(Boolean);
+}
+
+const matchesPattern = (words, pattern) => {
+  const wanted = pattern.split(/\s+/);
+  return words.length >= wanted.length && wanted.every((w, i) => w === "*" || w === words[i]);
+};
+
 /** The decision of the hard-deny rules for one call: `{ hard: true, reason }` or `{ hard: false }`. */
-export function checkCall({ tool, input }, home = homedir()) {
+export function checkCall({ tool, input }, { home = homedir(), allow = [] } = {}) {
   if (tool === "AskUserQuestion") return { hard: true, reason: REASONS.ask };
   if (tool === "ExitPlanMode") return { hard: true, reason: REASONS.plan };
-  if (tool === "Bash" && PUSH_FAMILY.test(String(input?.command ?? ""))) return { hard: true, reason: REASONS.push };
+  if (tool === "Bash") return checkCommand(String(input?.command ?? ""), allow);
   const path = input?.[FILE_TOOLS[tool]];
   if (typeof path === "string" && isSettingsFile(path, home)) return { hard: true, reason: REASONS.settings };
   return { hard: false };
+}
+
+function checkCommand(command, allow) {
+  const parts = command.split(/[;&|\n]+/).map((part) => part.replace(/^[\s(]+/, "").replace(PREFIX_WORDS, ""));
+  const pushes = parts.filter((part) => PUSH_FAMILY.test(part));
+  if (pushes.some((part) => /^git\b/.test(part) && FORCE_PUSH.test(part))) return { hard: true, reason: REASONS.force };
+  const open = pushes.filter((part) => !allow.some((pattern) => matchesPattern(part.split(/\s+/), pattern)));
+  return open.length ? { hard: true, reason: REASONS.push } : { hard: false };
 }
 
 function isSettingsFile(path, home) {
@@ -229,7 +261,7 @@ export function contextOf(root, env = process.env) {
   const workspace = findWorkspace(root);
   const members = workspace ? repositories(projectText(workspace), workspace).map((r) => r.path) : [];
   const places = [root, ...gitWorktrees(root), ...members, ...(env.CLAUDE_SCRATCHPAD ? [env.CLAUDE_SCRATCHPAD] : []), tmpdir()];
-  return { ownerRules: section("Owner rules"), invariants: section("Invariants"), places: [...new Set(places.filter(isAbsolute))] };
+  return { ownerRules: section("Owner rules"), invariants: section("Invariants"), allow: readAllow(root), places: [...new Set(places.filter(isAbsolute))] };
 }
 
 function flag(args, name) {
@@ -268,7 +300,7 @@ export function run(args, root) {
     }
     case "check": {
       const call = parseStdin("check");
-      return json(checkCall({ tool: call?.tool, input: call?.input }));
+      return json(checkCall({ tool: call?.tool, input: call?.input }, { allow: readAllow(root) }));
     }
     case "log":
       record(root, parseStdin("log"));

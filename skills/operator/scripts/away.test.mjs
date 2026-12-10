@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { after, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
 
@@ -13,7 +13,10 @@ function repo(files = {}) {
   const dir = mkdtempSync(join(tmpdir(), "shark-away-"));
   dirs.push(dir);
   mkdirSync(join(dir, ".git"));
-  for (const [name, text] of Object.entries(files)) writeFileSync(join(dir, name), text);
+  for (const [name, text] of Object.entries(files)) {
+    mkdirSync(dirname(join(dir, name)), { recursive: true });
+    writeFileSync(join(dir, name), text);
+  }
   return dir;
 }
 
@@ -86,7 +89,7 @@ describe("state", () => {
 describe("check", () => {
   const check = (dir, tool, input) => json(dir, ["check", "--json"], JSON.stringify({ tool, input }));
 
-  for (const command of ["git push origin next", "git push -f", "git -C x push", "gh pr merge 5", "gh release create v1", "npm publish", "cd x && git push", "FOO=1 npm publish"]) {
+  for (const command of ["git push origin next", "git -C x push", "gh pr merge 5", "gh release create v1", "npm publish", "cd x && git push", "FOO=1 npm publish"]) {
     test(`away on: push family hard denied: ${command}`, () => {
       const r = check(repo(), "Bash", { command });
       assert.deepEqual(r, { hard: true, reason: "Away mode is on: push and publish wait for the owner; queued." });
@@ -122,6 +125,70 @@ describe("check", () => {
 
   test("a bad check input is a usage error", () => {
     assert.equal(away(repo(), ["check", "--json"], "nope").status, 2);
+  });
+});
+
+describe("exceptions of ## Away mode", () => {
+  const section = (value) => `# x\n\n## Away mode\n\n| Key | Value |\n| --- | --- |\n| allow | ${value} |\n\n## Other\n\nz\n`;
+  const check = (dir, command) => json(dir, ["check", "--json"], JSON.stringify({ tool: "Bash", input: { command } }));
+  const PUSH = "Away mode is on: push and publish wait for the owner; queued.";
+  const FORCE = "Away mode is on: force push waits for the owner; queued.";
+
+  test("away exception lifts the push hard deny", () => {
+    const dir = repo({ "AGENTS.md": section("`git push origin next; gh pr merge *`") });
+    assert.deepEqual(check(dir, "git push origin next"), { hard: false });
+    assert.deepEqual(check(dir, "cd x && git push origin next"), { hard: false });
+    assert.deepEqual(check(dir, "gh pr merge 3 --squash"), { hard: false });
+  });
+
+  test("away exception does not cover another branch", () => {
+    const dir = repo({ "AGENTS.md": section("git push origin next; gh pr merge *") });
+    assert.deepEqual(check(dir, "git push origin main"), { hard: true, reason: PUSH });
+    assert.deepEqual(check(dir, "git push origin next && git push origin main"), { hard: true, reason: PUSH });
+    assert.deepEqual(check(dir, "gh pr merge"), { hard: true, reason: PUSH });
+    assert.deepEqual(check(dir, "npm publish"), { hard: true, reason: PUSH });
+  });
+
+  test("away exception never covers force push", () => {
+    const dir = repo({ "AGENTS.md": section("git push origin next; git push *") });
+    for (const command of ["git push origin next --force", "git push -f origin next", "git push origin next --force-with-lease", "git push origin next --force-with-lease=next", "git push origin +next"]) {
+      assert.deepEqual(check(dir, command), { hard: true, reason: FORCE }, command);
+    }
+  });
+
+  test("away force push has its own reason without a section", () => {
+    assert.equal(check(repo(), "git push -f").reason, FORCE);
+  });
+
+  test("away local allow row wins", () => {
+    const dir = repo({ "AGENTS.md": section("gh pr merge *"), ".shark/local/AGENTS.md": section("git push origin next") });
+    assert.deepEqual(check(dir, "git push origin next"), { hard: false });
+    assert.deepEqual(check(dir, "gh pr merge 3"), { hard: true, reason: PUSH });
+  });
+
+  test("away no section keeps full list", () => {
+    const dir = repo({ "AGENTS.md": "# x\n\n## Owner rules\n\nz\n" });
+    assert.equal(check(dir, "git push origin next").reason, PUSH);
+    assert.equal(json(dir, ["check", "--json"], JSON.stringify({ tool: "Edit", input: { file_path: ".claude/settings.json" } })).hard, true);
+  });
+
+  test("away placeholder or none value gives no exception", () => {
+    for (const value of ["`<command patterns split by ;>`", "none"]) {
+      assert.equal(check(repo({ "AGENTS.md": section(value) }), "git push origin next").hard, true, value);
+    }
+  });
+
+  test("away exception never covers settings or questions", () => {
+    const dir = repo({ "AGENTS.md": section("Edit .claude/settings.json; AskUserQuestion; ExitPlanMode; *") });
+    assert.equal(json(dir, ["check", "--json"], JSON.stringify({ tool: "Edit", input: { file_path: ".claude/settings.json" } })).hard, true);
+    assert.equal(json(dir, ["check", "--json"], JSON.stringify({ tool: "AskUserQuestion", input: {} })).hard, true);
+    assert.equal(json(dir, ["check", "--json"], JSON.stringify({ tool: "ExitPlanMode", input: {} })).hard, true);
+  });
+
+  test("away context lists exceptions", () => {
+    const dir = repo({ "AGENTS.md": section("git push origin next; gh pr create") });
+    assert.deepEqual(json(dir, ["context", "--json"]).allow, ["git push origin next", "gh pr create"]);
+    assert.deepEqual(json(repo(), ["context", "--json"]).allow, []);
   });
 });
 

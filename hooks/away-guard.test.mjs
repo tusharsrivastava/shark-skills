@@ -44,6 +44,16 @@ describe("PreToolUse", () => {
     assert.match(line.input, /git push origin next/);
   });
 
+  test("away exception lifts the push hard deny in the hook, force push stays denied", () => {
+    const dir = repo();
+    writeFileSync(join(dir, "AGENTS.md"), "## Away mode\n\n| Key | Value |\n| --- | --- |\n| allow | `git push origin next` |\n");
+    const ok = pre(dir, "Bash", { command: "git push origin next" });
+    assert.deepEqual([ok.status, ok.out], [0, ""]);
+    const force = pre(dir, "Bash", { command: "git push origin next --force" });
+    assert.equal(force.json.hookSpecificOutput.permissionDecisionReason, "Away mode is on: force push waits for the owner; queued.");
+    assert.equal(logLines(dir)[0].queued, true);
+  });
+
   test("away on: plain command passes the guard", () => {
     const dir = repo();
     const r = pre(dir, "Bash", { command: "git status" });

@@ -154,6 +154,23 @@ Examples (keep the ones that apply):
 | Deploy | `<who deploys, and the restart order>` |
 | Approvals | `<new permissions, new runtime dependencies, business-rule changes>` |
 
+## Away mode
+
+> Optional. While away mode is on (`away.mjs on`), the shark away guard refuses `git push`, `gh pr merge`,
+> `gh release create` and `npm publish`. Name here the commands that stay allowed. Delete the section to keep the
+> full list. Force push, permission settings files, questions and plan approval never have an exception. A row in
+> `.shark/local/AGENTS.md` wins over this row.
+
+| Key | Value |
+| --- | --- |
+| `allow` | `<command patterns split by ;>` |
+
+Example (`*` is one word; a pattern matches the start of a command, and the rest of the command may follow):
+
+| Key | Value |
+| --- | --- |
+| `allow` | `git push origin next; gh pr create` |
+
 ## Session harness
 
 > The one skill that runs first in each session. Keep exactly one start rule in this file. If the project already

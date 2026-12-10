@@ -4,7 +4,7 @@
  * denies each permission prompt that no judge answered (PermissionRequest), so no call waits for a person.
  * With away mode off, it prints nothing and exits 0. A fault of its own never blocks a call.
  */
-import { checkCall, readState, record, REASONS, rootOf } from "../skills/operator/scripts/away.mjs";
+import { checkCall, readAllow, readState, record, REASONS, rootOf } from "../skills/operator/scripts/away.mjs";
 import { isMain } from "../skills/code-health/scripts/main.mjs";
 
 /**
@@ -22,9 +22,9 @@ export function decide(input, root) {
     record(root, { ...base, verdict: "deny", queued: true, reason: REASONS.fallback, by: "fallback" });
     return { hookSpecificOutput: { hookEventName: "PermissionRequest", decision: { behavior: "deny", message: REASONS.fallback } } };
   }
-  const answer = checkCall(call);
+  const answer = checkCall(call, { allow: readAllow(root) });
   if (!answer.hard) return null;
-  const queued = answer.reason === REASONS.push || answer.reason === REASONS.settings;
+  const queued = ![REASONS.ask, REASONS.plan].includes(answer.reason);
   record(root, { ...base, verdict: "hard-deny", queued, reason: answer.reason, by: "rule" });
   return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: answer.reason } };
 }
