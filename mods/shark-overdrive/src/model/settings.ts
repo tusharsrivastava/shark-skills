@@ -27,6 +27,7 @@ export const FIELDS: readonly Field[] = [
   { key: 'reader', label: 'Document reader', group: 'work', kind: 'pick', choices: ['auto', 'typeset', 'text'], fallback: 'auto' },
   { key: 'readerShowFiles', label: 'Show files in it', group: 'work', kind: 'toggle', choices: ['on', 'off'], fallback: true },
   { key: 'renderDiagrams', label: 'Draw diagrams', group: 'work', kind: 'toggle', choices: ['on', 'off'], fallback: true },
+  { key: 'awayJudgeModel', label: 'Away judge model', group: 'work', kind: 'pick', choices: ['sonnet', 'opus', 'haiku'], fallback: 'sonnet', anyText: true },
   { key: 'music', label: 'Music player', group: 'music', kind: 'toggle', choices: ['on', 'off'], fallback: false },
   { key: 'musicPlaylist', label: 'Playlist', group: 'music', kind: 'pick', choices: ['lofijazz:the-whole-night'], fallback: 'lofijazz:the-whole-night', anyText: true },
   { key: 'musicCache', label: 'Cache (MB)', group: 'music', kind: 'pick', choices: ['off', '50', '100', '200'], fallback: '200' },

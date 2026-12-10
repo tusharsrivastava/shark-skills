@@ -86,6 +86,12 @@
       ],
       "default": "auto"
     },
+    "awayJudgeModel": {
+      "type": "string",
+      "title": "Away judge model",
+      "description": "The model that answers each permission prompt while away mode is on (/shark-away on): a model alias such as sonnet, or a full model id.",
+      "default": "sonnet"
+    },
     "renderDiagrams": {
       "type": "boolean",
       "title": "Draw diagrams in replies",

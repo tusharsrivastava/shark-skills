@@ -9,7 +9,7 @@ const OLD_KEYS = FIELDS.slice(0, 11).map(field => field.key)
 describe('B47 the music settings', () => {
   test('music fields come last and keep the keys', () => {
     expect(FIELDS.slice(-4).map(field => field.key)).toEqual(MUSIC_KEYS)
-    expect(FIELDS).toHaveLength(15)
+    expect(FIELDS).toHaveLength(16)
     expect(FIELDS.slice(-4).every(field => field.group === 'music')).toBe(true)
     expect(OLD_KEYS).toEqual(['statusLine', 'spinnerVerbs', 'tips', 'theme', 'icons', 'panesOnStartup', 'layout', 'dockSections', 'reader', 'readerShowFiles', 'renderDiagrams'])
     expect(FIELD_KEYS.slice(0, 11)).toBe('123456789ab')
