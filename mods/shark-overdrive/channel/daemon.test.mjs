@@ -1,7 +1,7 @@
 // @ts-check
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
-import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs'
 import { connect } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -250,6 +250,16 @@ test('B28 dead session frees its claims after 90 s without a heartbeat', async (
   h.daemon.sweep()
   assert.deepEqual([...h.daemon.sessions.keys()], ['b'])
   assert.ok((await b.call('next', { session: 'b' })).work)
+})
+
+test('a log write that fails never fails the daemon: the session still gets its answers', async () => {
+  const h = await harness()
+  rmSync(join(h.home, 'daemon.log'), { force: true })
+  mkdirSync(join(h.home, 'daemon.log'))
+  const a = await session(h, 'a')
+  const esc = await a.call('escalate', { session: 'a', tool: 'Bash', input: { cmd: 'rm x' }, reason: 'delete', since: 'T0' })
+  assert.equal(esc.ok, true)
+  assert.equal((await a.call('heartbeat', { session: 'a' })).ok, true)
 })
 
 test('B26 a reply for a dead session is stored and the thread gets the notice', async () => {

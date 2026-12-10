@@ -88,7 +88,11 @@ function createLogger(logPath, now, secrets) {
     )
     let line = JSON.stringify({ at: new Date(now()).toISOString(), event, ...cut })
     for (const s of secrets) line = line.split(s).join('[token]')
-    appendFileSync(logPath, `${line}\n`, { mode: 0o600 })
+    try {
+      appendFileSync(logPath, `${line}\n`, { mode: 0o600 })
+    } catch {
+      return
+    }
   }
 }
 
