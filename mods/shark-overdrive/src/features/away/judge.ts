@@ -49,6 +49,7 @@ export function judgePrompt(call: { tool: string; input: unknown }, context: Awa
     section('Tool', call.tool),
     section('Input', JSON.stringify(call.input, null, 2) ?? ''),
     section('Places', context.places.join('\n')),
+    section('the owner allows these while away', (context.allow ?? []).join('\n')),
     section('Owner rules', context.ownerRules),
     section('Invariants', context.invariants),
     section('Last messages of the calling loop', turnsText(turns)),

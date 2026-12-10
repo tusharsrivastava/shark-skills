@@ -14,7 +14,13 @@ describe('away mode judge', () => {
     expect(fake.entries).toHaveLength(1)
     expect(fake.entries[0]).toMatchObject({ verdict: 'allow', by: 'judge', queued: false, tool: 'Bash', period: '2026-12-10T20:00:00.000Z' })
     expect(String(fake.entries[0]?.reason)).toMatch(/^Away mode is on: /)
-    expect(fake.models).toEqual(['sonnet'])
+      })
+
+  test('B28 judge default model is opus', async ($, on) => {
+    const fake = away(on, () => say('allow', 'ok'))
+    await $.session.start(START)
+    await $.tool.call({ ...SCRATCH_RM })
+    expect(fake.models).toEqual(['opus'])
   })
 
   test('B8 judge deny gives reason', async ($, on) => {
@@ -32,7 +38,8 @@ describe('away mode judge', () => {
     await $.session.start(START)
     await $.tool.call({ tool: 'Write', file_path: '/tmp/scratch/a.txt', content: 'x' })
     const prompt = fake.prompts[0] ?? ''
-    for (const part of ['Write', '/tmp/scratch/a.txt', ...CONTEXT.places, CONTEXT.ownerRules, CONTEXT.invariants, 'm1', 'm2', 'm3']) expect(prompt).toContain(part)
+    expect(prompt).toContain('the owner allows these while away')
+    for (const part of ['Write', '/tmp/scratch/a.txt', ...CONTEXT.places, ...CONTEXT.allow, CONTEXT.ownerRules, CONTEXT.invariants, 'm1', 'm2', 'm3']) expect(prompt).toContain(part)
     expect(fake.asked).toEqual([undefined])
   })
 
