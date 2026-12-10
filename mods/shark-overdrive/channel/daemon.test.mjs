@@ -261,8 +261,8 @@ test('B26 a reply for a dead session is stored and the thread gets the notice', 
   h.clock.t += HEARTBEAT_DEAD_MS + 1
   h.daemon.sweep()
   const thread = h.slack.posts[1].channel
-  assert.equal(thread, 'UOWNER')
-  h.slack.message({ channel: 'UOWNER', channel_type: 'im', user: 'UOWNER', text: 'yes', thread_ts: '1800000000.000001', ts: nextTs() })
+  assert.equal(thread, 'DUOWNER')
+  h.slack.message({ channel: 'DUOWNER', channel_type: 'im', user: 'UOWNER', text: 'yes', thread_ts: '1800000000.000001', ts: nextTs() })
   await until(() => h.slack.posts.length === 3, 'notice')
   assert.equal(h.slack.posts[2].text, NO_WORKER_NOTICE)
   assert.equal(root.text, 'Away mode since T0: escalations')
@@ -286,7 +286,7 @@ test('owner yes gives a one-time grant for the same call only', async () => {
   const h = await harness()
   const a = await session(h, 'a')
   await a.call('escalate', { session: 'a', tool: 'Bash', input: { b: 2, a: 1 }, reason: 'r', since: 'T0' })
-  h.slack.message({ channel: 'UOWNER', channel_type: 'im', user: 'UOWNER', text: 'yes', thread_ts: '1800000000.000001', ts: nextTs() })
+  h.slack.message({ channel: 'DUOWNER', channel_type: 'im', user: 'UOWNER', text: 'yes', thread_ts: '1800000000.000001', ts: nextTs() })
   await until(() => a.pushes.length === 1, 'granted push')
   assert.equal((await a.call('grant', { session: 'a', tool: 'Bash', input: { n: 9 } })).granted, false)
   assert.equal((await a.call('grant', { session: 'a', tool: 'Bash', input: { a: 1, b: 2 } })).granted, true)
@@ -405,4 +405,77 @@ test('B18 a working request goes back to triaged-wait at daemon start with a thr
   await until(() => h.slack.posts.length === 1, 'restart note')
   assert.equal(h.slack.posts[0].text, 'Session restarted; approve again to continue.')
   assert.equal(threads.fold(h.daemon.store).requests[request].state, 'triaged-wait')
+})
+
+test('A1 routing comes from the most recent hello', async () => {
+  const h = await harness({ getRouting: undefined })
+  const first = await client(h.daemon.sock)
+  const routing = (channels) => ({ channels, allow: ['UOWNER'], approvers: ['U1'] })
+  await first.call('hello', { protocol: PROTOCOL, session: 's1', repo: '/repo/one', pid: 1, routing: routing({ C1: '/repo/one' }) })
+  h.slack.message({ channel: 'C1', user: 'U9', text: 'one', ts: nextTs() })
+  await until(() => first.pushes.length === 1, 'post routed by the first hello')
+  const second = await client(h.daemon.sock)
+  await second.call('hello', { protocol: PROTOCOL, session: 's2', repo: '/repo/two', pid: 2, routing: routing({ C2: '/repo/two' }) })
+  h.slack.message({ channel: 'C1', user: 'U9', text: 'dropped now', ts: nextTs() })
+  h.slack.message({ channel: 'C2', user: 'U9', text: 'two', ts: nextTs() })
+  await until(() => second.pushes.length === 1, 'post routed by the second hello')
+  assert.equal(first.pushes.length, 1)
+})
+
+test('A1 no hello means no routing and every event is dropped', async () => {
+  const h = await harness({ getRouting: undefined })
+  h.slack.message({ channel: 'C1', user: 'U9', text: 'early', ts: nextTs() })
+  await new Promise((r) => setTimeout(r, 30))
+  assert.equal(threads.fold(h.daemon.store).requests && Object.keys(threads.fold(h.daemon.store).requests).length, 0)
+})
+
+test('A3 alert posts to the owner DM at most once an hour', async () => {
+  const h = await harness()
+  const c = await session(h, 's1')
+  assert.deepEqual((await c.call('alert', { session: 's1', text: 'Claude needs /login on host' })).posted, true)
+  assert.equal((await c.call('alert', { session: 's1', text: 'again' })).posted, false)
+  assert.deepEqual(h.slack.posts.map((p) => [p.channel, p.text]), [['DUOWNER', 'Claude needs /login on host']])
+  h.clock.t += 3_600_000
+  assert.equal((await c.call('alert', { session: 's1', text: 'later' })).posted, true)
+  assert.equal(h.slack.posts.length, 2)
+  assert.equal((await c.call('alert', { text: 'x' })).error, 'unknown-session')
+})
+
+test('A4 the owner DM is opened once and its ID is used for posts', async () => {
+  const h = await harness()
+  const c = await session(h, 's1')
+  await c.call('post', { to: 'dm', text: 'one' })
+  await c.call('post', { to: 'dm', text: 'two' })
+  assert.deepEqual(h.slack.posts.map((p) => p.channel), ['DUOWNER', 'DUOWNER'])
+  assert.equal(h.slack.calls.filter((x) => x.method === 'conversations.open').length, 1)
+})
+
+test('A4 catch-up reads the owner DM history after a reconnect', async () => {
+  const h = await harness()
+  const c = await session(h, 's1')
+  await c.call('post', { to: 'dm', text: 'open the dm' })
+  h.slack.message({ channel: 'DUOWNER', channel_type: 'im', user: 'UOWNER', text: 'first dm', ts: '1700000030.000001' })
+  await until(() => c.pushes.length === 1, 'first dm')
+  h.slack.history.DUOWNER = [
+    { ts: '1700000031.000001', user: 'UOWNER', text: 'missed dm' },
+    { ts: '1700000030.000001', user: 'UOWNER', text: 'first dm' },
+  ]
+  h.slack.breakConnection()
+  await until(() => c.pushes.length === 2, 'missed dm')
+  assert.equal(c.pushes[1].text, 'missed dm')
+})
+
+test('A5 sweep expires a request after 24 h and posts the notice in its thread', async () => {
+  const h = await harness({ idleExitMs: 10 ** 15 })
+  const c = await session(h, 's1')
+  await triagedPost(h, c, '1700000040.000001')
+  const posted = h.slack.posts.length
+  h.clock.t = Date.now() + 25 * 3_600_000
+  await c.call('heartbeat', { session: 's1' })
+  h.daemon.sweep()
+  await until(() => h.slack.posts.length === posted + 1, 'expiry notice')
+  assert.deepEqual([h.slack.posts[posted].text, h.slack.posts[posted].thread_ts], ['Expired: no approval in 24 h.', '1700000040.000001'])
+  h.daemon.sweep()
+  await new Promise((r) => setTimeout(r, 30))
+  assert.equal(h.slack.posts.length, posted + 1)
 })

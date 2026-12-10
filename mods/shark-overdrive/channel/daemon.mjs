@@ -12,6 +12,7 @@ export const HEARTBEAT_DEAD_MS = 90_000
 export const IDLE_EXIT_MS = 12 * 60 * 60 * 1000
 export const TEXT_MAX = 3500
 export const LOG_TEXT_MAX = 80
+export const ALERT_INTERVAL_MS = 3_600_000
 export const NO_WORKER_NOTICE = 'No active worker is available to pick it up right away; it will be picked up soon.'
 const SLACK_API = 'https://slack.com/api'
 const APPROVAL_OPS = new Set(['approve', 'approved', 'yes', 'grant-yes', 'allow', 'reply-as'])
@@ -62,7 +63,7 @@ const tsAfter = (a, b) => BigInt(a.replace('.', '')) > BigInt(b.replace('.', '')
  * @param {string} [options.home] - The data folder.
  * @param {string} [options.slackBase] - The Slack Web API base URL.
  * @param {(kind: 'bot' | 'app') => Promise<string>} [options.readToken] - The token source.
- * @param {() => Promise<Routing> | Routing} [options.getRouting] - Channel to repository map, allow list, approvers.
+ * @param {() => Promise<Routing> | Routing} [options.getRouting] - Replaces the routing of the most recent `hello`. Tests use it.
  * @param {typeof WebSocket} [options.WebSocketImpl] - The WebSocket class.
  * @param {any} [options.threads] - The thread service module (contract section 3).
  * @param {() => number} [options.now] - The clock in milliseconds.
@@ -78,7 +79,9 @@ export async function startDaemon(options = {}) {
   const home = options.home ?? slackHome()
   const slackBase = options.slackBase ?? SLACK_API
   const readToken = options.readToken ?? readKeychainToken
-  const getRouting = options.getRouting ?? (() => ({ channels: {}, allow: [], approvers: [] }))
+  /** @type {Routing} */
+  let helloRouting = { channels: {}, allow: [], approvers: [] }
+  const getRouting = options.getRouting ?? (() => helloRouting)
   const WebSocketImpl = options.WebSocketImpl ?? WebSocket
   const now = options.now ?? Date.now
   const sweepMs = options.sweepMs ?? 5_000
@@ -155,6 +158,17 @@ export async function startDaemon(options = {}) {
       log('slack.post_failed', { channel, error: String(err) })
     }
   }
+
+  /** @type {Map<string, string>} */
+  const dmOf = new Map()
+  /** @returns {Promise<string | undefined>} The channel ID of the owner DM, opened once for each owner. */
+  async function ownerDm() {
+    const owner = (await getRouting()).allow[0]
+    if (!owner) return undefined
+    if (!dmOf.has(owner)) dmOf.set(owner, (await api('conversations.open', 'bot', { users: owner })).channel.id)
+    return dmOf.get(owner)
+  }
+  let lastAlertAt = -Infinity
 
   /** @param {string} sessionId @param {Record<string, unknown>} message */
   function pushTo(sessionId, message) {
@@ -242,8 +256,8 @@ export async function startDaemon(options = {}) {
     if (holder?.claimedBy) pushTo(holder.claimedBy, { ...result, ...reply, push: 'reply' })
   }
 
-  /** @param {string} channel */
-  async function catchUpChannel(channel) {
+  /** @param {string} channel @param {boolean} isDm */
+  async function catchUpChannel(channel, isDm) {
     const since = cursorOf(channel)
     if (!since) return 0
     const history = await api('conversations.history', 'bot', { channel, oldest: since }, 'GET')
@@ -255,17 +269,18 @@ export async function startDaemon(options = {}) {
       missed.push(...replies.messages.filter((/** @type {any} */ r) => r.ts !== (m.thread_ts ?? m.ts)))
     }
     const fresh = missed.filter((m) => tsAfter(m.ts, since)).sort((a, b) => (tsAfter(a.ts, b.ts) ? 1 : -1))
-    for (const m of fresh) await onMessage({ channel_type: 'channel', ...m, channel })
+    for (const m of fresh) await onMessage({ channel_type: isDm ? 'im' : 'channel', ...m, channel })
     log('slack.catch_up', { channel, since, events: fresh.length })
     return fresh.length
   }
 
   async function catchUp() {
     const routing = await getRouting()
-    for (const channel of Object.keys(routing.channels)) {
-      if (channel === 'dm') continue
+    const dm = await ownerDm().catch(() => undefined)
+    const channels = Object.keys(routing.channels).filter((c) => c !== 'dm')
+    for (const channel of dm ? [...channels, dm] : channels) {
       try {
-        await catchUpChannel(channel)
+        await catchUpChannel(channel, channel === dm)
       } catch (err) {
         log('slack.catch_up_failed', { channel, error: String(err) })
       }
@@ -342,8 +357,9 @@ export async function startDaemon(options = {}) {
     if (!sessions.size) idleSince = now()
   }
 
-  /** @param {string} since @param {string} channel */
+  /** @param {string | undefined} since @param {string | undefined} channel */
   async function ensurePeriodThread(since, channel) {
+    if (!since || !channel) throw new OpError('no-owner', 'no owner DM: routing.allow is empty')
     if (threads.periodThread(store, { since })) return
     const root = await postMessage(channel, undefined, `Away mode since ${since}: escalations`)
     threads.periodThread(store, { since, channel: root.channel, thread: root.ts })
@@ -354,7 +370,7 @@ export async function startDaemon(options = {}) {
     liveSession(m.session)
     if (!m.request) {
       if (!m.since) throw new OpError('bad-args', 'escalate without a request needs `since`')
-      await ensurePeriodThread(m.since, (await getRouting()).allow[0])
+      await ensurePeriodThread(m.since, await ownerDm())
     }
     const { op: _op, id: _id, ...call } = m
     const result = threads.escalate(store, call)
@@ -393,11 +409,21 @@ export async function startDaemon(options = {}) {
         if (!sessions.size) setImmediate(() => void restartSelf())
         throw new OpError('version', `daemon speaks protocol ${PROTOCOL}, client speaks ${m.protocol}`)
       }
+      if (m.routing) helloRouting = { channels: m.routing.channels ?? {}, allow: m.routing.allow ?? [], approvers: m.routing.approvers ?? [] }
       sessions.set(m.session, { repo: m.repo, pid: m.pid, lastSeen: now(), conn })
       idleSince = null
       threads.register(store, { session: m.session, repo: m.repo, pid: m.pid })
       log('session.register', { session: m.session, repo: m.repo, pid: m.pid })
       return { daemon: VERSION }
+    },
+    async alert(m) {
+      liveSession(m.session)
+      if (now() - lastAlertAt < ALERT_INTERVAL_MS) return { posted: false }
+      const channel = await ownerDm()
+      if (!channel) throw new OpError('no-owner', 'no owner DM: routing.allow is empty')
+      lastAlertAt = now()
+      await postMessage(channel, undefined, m.text)
+      return { posted: true }
     },
     heartbeat(m) {
       liveSession(m.session).lastSeen = now()
@@ -417,7 +443,7 @@ export async function startDaemon(options = {}) {
       return { ts: (await postMessage(m.channel, m.thread, m.text)).ts }
     },
     async post(m) {
-      const channel = m.to === 'dm' ? (await getRouting()).allow[0] : m.to
+      const channel = m.to === 'dm' ? await ownerDm() : m.to
       return postMessage(channel, undefined, m.text)
     },
     escalate,
@@ -482,6 +508,10 @@ export async function startDaemon(options = {}) {
       threads.markDead(store, { session: id })
       dropSession(id)
       log('session.dead', { session: id })
+    }
+    for (const r of threads.expire(store, now()).expired) {
+      log('request.expired', { request: r.request })
+      void postQuietly(r.channel, r.thread, 'Expired: no approval in 24 h.')
     }
     if (idleSince !== null && now() - idleSince >= idleExitMs) {
       log('daemon.idle_exit')

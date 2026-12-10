@@ -65,6 +65,7 @@ export async function startFakeSlack() {
       const send = (value) => res.end(JSON.stringify({ ok: true, ...value }))
       if (method === 'auth.test') return send({ user_id: 'UBOT' })
       if (method === 'apps.connections.open') return send({ url: `wss://fake/${++opens}` })
+      if (method === 'conversations.open') return send({ channel: { id: `D${JSON.parse(body).users}` } })
       if (method === 'chat.postMessage') {
         const post = JSON.parse(body)
         posts.push(post)
