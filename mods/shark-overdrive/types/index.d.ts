@@ -127,11 +127,11 @@ export type MusicStatus = {
 }
 
 // Away mode, as the kit's `away.mjs` gives it (`status --json`, `context --json`) and takes it (`log`).
-export type AwayVerdict = 'allow' | 'deny' | 'reconsider' | 'hard-deny'
+export type AwayVerdict = 'allow' | 'deny' | 'reconsider' | 'escalate' | 'hard-deny'
 export type AwayCounts = Record<AwayVerdict | 'queued', number>
 export type AwayStatus = { on: boolean; since?: string; until?: string; counts: AwayCounts }
 export type AwayContext = { ownerRules: string; invariants: string; places: string[]; allow?: string[] }
-export type AwayLogEntry = { at: string; period: string; agentId?: string; tool: string; input: string; verdict: Exclude<AwayVerdict, 'hard-deny'>; queued: boolean; reason: string; by: 'judge' }
+export type AwayLogEntry = { at: string; period: string; agentId?: string; tool: string; input: string; verdict: Exclude<AwayVerdict, 'hard-deny'>; queued: boolean; reason: string; by: 'judge' | 'owner' }
 
 declare module 'claude-code' {
   interface PluginState {

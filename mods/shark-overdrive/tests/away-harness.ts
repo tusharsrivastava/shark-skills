@@ -20,12 +20,13 @@ export type Fake = ReturnType<typeof away>
  * Fakes the kit's `away.mjs`, the judge model and the transcript beneath the mod.
  * `judge` answers each model call in turn; `isOn` is the away state the kit reports; `core` is the verdict beneath the mod.
  */
-export function away(on: Use, judge: (n: number) => Reply, isOn = true, core: 'ask' | 'allow' = 'ask') {
+export function away(on: Use, judge: (n: number) => Reply, isOn = true, core: 'ask' | 'allow' | 'deny' = 'ask') {
   const state = { isOn }
   const runs: { args: string[]; stdin?: string }[] = []
   const entries: Record<string, unknown>[] = []
   const prompts: string[] = []
   const models: string[] = []
+  const systems: string[] = []
   const messages: { main: Message[]; byAgent: Record<string, Message[]> } = { main: [], byAgent: {} }
   const asked: (string | undefined)[] = []
   const notices: string[] = []
@@ -62,12 +63,13 @@ export function away(on: Use, judge: (n: number) => Reply, isOn = true, core: 'a
     return { value: agentId === undefined ? messages.main : (messages.byAgent[agentId] ?? []) } as never
   })
   on('model.complete', (_, e) => {
-    const request = e as unknown as { model: string; prompt: string }
+    const request = e as unknown as { model: string; prompt: string; system?: string }
     models.push(request.model)
+    systems.push(String(request.system ?? ''))
     prompts.push(String(request.prompt))
     return { value: judge(prompts.length) } as never
   })
   on('tool.check', () => ({ decision: core }))
   on('tool.run', (_, e) => { runIds.push(e.tool_use_id); return ({ result: { ok: true }, ref: 'r', text: 'ran' }) as never })
-  return { state, runs, entries, prompts, models, messages, asked, notices, runIds }
+  return { state, runs, entries, prompts, models, systems, messages, asked, notices, runIds }
 }
