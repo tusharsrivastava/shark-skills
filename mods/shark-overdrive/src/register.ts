@@ -12,6 +12,7 @@ import { makeColors } from './make-colors.js'
 import { operatorMarked, watchMarker } from './features/status/operator'
 import { registerStatus, startTips, type StatusLineMode } from './features/status/register'
 import { registerAgents } from './features/agents/register'
+import { registerAway, startAway } from './features/away/register'
 import { registerMusic, registerMusicOff, startMusic } from './features/music/register'
 
 /**
@@ -69,6 +70,7 @@ export const config = (options: PluginOptions) => {
     musicPlaylist: value('musicPlaylist') as string,
     musicCache: value('musicCache') as 'off' | '50' | '100' | '200',
     musicView: value('musicView') as 'full' | 'compact',
+    awayJudgeModel: value('awayJudgeModel') as string,
   }
 }
 
@@ -100,6 +102,7 @@ export function register(on: On, options: PluginOptions) {
     await startReader($, cfg.readerShowFiles)
     await startTips($)
     await startMusic($, e.isInteractive)
+    await startAway($)
     facts.operatorOn = facts.manualOperator === await $.session.id() || await operatorMarked($)
     watchMarker($)
     void refreshBoardIfOpen($)
@@ -109,4 +112,5 @@ export function register(on: On, options: PluginOptions) {
 
   registerStatus(on, cfg)
   registerAgents(on)
+  registerAway(on, cfg.awayJudgeModel)
 }

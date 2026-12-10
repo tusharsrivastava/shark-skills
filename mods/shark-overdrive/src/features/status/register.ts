@@ -1,4 +1,5 @@
 import { refreshBoardIfOpen } from '../board/open'
+import { away } from '../away/state'
 import { facts } from '../session-facts'
 import { operatorMarked } from './operator'
 import { prettyModel } from '../../model/format'
@@ -38,8 +39,10 @@ let costUsd: number | undefined
 const modelText = () => (modelName === undefined ? '' : `  ${sgr(STEEL)}${prettyModel(modelName)}${RESET}`)
 const costText = () => (costUsd === undefined ? '' : `  ${sgr(MUTED)}$${costUsd.toFixed(2)}${RESET}`)
 
+const awayText = () => (away.on ? `  ${sgr(CORAL)}away${RESET}` : '')
+
 const markText = () =>
-  `${sgr(ACCENT)}▲ shark${RESET}  ${modeText()}  ${contextBar()}${modelText()}${costText()}`
+  `${sgr(ACCENT)}▲ shark${RESET}  ${modeText()}${awayText()}  ${contextBar()}${modelText()}${costText()}`
 
 let tips: string[] = []
 let tipIndex = 0

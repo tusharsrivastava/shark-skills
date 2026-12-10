@@ -25,7 +25,7 @@ const WRONG_TYPE = { pick: [42, true, null, ['shark']], toggle: ['true', 1, null
 const read = (key: string, value: unknown) => (config({ [key]: value } as never) as Record<string, unknown>)[key]
 
 test('config gives one value for each field of the manifest and no other', () => {
-  expect(Object.keys(config({})).sort()).toEqual([...FIELDS.map(f => f.key), 'dockSections', 'musicPlaylist'].sort())
+  expect(Object.keys(config({})).sort()).toEqual([...FIELDS.map(f => f.key), 'awayJudgeModel', 'dockSections', 'musicPlaylist'].sort())
 })
 
 for (const field of FIELDS) {
