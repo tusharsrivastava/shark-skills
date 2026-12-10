@@ -1,5 +1,5 @@
 /** The two hook points that the Slack feature fills: asking the owner about a call, and reading the owner's grant. */
-import { escalateForRequest, grantedCall } from '../slack/owner'
+import { escalateForRequest, grantedCall } from '../../kit/slack-owner'
 import type { EngineInterface as Engine, ToolCheckInput } from 'claude-code'
 
 /**

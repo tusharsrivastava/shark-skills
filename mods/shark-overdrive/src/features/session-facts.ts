@@ -11,8 +11,6 @@ export const facts = {
   music: null as null | { playlist: string; cache: string; answer: PlayerAnswer | null; frame: number },
   /** True once this copy of the mod has started the player work, from `session.start` or from its first board draw. */
   isMusicStarted: false,
-  /** The Slack channel: `off` (setting off), `up` (the server answered last), `down` (the server or the daemon did not answer). */
-  slack: 'off' as 'off' | 'up' | 'down',
   /** True once this copy of the board has checked at its first draw whether a grade runs and needs a follow. */
   isGradeFollowChecked: false,
 }
@@ -21,3 +19,6 @@ export const facts = {
 export const modeWord = () =>
   !facts.operatorOn ? 'operator off' : facts.sharkAgents > 0 ? `orchestrated · ${facts.sharkAgents}` : 'direct'
 
+
+/** The away state of this session as the mod last read it from the kit: the status line badge reads it. */
+export const away = { on: false }

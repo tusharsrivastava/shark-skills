@@ -1,10 +1,9 @@
 /** What a prompt from the Slack channel becomes: held for triage, the work prompt of an approved request, or direction. */
-import { awayRun, awayStatus } from '../away/kit'
-import { away } from '../away/state'
-import { recordDecision } from '../../kit/slack'
+import { awayRun, awayStatus } from '../../kit/away'
+import { recordDecision, tell } from '../../kit/slack'
+import { slackConfig } from '../../kit/slack-state'
+import { away } from '../session-facts'
 import { decisionText, directionOnEscalation, directionOnRequest, readChannelTag, SERVER, workPrompt, type ChannelTag } from '../../model/slack'
-import { slackConfig } from './state'
-import { tell } from './tell'
 import { triagePost } from './triage'
 import type { EngineInterface as Engine } from 'claude-code'
 

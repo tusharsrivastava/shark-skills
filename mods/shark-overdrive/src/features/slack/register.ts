@@ -2,14 +2,12 @@
  * The Slack feature: it holds the raw posts of the channel server, triages them with no tools, starts approved work,
  * and sends the owner's escalations, questions, digest and login alerts to Slack. With the setting off, it registers nothing.
  */
-import { awayStatus } from '../away/kit'
-import { writeRouting } from '../../kit/slack'
+import { awayStatus } from '../../kit/away'
+import { slackLink, tell, writeRouting } from '../../kit/slack'
+import { askOwner } from '../../kit/slack-owner'
+import { readSlack, slackConfig, updateSlack, type SlackConfig } from '../../kit/slack-state'
 import { isSlackOrigin, SERVER } from '../../model/slack'
-import { facts } from '../session-facts'
 import { planChannelPrompt } from './channel'
-import { askOwner } from './owner'
-import { readSlack, slackConfig, updateSlack, type SlackConfig } from './state'
-import { tell } from './tell'
 import type { EngineInterface as Engine, On } from 'claude-code'
 
 const DONE_TOOL = new RegExp(`${SERVER}.*__done$`)
@@ -27,7 +25,7 @@ async function hostName($: Engine): Promise<string> {
 export async function startSlack($: Engine) {
   const config = slackConfig.value
   if (config === null || !config.slack) {
-    facts.slack = 'off'
+    slackLink.state = 'off'
     return
   }
   await writeRouting($, config)

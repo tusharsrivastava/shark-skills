@@ -1,8 +1,8 @@
 /** The owner side of Slack: escalating a call, reading a grant, and sending an agent question to the owner. */
-import { awayStatus } from '../away/kit'
-import { questionText, QUESTION_DENIED } from '../../model/slack'
-import { isSlackOn, readSlack, updateSlack } from './state'
-import { tell } from './tell'
+import { awayStatus } from './away'
+import { questionText, QUESTION_DENIED } from '../model/slack'
+import { isSlackOn, readSlack, updateSlack } from './slack-state'
+import { tell } from './slack'
 import type { EngineInterface as Engine, ToolCheckInput } from 'claude-code'
 
 export const ESCALATION_REASON = 'The away judge could not decide: the owner must.'

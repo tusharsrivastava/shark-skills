@@ -1,6 +1,6 @@
 /** Triage of one Slack post: one model call with no tools, then the verdict to the channel server. */
 import { readTriage, triageFailedText, TRIAGE_SCHEMA, TRIAGE_SYSTEM, TRIAGE_TIMEOUT_MS, triagePrompt } from '../../model/slack'
-import { tell } from './tell'
+import { tell } from '../../kit/slack'
 import type { EngineInterface as Engine } from 'claude-code'
 
 export type Post = { id: string; text: string; channel: string; thread: string }

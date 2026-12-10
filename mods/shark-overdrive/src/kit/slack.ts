@@ -7,6 +7,9 @@ const KIT_MS = 10_000
 const DECISIONS_SCRIPT = 'skills/handoff/scripts/decisions.mjs'
 
 export type SlackSettings = { slack: boolean; slackOwner: string; slackChannels: string; slackAllow: string; slackApprovers: string }
+/** The status word of the channel: `off` (setting off), `up` (the server answered last), `down` (the server or the daemon did not answer). */
+export const slackLink = { state: 'off' as 'off' | 'up' | 'down' }
+
 export type SlackAnswer = { ok: true; value: Record<string, unknown> } | { ok: false; error: string }
 
 /**
@@ -61,4 +64,17 @@ export async function recordDecision($: Engine, question: string, answer: string
     $.ui.log(`shark-overdrive: decision not recorded: ${String(error)}`, { to: 'debug' })
     return false
   }
+}
+
+/**
+ * Calls a tool of the channel server and sets the status word from the answer: `up` after an answer, `down` after none.
+ *
+ * @param tool - The tool name.
+ * @param args - The tool arguments.
+ * @returns The answer of `callSlack`.
+ */
+export async function tell($: Engine, tool: string, args: Record<string, unknown>): Promise<SlackAnswer> {
+  const answer = await callSlack($, tool, args)
+  slackLink.state = answer.ok || (answer.error !== 'daemon-down' && answer.error !== 'unanswered') ? 'up' : 'down'
+  return answer
 }

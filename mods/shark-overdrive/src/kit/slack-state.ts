@@ -1,6 +1,6 @@
 import { atom, read, update, type EngineInterface } from 'claude-code'
-import type { SlackSettings } from '../../kit/slack'
-import type { SlackState } from '../../../types'
+import type { SlackSettings } from './slack'
+import type { SlackState } from '../../types'
 
 /** What the Slack feature keeps in `$.state`, so that a reload of the mod loses nothing: the request in work and the open question of each escalation. */
 const slackState = atom({ plugin: 'shark-overdrive', key: 'slack' } as const, { request: null, questions: {} } as SlackState, { shape: 'slack-1' })

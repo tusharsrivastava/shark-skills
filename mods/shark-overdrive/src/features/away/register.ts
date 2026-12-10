@@ -3,12 +3,12 @@
  * one model call that answers allow, deny, reconsider or escalate. Nobody is asked. The `/shark-away` command runs the kit.
  */
 import { escalateToOwner, ownerGrant } from './escalate'
-import { awayContext, awayLog, awayRun, awayStatus } from './kit'
+import { awayContext, awayLog, awayRun, awayStatus } from '../../kit/away'
 import {
   allowReason, callKey, denyReason, escalatedOutcome, grantedOutcome, inputText, judged, JUDGE_TIMEOUT_MS, judgePrompt, NO_ROUTING, readJudgement, reconsiderReason, STILL_UNCLEAR,
   SYSTEM, unansweredReason, VERDICT_SCHEMA, type Outcome, type Turn,
 } from './judge'
-import { away } from './state'
+import { away } from '../session-facts'
 import type { AwayCounts, AwayLogEntry, AwayStatus } from '../../../types'
 import type { EngineInterface as Engine, On, ToolCheckInput } from 'claude-code'
 
