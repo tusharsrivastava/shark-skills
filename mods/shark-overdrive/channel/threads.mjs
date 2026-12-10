@@ -303,7 +303,8 @@ const latestOpenEscalation = (state, channel, thread) =>
  * @returns `{ kind }` with kind `approved`, `not-approver`, `retriage`, `direction`, `granted`, `orphan` or `ignored`,
  *   and the IDs of the target. `direction` and `granted` carry `sessionGone` when no live session holds the target.
  */
-export function onThreadReply(store, { channel, thread, user, text, ts }, { approvers = [], allow = [] } = {}) {
+export function onThreadReply(store, event, { approvers = [], allow = [] } = {}) {
+  const { channel, thread, user, ts } = event;
   const state = fold(store);
   if (state.replies.some((r) => r.channel === channel && r.ts === ts)) return { kind: "ignored", reason: "duplicate" };
   const request = Object.values(state.requests).find((r) => r.channel === channel && r.thread === thread);
@@ -311,36 +312,45 @@ export function onThreadReply(store, { channel, thread, user, text, ts }, { appr
   const period = Object.values(state.periods).find((p) => p.channel === channel && p.thread === thread);
   if (!request && !escalation && !period) return { kind: "orphan" };
   const isApprover = approvers.includes(user);
-  const isOwner = allow.includes(user);
-  const body = cut(text);
-  const direct = (target, id, holder, who) => {
-    if (!who) return { kind: "ignored", reason: "not-allowed" };
-    record(store, { type: "reply", channel, thread, user, text: body, ts, target, id });
-    return { kind: "direction", target, id, user, text: body, sessionGone: holder ? holder.claimedBy === null : false };
-  };
+  if (request && WAITING.has(request.state)) return replyToWaitingRequest(store, event, request, isApprover);
+  return replyToOpenThread(store, event, { request, escalation, period }, { isApprover, isOwner: allow.includes(user) });
+}
 
-  if (request && WAITING.has(request.state)) {
-    if (APPROVED_WORD.test(text)) {
-      if (!isApprover || request.state !== "triaged-wait") return { kind: isApprover ? "ignored" : "not-approver", request: request.id, user };
-      const notes = cut(text.replace(APPROVED_WORD, ""));
-      record(store, { type: "approved", request: request.id, user, notes });
-      return { kind: "approved", request: request.id, user, notes };
-    }
-    if (!isApprover) return { kind: "ignored", reason: "not-approver" };
-    const context = cut(text.replace(RETRIAGE_WORD, ""));
-    if (context) record(store, { type: "reply", channel, thread, user, text: context, ts, target: "request", id: request.id });
-    return { kind: "retriage", request: request.id, context };
+function replyToWaitingRequest(store, { channel, thread, user, text, ts }, request, isApprover) {
+  if (APPROVED_WORD.test(text)) {
+    if (!isApprover || request.state !== "triaged-wait") return { kind: isApprover ? "ignored" : "not-approver", request: request.id, user };
+    const notes = cut(text.replace(APPROVED_WORD, ""));
+    record(store, { type: "approved", request: request.id, user, notes });
+    return { kind: "approved", request: request.id, user, notes };
   }
-  if (APPROVED_WORD.test(text)) return { kind: "ignored", reason: "already-handled" };
-  if (YES_WORD.test(text) && escalation && escalation.kind !== "question") {
-    if (!isOwner) return { kind: "ignored", reason: "not-allowed" };
-    record(store, { type: "granted", escalation: escalation.id, user });
-    return { kind: "granted", escalation: escalation.id, user, sessionGone: escalation.claimedBy === null };
+  if (!isApprover) return { kind: "ignored", reason: "not-approver" };
+  const context = cut(text.replace(RETRIAGE_WORD, ""));
+  if (context) record(store, { type: "reply", channel, thread, user, text: context, ts, target: "request", id: request.id });
+  return { kind: "retriage", request: request.id, context };
+}
+
+function replyToOpenThread(store, event, { request, escalation, period }, { isApprover, isOwner }) {
+  if (APPROVED_WORD.test(event.text)) return { kind: "ignored", reason: "already-handled" };
+  if (YES_WORD.test(event.text) && escalation && escalation.kind !== "question") return grantEscalation(store, event.user, escalation, isOwner);
+  if (escalation) return directReply(store, event, { target: "escalation", id: escalation.id, holder: escalation, allowed: isOwner });
+  if (request && OPEN_FOR_WORK.has(request.state)) {
+    return directReply(store, event, { target: "request", id: request.id, holder: request, allowed: isApprover || isOwner });
   }
-  if (escalation) return direct("escalation", escalation.id, escalation, isOwner);
-  if (request && OPEN_FOR_WORK.has(request.state)) return direct("request", request.id, request, isApprover || isOwner);
-  if (period) return direct("period", period.since, null, isOwner);
+  if (period) return directReply(store, event, { target: "period", id: period.since, holder: null, allowed: isOwner });
   return { kind: "ignored", reason: request.state };
+}
+
+function grantEscalation(store, user, escalation, isOwner) {
+  if (!isOwner) return { kind: "ignored", reason: "not-allowed" };
+  record(store, { type: "granted", escalation: escalation.id, user });
+  return { kind: "granted", escalation: escalation.id, user, sessionGone: escalation.claimedBy === null };
+}
+
+function directReply(store, { channel, thread, user, text, ts }, { target, id, holder, allowed }) {
+  if (!allowed) return { kind: "ignored", reason: "not-allowed" };
+  const body = cut(text);
+  record(store, { type: "reply", channel, thread, user, text: body, ts, target, id });
+  return { kind: "direction", target, id, user, text: body, sessionGone: holder ? holder.claimedBy === null : false };
 }
 
 function liveSession(state, session) {
@@ -370,16 +380,17 @@ export function claim(store, { target, session }) {
   return { claimed: true, target };
 }
 
+function replyWantsSession(state, reply, repo, busy) {
+  const isRequest = reply.target === "request";
+  const holder = isRequest ? state.requests[reply.id] : state.escalations[reply.id];
+  if (!holder || holder.claimedBy) return false;
+  if (isRequest) return !busy && OPEN_FOR_WORK.has(holder.state) && holder.repo === repo;
+  return holder.status !== "used" && state.sessions[holder.session]?.repo === repo;
+}
+
 function unreadTargets(state, repo, busy) {
   const targets = new Map();
-  for (const reply of state.replies.filter((x) => x.unread)) {
-    const holder = reply.target === "request" ? state.requests[reply.id] : state.escalations[reply.id];
-    if (!holder || holder.claimedBy) continue;
-    const isRequest = reply.target === "request";
-    if (isRequest && (busy || !OPEN_FOR_WORK.has(holder.state) || holder.repo !== repo)) continue;
-    if (!isRequest && (holder.status === "used" || state.sessions[holder.session]?.repo !== repo)) continue;
-    targets.set(reply.id, reply.target);
-  }
+  for (const reply of state.replies.filter((x) => x.unread && replyWantsSession(state, x, repo, busy))) targets.set(reply.id, reply.target);
   return [...targets].map(([id, target]) => ({ id, target, why: "reply" }));
 }
 
