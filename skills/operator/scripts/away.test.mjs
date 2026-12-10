@@ -40,7 +40,7 @@ describe("state", () => {
     const status = json(dir, ["status", "--json"]);
     assert.equal(status.on, true);
     assert.equal(status.since, on.since);
-    assert.deepEqual(status.counts, { allow: 0, deny: 0, reconsider: 0, "hard-deny": 0, queued: 0 });
+    assert.deepEqual(status.counts, { allow: 0, deny: 0, reconsider: 0, escalate: 0, "hard-deny": 0, queued: 0 });
   });
 
   test("away until passed reads off", () => {
@@ -230,6 +230,27 @@ describe("log and digest", () => {
     assert.ok(r.out.includes("still not clear after one round"));
     assert.ok(!r.out.includes("rm -rf scratch"));
     assert.equal(json(dir, ["status", "--json"]).on, false);
+  });
+
+  test("log accepts the escalate verdict and the owner maker, counts the escalation and lists it in the digest", () => {
+    const dir = repo();
+    json(dir, ["on"]);
+    const reason = "Away mode is on: escalated to the owner in Slack; continue with other work.";
+    assert.equal(away(dir, ["log"], entry({ verdict: "escalate", queued: true, input: "curl escalated.example", reason })).status, 0);
+    assert.equal(away(dir, ["log"], entry({ by: "owner", reason: "Away mode is on: the owner allowed this call in Slack." })).status, 0);
+    const counts = json(dir, ["status", "--json"]).counts;
+    assert.equal(counts.escalate, 1);
+    assert.equal(counts.allow, 1);
+    const r = away(dir, ["off"]);
+    assert.ok(r.out.includes("- escalate: 1"));
+    assert.ok(r.out.includes("## Escalated calls"));
+    assert.ok(r.out.includes("curl escalated.example"));
+  });
+
+  test("a digest without escalations says None under Escalated calls", () => {
+    const dir = repo();
+    json(dir, ["on"]);
+    assert.match(away(dir, ["off"]).out, /## Escalated calls\n\nNone\./);
   });
 
   test("a new period does not count the entries of the old one", () => {
