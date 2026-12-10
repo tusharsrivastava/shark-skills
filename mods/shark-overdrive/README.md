@@ -59,6 +59,7 @@ Code does not read a mod's options from the project or local settings, so the pa
 | `renderDiagrams` | on | Draws diagrams in replies. Off: the source shows as code. |
 | `reader` | `auto` | `auto` (pictures in kitty and Ghostty), `typeset` (pictures in any terminal) or `text`. |
 | `readerShowFiles` | on | "Show me X.md" opens X.md in the reader (inside the project or an added directory). |
+| `awayJudgeModel` | `opus` | The model that answers each permission prompt while away mode is on (`/shark-away on`): a model alias such as `opus` or `sonnet`, or a full model ID. |
 | `music` | off | A lofi player under the SESSION rows of the board (needs `ffmpeg` and `ffplay` on `PATH`). Off: no player process starts and no `/shark-music` command exists. |
 | `musicPlaylist` | `lofijazz:the-whole-night` | The source when the player starts: `lofijazz:the-whole-night`, or the path or URL of an `.m3u`, `.m3u8` or `.pls` file. |
 | `musicCache` | `200` | The audio cache in MB for the default playlist: `off`, `50`, `100` or `200`. |
