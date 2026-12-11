@@ -10,6 +10,7 @@ import { away } from '../session-facts'
 import { addRequest, readSlack, removeRequest, slackConfig, updateSlack, type SlackConfig } from '../../kit/slack-state'
 import { isSlackOrigin, planAsContext, SERVER } from '../../model/slack'
 import { planChannelPrompt } from './channel'
+import { registerRoute } from './route'
 import { registerTriageAgent } from './triage-agent'
 import type { EngineInterface as Engine, On } from 'claude-code'
 
@@ -52,6 +53,7 @@ export const registerSlack = (on: On, config: SlackConfig) => {
   slackConfig.value = config
   if (!config.slack) return
   registerTriageAgent(on)
+  registerRoute(on)
 
   on('prompt.submit', { origin: { kind: 'channel' } }, async ($, e, next) => {
     if (!isSlackOrigin(e.origin)) return next(e)
