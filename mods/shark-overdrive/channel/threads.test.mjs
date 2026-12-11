@@ -15,7 +15,7 @@ const SCRIPT = join(import.meta.dirname, "threads.mjs");
 const APPROVERS = ["U1", "U2"];
 const OWNER = "UOWNER";
 const RULES = { approvers: APPROVERS, allow: [OWNER] };
-const BUG = { kind: "bug", related: true, safe: true, estimate: "<1h", reason: "clear", verdict: "ask" };
+const BUG = { kind: "bug", related: true, safe: true, estimate: "<1h", reason: "clear", name: "Login fails", verdict: "ask" };
 
 function makeStore() {
   let ms = Date.parse("2026-12-10T10:00:00Z");
@@ -536,4 +536,16 @@ test("the wait note names the request it waits for by its first line, cut at 60 
 test("the channel server and the mod setting read the same slackParallel limit for each number", async () => {
   const { parallelOf } = await import("../src/model/settings.ts");
   for (const raw of [undefined, 0, 1, 2, 2.7, 3, 10, -3, Number.NaN]) assert.deepEqual([raw, threads.parallelLimit(raw)], [raw, parallelOf(raw)]);
+});
+
+test("the wait note uses the triage name first, and the first line of the post only when triage gave none", () => {
+  assert.equal(threads.waitNote({ id: "R1", text: "Template: bug\nsteps", triage: { name: "Login fails on Safari" } }), 'Waits for "Login fails on Safari" (R1) to finish.');
+  assert.equal(threads.waitNote({ id: "R2", text: "Template: bug", triage: { name: "" } }), 'Waits for "Template: bug" (R2) to finish.');
+});
+
+test("onTriage keeps the triage name as one line of at most 60 characters", () => {
+  const store = threads.openStore(join(mkdtempSync(join(tmpdir(), "threads-name-")), "threads.jsonl"));
+  const { request } = threads.onPost(store, { repo: "/r", channel: "C1", thread: "1.1", user: "U1", text: "Template: bug" });
+  threads.onTriage(store, { request, kind: "bug", related: true, safe: true, estimate: "1h", reason: "ok", verdict: "ask", name: `Login fails\n${"x".repeat(80)}` });
+  assert.equal(threads.fold(store).requests[request].triage.name, "Login fails");
 });

@@ -179,8 +179,8 @@ const APPLY = {
   triaged(state, e) {
     const r = state.requests[e.request];
     if (!r) return;
-    const { kind, related, safe, estimate, reason, verdict } = e;
-    r.triage = { kind, related, safe, estimate, reason, verdict };
+    const { kind, related, safe, estimate, reason, name = "", verdict } = e;
+    r.triage = { kind, related, safe, estimate, reason, name, verdict };
     r.denial = denialOf(r.triage);
     r.state = STATE_OF_VERDICT[verdict] ?? "triaged-wait";
     Object.assign(r, { approver: null, notes: null, claimedBy: null, freed: false });
@@ -282,18 +282,18 @@ function effectiveVerdict({ kind, related, safe, verdict }) {
  * Stores the triage of a request. The kind and the flags can only make the verdict stricter than the model's.
  *
  * @param store - The store from `openStore`.
- * @param triage - `request`, `kind`, `related`, `safe`, `estimate`, `reason`, `verdict`.
+ * @param triage - `request`, `kind`, `related`, `safe`, `estimate`, `reason`, `name` (a short title; kept as one line of at most 60 characters), `verdict`.
  * @returns `{ request, verdict, state, denial }`; `denial` names the reason of a denial, else null.
  * @throws {ThreadError} `unknown-request`, `bad-triage`.
  */
-export function onTriage(store, { request, kind, related, safe, estimate, reason, verdict }) {
+export function onTriage(store, { request, kind, related, safe, estimate, reason, name, verdict }) {
   const r = requestOrThrow(fold(store), request);
   if (!KINDS.has(kind) || !VERDICTS.has(verdict)) {
     throw new ThreadError("bad-triage", `triage of ${request}: kind ${JSON.stringify(kind)} or verdict ${JSON.stringify(verdict)} is not allowed`);
   }
   if (!WAITING.has(r.state)) throw new ThreadError("bad-triage", `triage of ${request}: the request is ${r.state}`);
   const final = effectiveVerdict({ kind, related, safe, verdict });
-  record(store, { type: "triaged", request, kind, related, safe, estimate, reason: cut(reason), verdict: final });
+  record(store, { type: "triaged", request, kind, related, safe, estimate, reason: cut(reason), name: nameOf(name), verdict: final });
   const stored = fold(store).requests[request];
   return { request, verdict: final, state: stored.state, denial: stored.denial };
 }
@@ -538,16 +538,22 @@ export const markDead = (store, args) => leave(store, "dead", "dead", args);
  */
 const NAME_CHARS = 60;
 
+/** Gives the first line of a text, trimmed and cut to 60 characters, as the name of a request. */
+function nameOf(text) {
+  const line = String(text ?? "").split("\n")[0].trim();
+  return line.length > NAME_CHARS ? `${line.slice(0, NAME_CHARS - 1)}…` : line;
+}
+
 /**
- * Gives the thread note of a deferred request: the name and the id of the request that it waits for.
+ * Gives the thread note of a deferred request: the name and the id of the request that it waits for. The name is
+ * the triage name, else the first line of the post.
  *
  * @param {{ id: string, text?: string } | undefined} request The request that it waits for, if the store has it.
  * @param {string} [id] The id to name when the store does not have the request.
  * @returns {string} The note, for example `Waits for "the login page fails" (R1) to finish.`
  */
 export function waitNote(request, id = request?.id) {
-  const line = (request?.text ?? "").split("\n")[0].trim();
-  const name = line.length > NAME_CHARS ? `${line.slice(0, NAME_CHARS - 1)}…` : line;
+  const name = request?.triage?.name || nameOf(request?.text);
   return name === "" ? `Waits for ${id} to finish.` : `Waits for "${name}" (${id}) to finish.`;
 }
 

@@ -31,7 +31,7 @@ export const TOOLS = [
   tool(
     'triaged',
     'Store the triage of a post; the daemon posts the thread reply.',
-    { request: TEXT, kind: TEXT, related: { type: 'boolean' }, safe: { type: 'boolean' }, estimate: TEXT, reason: TEXT, verdict: TEXT },
+    { request: TEXT, kind: TEXT, related: { type: 'boolean' }, safe: { type: 'boolean' }, estimate: TEXT, reason: TEXT, name: TEXT, verdict: TEXT },
     ['request', 'kind', 'verdict'],
   ),
   tool('request', 'Read one request with its state, triage, approver and notes.', { id: TEXT }, ['id']),

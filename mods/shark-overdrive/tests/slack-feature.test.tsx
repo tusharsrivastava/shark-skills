@@ -160,7 +160,7 @@ describe('G4 G5 G6 B15 B16 B17 B17a B17b the triage agent of step two', () => {
   test('B17 the posted reason is cut at 300 characters and only the schema fields are posted', async () => {
     const { sent } = await triage(() => triaged('bug', { reason: 'r'.repeat(900), file: 'SECRET FILE TEXT' }), 'x')
     expect(String(sent?.reason)).toHaveLength(300)
-    expect(Object.keys(sent ?? {}).sort()).toEqual(['estimate', 'kind', 'reason', 'related', 'request', 'safe', 'verdict'])
+    expect(Object.keys(sent ?? {}).sort()).toEqual(['estimate', 'kind', 'name', 'reason', 'related', 'request', 'safe', 'verdict'])
   })
 
   test('G6 the agent spec allows only Read, Grep and Glob, and has the project as its folder', async () => {
@@ -448,6 +448,8 @@ describe('the triage reading', () => {
   })
   test('a wrong kind is a cause', () => {
     expect(readTriage('{"kind":"x","related":true,"safe":true,"estimate":"1h","reason":"r"}')).toEqual({ cause: 'the reply had no valid kind' })
+    expect(readTriage('{"kind":"bug","related":true,"safe":true,"estimate":"1h","reason":"r","name":"Login fails on Safari"}')).toMatchObject({ name: 'Login fails on Safari' })
+    expect(readTriage('{"kind":"bug","related":true,"safe":true,"estimate":"1h","reason":"r"}')).toMatchObject({ name: '' })
   })
 })
 
