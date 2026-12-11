@@ -264,6 +264,47 @@ test('B23 an approval pushed to a connected session is claimed, so done works', 
   assert.equal((await a.call('done', { session: 'a', request, summary: 'fixed' })).ok, true)
 })
 
+test('B24 an approval for a session at its limit waits, and next gives it after a done', async () => {
+  const h = await harness({ getRouting: () => ({ ...ROUTING, parallel: 1 }) })
+  const a = await session(h, 'a')
+  const first = await triagedPost(h, a, '1700000008.000001')
+  const second = await triagedPost(h, a, '1700000008.000002')
+  h.slack.message({ channel: 'C1', user: 'U1', text: 'approved', thread_ts: '1700000008.000001', ts: nextTs() })
+  await until(() => a.pushes.length === 3, 'first approved')
+  h.slack.message({ channel: 'C1', user: 'U1', text: 'approved', thread_ts: '1700000008.000002', ts: nextTs() })
+  await until(() => h.slack.posts.filter((p) => p.text.startsWith('Approved by')).length === 2, 'second approved')
+  assert.equal(a.pushes.length, 3)
+  const state = threads.fold(h.daemon.store).requests
+  assert.deepEqual([state[second].state, state[second].claimedBy], ['approved', null])
+  assert.equal((await a.call('done', { session: 'a', request: first, summary: 'ok' })).ok, true)
+  assert.equal((await a.call('next', { session: 'a' })).work.id, second)
+})
+
+test('B24 with the default limit of 2 a second approval is pushed and claimed', async () => {
+  const h = await harness()
+  const a = await session(h, 'a')
+  await triagedPost(h, a, '1700000009.000001')
+  const second = await triagedPost(h, a, '1700000009.000002')
+  h.slack.message({ channel: 'C1', user: 'U1', text: 'approved', thread_ts: '1700000009.000001', ts: nextTs() })
+  await until(() => a.pushes.length === 3, 'first approved')
+  h.slack.message({ channel: 'C1', user: 'U1', text: 'approved', thread_ts: '1700000009.000002', ts: nextTs() })
+  await until(() => a.pushes.length === 4, 'second approved')
+  assert.equal(threads.fold(h.daemon.store).requests[second].claimedBy, 'a')
+})
+
+test('B28 done with outcome deferred posts the wait note and frees the request', async () => {
+  const h = await harness()
+  const a = await session(h, 'a')
+  const first = await triagedPost(h, a, '1700000010.000001')
+  const second = await triagedPost(h, a, '1700000010.000002')
+  for (const thread_ts of ['1700000010.000001', '1700000010.000002']) h.slack.message({ channel: 'C1', user: 'U1', text: 'approved', thread_ts, ts: nextTs() })
+  await until(() => a.pushes.length === 4, 'both approved')
+  assert.equal((await a.call('done', { session: 'a', request: second, outcome: 'deferred', waitsFor: first, summary: 'same files' })).ok, true)
+  assert.equal(h.slack.posts.at(-1).text, `Waits for ${first} to finish.`)
+  assert.equal(threads.fold(h.daemon.store).requests[second].state, 'approved')
+  assert.equal((await a.call('next', { session: 'a' })).work, null)
+})
+
 test('B30 deregister frees claims at once', async () => {
   const h = await harness()
   const a = await session(h, 'a')
