@@ -438,8 +438,11 @@ const groupIsAlive = (pid) => {
 
 /** Stops each process of the group that bash leads, also its background jobs, and returns when they are gone or after 1 s. */
 function stopGroup(pid) {
-  if (!groupIsAlive(pid)) return;
-  process.kill(-pid, "SIGKILL");
+  try {
+    process.kill(-pid, "SIGKILL");
+  } catch {
+    return;
+  }
   const pause = new Int32Array(new SharedArrayBuffer(4));
   for (let waited = 0; waited < 1000 && groupIsAlive(pid); waited += 10) Atomics.wait(pause, 0, 0, 10);
 }
@@ -476,6 +479,10 @@ describe("oracle: a known folder is the folder of the shell", { skip: hasBash ? 
     } finally {
       rmSync(base, { recursive: true, force: true });
     }
+  });
+  test("oracle: stopping a bash group that has already ended does not throw", () => {
+    const run = spawnSync("bash", ["-c", "true"], { detached: true });
+    assert.doesNotThrow(() => stopGroup(run.pid));
   });
   test("oracle: a background pipeline that holds no output pipe of bash is stopped when bash returns, so the cleanup never races a late mkdir", () => {
     const base = realpathSync(mkdtempSync(join(tmpdir(), "shell-oracle-pipe-")));
