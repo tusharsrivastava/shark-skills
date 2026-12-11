@@ -3,6 +3,8 @@
 export const TRIAGE_TIMEOUT_MS = 300_000
 export const SAFETY_TIMEOUT_MS = 60_000
 export const SERVER = 'shark-slack'
+/** The name of the channel server as /mcp lists it, which `$.mcp.call` needs. */
+export const SERVER_ID = `plugin:shark-overdrive:${SERVER}`
 export const POST_CHARS = 3500
 export const ANSWER_CHARS = 300
 

@@ -1,5 +1,5 @@
 /** The calls of the mod to the `shark-slack` channel server, to the routing file and to the kit's `decisions.mjs`. */
-import { SERVER, routingFile } from '../model/slack'
+import { SERVER_ID, routingFile } from '../model/slack'
 import { sharkDataDir } from './locate'
 import type { EngineInterface as Engine } from 'claude-code'
 
@@ -21,7 +21,7 @@ export type SlackAnswer = { ok: true; value: Record<string, unknown> } | { ok: f
  */
 export async function callSlack($: Engine, tool: string, args: Record<string, unknown>): Promise<SlackAnswer> {
   try {
-    const result = await $.mcp.call(SERVER, tool, args)
+    const result = await $.mcp.call(SERVER_ID, tool, args)
     const first = result.content[0]
     const parsed = (first?.type === 'text' && typeof first.text === 'string' ? JSON.parse(first.text) : {}) as Record<string, unknown>
     if (result.isError) {
