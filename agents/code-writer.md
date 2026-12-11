@@ -134,7 +134,9 @@ report. Do not edit those files yourself, unless the brief tells you to.
    With an `analyze:file` row, the code-health review runs when you finish (`shark:code-health` §1). Its digest is
    a failing test: fix the finding, or accept it with `baseline allow --lane <lane> --reason`. A
    layer violation (`arch/...`) is a shared decision: return it to the caller, do not allow it.
-4. Do not commit, unless the caller tells you to commit. Then commit with `shark:commit-blocks`.
+4. Read each doc comment that you wrote, against `shark:code-authoring` › Comments. Move each text in brackets
+   to an example line, or delete it. Check that it has each part of the documentation format.
+5. Do not commit, unless the caller tells you to commit. Then commit with `shark:commit-blocks`.
 
 Report:
 

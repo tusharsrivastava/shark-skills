@@ -1557,6 +1557,20 @@ describe("round 6", () => {
     assert.equal(d.score, 91);
   });
 
+  test("the grade leaves out the files of a nested working tree (a lane worktree), and its duplicate rate is not verified then", () => {
+    const row = (file, ccn) => `1,${ccn},5,1,1,"f@1-1@${file}","${file}","f","f( a )",1,1`;
+    const out = `NLOC,CCN,token,PARAM,length,location,file,function,long_name,start,end\n${row("a.py", 1)}\n${row(".claude/worktrees/w1/a.py", 30)}\nDuplicates\n===================================\nDuplicate block:\n--------------------------\na.py:1 ~ 9\n.claude/worktrees/w1/a.py:1 ~ 9\n^^^^^^^^^^^^^^^^^^^^^^^^^^\n\nTotal duplicate rate: 40.00%\nTotal unique rate: 60.00%\n`;
+    const dir = repo({ "a.py": SAFE, "out.txt": out, "lizard.sh": "cat out.txt\n", ...rows("| `analyze:full` | `sh lizard.sh` | |\n") });
+    mkdirSync(join(dir, ".claude/worktrees/w1"), { recursive: true });
+    writeFileSync(join(dir, ".claude/worktrees/w1/.git"), "gitdir: elsewhere\n");
+    writeFileSync(join(dir, ".claude/worktrees/w1/a.py"), SAFE);
+    const { grade } = main(["grade", "--force"], dir);
+    const d = dimOf(grade, "quality");
+    assert.match(d.reason, /1 function in budget/);
+    assert.doesNotMatch(d.reason, /duplicate|over/);
+    assert.match(JSON.stringify(grade), /duplicate rate not verified: the scan read 1 file in a nested working tree \(\.claude\/worktrees\/w1\)/);
+  });
+
   test("a check of one file keeps the other files in last-health.sarif", () => {
     const dir = repo({ "src/q.py": SAFE, "src/r.py": SAFE });
     write(dir, { "src/q.py": UNSAFE, "src/r.py": UNSAFE });

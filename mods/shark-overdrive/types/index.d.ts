@@ -126,6 +126,16 @@ export type MusicStatus = {
   error: { code: MusicErrorCode; text: string } | null
 }
 
+// Away mode, as the kit's `away.mjs` gives it (`status --json`, `context --json`) and takes it (`log`).
+export type AwayVerdict = 'allow' | 'deny' | 'reconsider' | 'escalate' | 'hard-deny'
+export type AwayCounts = Record<AwayVerdict | 'queued', number>
+export type AwayStatus = { on: boolean; since?: string; until?: string; counts: AwayCounts }
+export type AwayContext = { ownerRules: string; invariants: string; places: string[]; allow?: string[] }
+export type AwayLogEntry = { at: string; period: string; agentId?: string; tool: string; input: string; verdict: Exclude<AwayVerdict, 'hard-deny'>; queued: boolean; reason: string; by: 'judge' | 'owner' }
+
+// What the Slack feature keeps: the requests in work, the request of each work agent (so an escalation goes to its thread), and the question text of each escalation that asked one.
+export type SlackState = { requests: string[]; agents: Record<string, string>; questions: Record<string, string> }
+
 declare module 'claude-code' {
   interface PluginState {
     'shark-overdrive': {
@@ -135,6 +145,7 @@ declare module 'claude-code' {
       health: Shaped<Health>
       grades: Shaped<Grades>
       reading: Shaped<Reading>
+      slack: Shaped<SlackState>
     }
   }
 }

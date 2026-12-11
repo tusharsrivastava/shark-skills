@@ -30,7 +30,7 @@ describe("the settings of the mod", () => {
   });
   test("the README of the mod lists the same fields and defaults", () => {
     const shown = Object.fromEntries(rowsOf(sectionOf(read("mods/shark-overdrive/README.md"), "Settings")).map(([key, text]) => [key, text]));
-    const want = (v) => (typeof v === "boolean" ? (v ? "on" : "off") : v);
+    const want = (v) => (typeof v === "boolean" ? (v ? "on" : "off") : typeof v === "number" ? String(v) : v);
     assert.deepEqual(shown, Object.fromEntries(Object.entries(manifest).map(([key, f]) => [key, want(f.default)])));
   });
 });

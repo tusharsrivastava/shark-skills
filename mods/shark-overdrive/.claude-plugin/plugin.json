@@ -1,6 +1,6 @@
 {
   "name": "shark-overdrive",
-  "version": "0.6.1",
+  "version": "0.7.0",
   "description": "Optional add-on for shark that uses Claude Code features (mods: function hooks, panes, prompt sections). Claude Code only. The shark plugin works without it in Codex, Cursor and Claude Code.",
   "author": {
     "name": "Tushar Srivastava",
@@ -86,6 +86,12 @@
       ],
       "default": "auto"
     },
+    "awayJudgeModel": {
+      "type": "string",
+      "title": "Away judge model",
+      "description": "The model that answers each permission prompt while away mode or standby is on (/shark-presence away, /shark-presence standby): a model alias such as opus or sonnet, or a full model id.",
+      "default": "opus"
+    },
     "renderDiagrams": {
       "type": "boolean",
       "title": "Draw diagrams in replies",
@@ -142,6 +148,48 @@
         "compact"
       ],
       "default": "full"
+    },
+    "slack": {
+      "type": "boolean",
+      "title": "Slack channel",
+      "description": "Serve Slack posts in this session and send away-mode escalations to the owner in Slack. Needs /shark-overdrive:setup-slack and a session started with the channel flag. Off: nothing changes.",
+      "default": false
+    },
+    "slackOwner": {
+      "type": "string",
+      "title": "Slack owner",
+      "description": "The Slack user ID (U...) of the owner. The owner gets the DMs and the away-mode escalations, and is always allowed to answer them.",
+      "default": ""
+    },
+    "slackChannels": {
+      "type": "string",
+      "title": "Slack channels",
+      "description": "Comma-separated pairs of a channel ID and the repository path that it serves, for example C0123ABC=/work/app. Add dm=/work/app to serve DMs to the bot.",
+      "default": ""
+    },
+    "slackAllow": {
+      "type": "string",
+      "title": "Slack allow list",
+      "description": "Comma-separated user IDs who can give work in away mode and reply to escalations. Empty: nobody except the owner.",
+      "default": ""
+    },
+    "slackApprovers": {
+      "type": "string",
+      "title": "Slack approvers",
+      "description": "Comma-separated user IDs (at most 2) who can approve a triaged request with a reply that starts with approved.",
+      "default": ""
+    },
+    "slackParallel": {
+      "type": "number",
+      "title": "Slack requests at once",
+      "description": "The most approved Slack requests that one session works on at the same time (1 or more).",
+      "default": 2
+    },
+    "slackTriageSkills": {
+      "type": "string",
+      "title": "Slack triage skills",
+      "description": "Comma-separated skill names that the triage agent loads before it reads the code. Empty: none.",
+      "default": ""
     }
   },
   "types": "./types/index.d.ts"

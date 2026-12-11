@@ -48,7 +48,7 @@ import { openTasks, readTasks, releaseOf, TASKS_STORE, taskText } from "./task-s
 import { nextVersion, shipState } from "./ship.mjs";
 import { COMPLEXITY_DEFAULTS, isBlocking, isWorse, metricsOf } from "./limits.mjs";
 import { scanMarkers } from "./markers.mjs";
-import { cells, findRoot, isNoneRow, projectFile, projectText, readCommands, repositories, sectionOf, unquote } from "./project.mjs";
+import { cells, findRoot, isNoneRow, LOCAL_FILES, projectFile, projectText, readCommands, repositories, sectionOf, unquote } from "./project.mjs";
 import { readReviewed, recordReviewed, reviewState, signatures } from "./reviewed.mjs";
 import { HAS_GROUPS, shq, WATCHER } from "./shell-group.mjs";
 import { stepsOf } from "./shell.mjs";
@@ -74,10 +74,8 @@ export const DEFAULT_BUDGETS = {
   "hook.grade": "on",
   ...DEFAULT_GRADE_BUDGETS,
 };
-// A file of this machine, not committed: its `## Commands` rows and `## Quality budgets` win, key by key, over the
-// project file's. For a repository whose project file is shared text (a template), or a person who tries rows first.
-// This machine's rows and budgets: .shark/local/ (shark:init adds it to .gitignore), then the older names.
-export const LOCAL_FILES = [".shark/local/AGENTS.md", "AGENTS.local.md", "CLAUDE.local.md"];
+// The file of this machine: its `## Commands` rows and `## Quality budgets` win, key by key (LOCAL_FILES of project.mjs).
+export { LOCAL_FILES };
 const DIGEST_CHARS = 1500;
 const MESSAGE_CHARS = 120;
 
@@ -798,6 +796,38 @@ function trackedSources(project) {
   return withoutGenerated(project.root, listed(project, ["ls-files", "-z"]).filter(isSource));
 }
 
+/**
+ * Gives the nested working tree of each file: the nearest folder below the root that holds its own `.git`, such as a
+ * lane worktree or a nested repository. Its files are not code of this project.
+ *
+ * @param {string} root The project root.
+ * @param {string[]} files Paths relative to the root.
+ * @returns {Map<string, string>} Each file in a nested working tree, with the folder of that tree.
+ * @example nestedTrees("/r", ["a.py", ".claude/worktrees/w1/a.py"]) // Map { ".claude/worktrees/w1/a.py" => ".claude/worktrees/w1" }
+ */
+export function nestedTrees(root, files) {
+  const known = new Map();
+  const treeOf = (dir) => {
+    if (dir === "." || dir === "") return null;
+    if (!known.has(dir)) known.set(dir, existsSync(join(root, dir, ".git")) ? dir : treeOf(dirname(dir)));
+    return known.get(dir);
+  };
+  const out = new Map();
+  for (const file of files) {
+    const tree = treeOf(dirname(file));
+    if (tree) out.set(file, tree);
+  }
+  return out;
+}
+
+/** The note that the duplicate rate of a scan that read nested working trees is not verified, or null. */
+function nestedNote(nested) {
+  if (!nested.size) return null;
+  const trees = [...new Set(nested.values())];
+  const files = nested.size === 1 ? "1 file" : `${nested.size} files`;
+  return `duplicate rate not verified: the scan read ${files} in a nested working tree (${trees.slice(0, 3).join(", ")}); exclude it in the analyze:full row (lizard -x)`;
+}
+
 /** The result of the full scan, or null without a row. `timeLeft` gives the limit in ms of the next run; undefined is the default. */
 function fullFindings(project, timeLeft = () => undefined) {
   const full = project.commands["analyze:full"];
@@ -806,9 +836,12 @@ function fullFindings(project, timeLeft = () => undefined) {
     const run = runRow(full, {}, { cwd: project.root, budgets: project.budgets, timeoutMs: timeLeft() });
     const fns = functionKeys(functionsOf(run.log, { root: project.root }), read);
     const flat = fingerprint(flatten(run.log, { root: project.root }), read, fns);
-    const marked = generatedPaths(project.root, [...new Set([...flat, ...fns].map((x) => x.file))]);
-    const kept = (x) => !marked.has(x.file);
-    return { findings: flat.filter(kept), functions: fns.filter(kept), errors: run.errors, failedCmds: run.failedCmds, duplicateRate: run.duplicateRate, failed: run.failed, isMeasured: isMeasured(run.log) };
+    const files = [...new Set([...flat, ...fns].map((x) => x.file))];
+    const marked = generatedPaths(project.root, files);
+    const nested = nestedTrees(project.root, files);
+    const kept = (x) => !marked.has(x.file) && !nested.has(x.file);
+    const note = nestedNote(nested);
+    return { findings: flat.filter(kept), functions: fns.filter(kept), errors: run.errors, notes: note ? [note] : [], failedCmds: run.failedCmds, duplicateRate: note ? null : run.duplicateRate, failed: run.failed, isMeasured: isMeasured(run.log) };
   }
   const cmds = project.commands["analyze:file"];
   if (!cmds) return null;
@@ -1922,7 +1955,7 @@ function addFullScan(project, inputs, notVerified, timeLeft) {
   const hasSecurity = project.commands[key].some((c) => checksOf(c).security);
   const reason = [...new Set(full.errors)].slice(0, 2).join("; ");
   const hasFailed = (check) => full.failed || full.failedCmds.some((c) => checksOf(c)[check]);
-  notVerified.push(...full.errors);
+  notVerified.push(...full.errors, ...(full.notes ?? []));
   if (hasFailed("complexity")) inputs.failures.quality = reason;
   else if (!full.isMeasured) inputs.absent.quality = `add a complexity command (Lizard) to the ${key} row`;
   else {

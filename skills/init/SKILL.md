@@ -87,7 +87,7 @@ If the target has changes that are not committed, tell the user before you chang
 ### 2. Find the sections that are missing
 
 Find each project section by its exact heading: `## Commands`, `## Invariants`, `## Architecture rules`,
-`## Test scope`, `## Secrets`, `## Docs layout`, `## Owner rules`, `## Session harness`. A section that exists stays
+`## Test scope`, `## Secrets`, `## Docs layout`, `## Owner rules`, `## Away mode`, `## Session harness`. A section that exists stays
 as it is.
 
 In an existing `## Commands` table, find the keys that are missing. Add only those rows.
@@ -106,6 +106,7 @@ Read only the build and configuration files. Each value that you find is a sugge
 | Docs layout | The `docs/` tree, a decisions log, a handoff file |
 | Invariants | Do not guess. Suggest the template examples that fit the code (for example "Money" when the code has prices), and ask. |
 | Owner rules | Do not guess. Suggest the template defaults ("Push only when the owner asks", the 10-minute rule for long checks). |
+| Away mode | Do not guess. Ask which push or publish commands stay allowed while away mode is on, for example `git push origin next`. With no answer, keep the template placeholder: the away guard then refuses the full push family. |
 | `analyze:file`, `analyze:full` | Take the rows that `doctor.mjs` gives (step 6). Keep existing analyzer rows. |
 | `analyze:diff` | `none`, unless the project has its own diff scanner. |
 | `arch:check` | The row that `doctor.mjs` gives when the project configures import-linter, dependency-cruiser or depguard. Else `none`. |
@@ -407,10 +408,11 @@ Show the summary: `git init` (when `gitInit` is false; no remote), the clones, t
    ## Secrets
    ## Docs layout
    ## Owner rules
+   ## Away mode
    ## Session harness
    ```
 
-   Fill `## Invariants`, `## Secrets`, `## Docs layout`, `## Owner rules` and `## Session harness` as in steps 3 and 4
+   Fill `## Invariants`, `## Secrets`, `## Docs layout`, `## Owner rules`, `## Away mode` and `## Session harness` as in steps 3 and 4
    (`## Secrets`: the template default list; `## Docs layout`: the handoff file and the decisions log in the
    workspace). Do not add `## Commands`, `## Architecture rules` or `## Test scope`: they belong to each repository.
 4. `working-rules.sh apply <target>`, as in step 8.

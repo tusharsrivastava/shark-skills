@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, statSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, test } from "node:test";
 import fc from "fast-check";
 import { arithmeticEnd, folderAfter, stepsOf, withoutHeredocs } from "./shell.mjs";
+import { pieces } from "./testdata/shell-pieces.mjs";
 
 const CWD = "/A/work";
 const read = (command) => stepsOf(command, CWD);
@@ -253,81 +254,6 @@ describe("odd characters", () => {
   });
 });
 
-describe("cost", () => {
-  test("a long command is read in linear time", () => {
-    for (const c of ["(".repeat(5000), "$(".repeat(2000), "((".repeat(3000), "cat <<E\n".repeat(3000), "`".repeat(9999), "if ".repeat(9999), "for x in a; do cd b; ".repeat(2000), "a ".repeat(50000)]) {
-      const start = Date.now();
-      read(c);
-      withoutHeredocs(c);
-      assert.ok(Date.now() - start < 1000, c.slice(0, 20));
-    }
-  });
-});
-
-const LONG = 100_000;
-const SHORT = 20_000;
-const shapesOf = (n) => ({
-  paren: "(".repeat(n),
-  substitutions: "x" + "$(a)".repeat(n / 4),
-  arithmetic: "((a;".repeat(n / 4),
-  steps: "a;".repeat(n / 2),
-  make: "make test-a;".repeat(n / 12),
-  words: "node --test " + "a ".repeat(n / 2),
-  cases: "while a;do case b in x) c;; esac;".repeat(n / 34),
-  cds: "cd nope;git add a;".repeat(n / 18),
-  commits: "git commit -m x;".repeat(n / 16),
-  heredocs: "cat <<A;".repeat(n / 8) + "\n" + "x\n".repeat(n / 2),
-  heads: "cat <<A\nA\n".repeat(n / 10),
-  braces: "${a}".repeat(n / 4),
-  quoted: '"$(a)"'.repeat(n / 6),
-  groups: "{ a; ".repeat(n / 5),
-  // T-20261202-c4a8: a long run of "!" or of "{" with no command after it.
-  bangs: "! ".repeat(n / 2),
-  opens: "{ ".repeat(n / 2),
-  loops: "for x in a; do cd b; ".repeat(n / 20),
-  missing: "cd /nope && git add a;".repeat(n / 22),
-  made: "mkdir " + "a ".repeat(n / 4) + ";" + "cd /nope;".repeat(n / 18),
-  makers: "mkdir d;git worktree add -b x w;git clone u r;git init n;cd /nope;".repeat(n / 65),
-  deep: "mkdir -p " + "a/".repeat(n / 4) + ";cd /nope;" + "git -C " + "a/".repeat(n / 4) + " init n;cd n;",
-});
-const LONG_SHAPES = shapesOf(LONG);
-const SHORT_SHAPES = shapesOf(SHORT);
-
-/** The fastest of three runs in ms: the least load noise. */
-function fastest(run) {
-  let best = Infinity;
-  for (let i = 0; i < 3; i++) {
-    const start = performance.now();
-    run();
-    best = Math.min(best, performance.now() - start);
-  }
-  return best;
-}
-
-// A ratio, not a fixed time: a fixed 1 s limit failed under load (the timed tests in the task store). 5 times the
-// characters takes about 5 times as long when the reader is linear, and about 25 times when it is quadratic.
-const MAX_RATIO = 12;
-const FLOOR_MS = 2;
-// Noise makes one ratio too high (14.4 for a linear shape on a CI runner, 2026-12-03); a quadratic reader is high in each try.
-const TRIES = 3;
-
-describe("the reader takes linear time", () => {
-  for (const name of Object.keys(LONG_SHAPES)) {
-    const grows = (run) => {
-      const ratioOnce = () => fastest(() => run(LONG_SHAPES[name])) / Math.max(fastest(() => run(SHORT_SHAPES[name])), FLOOR_MS);
-      const ratio = Math.min(...Array.from({ length: TRIES }, ratioOnce));
-      assert.ok(ratio < MAX_RATIO, `${name}: ${LONG} characters took ${ratio.toFixed(1)} times as long as ${SHORT} (lowest of ${TRIES} tries)`);
-    };
-    test(`${name}: ${LONG} characters take at most ${MAX_RATIO} times as long as ${SHORT}`, () =>
-      grows((command) => {
-        read(command);
-        withoutHeredocs(command);
-      }));
-    test(`${name}: ${LONG} characters take at most ${MAX_RATIO} times as long as ${SHORT}, with folders that are not there`, () =>
-      grows((command) => stepsOf(command, CWD, () => false)));
-  }
-});
-
 const scanEnd = (text, at) => {
   let depth = 2;
   for (let i = at; i < text.length; i++) {
@@ -501,9 +427,30 @@ const isFolder = (path) => {
   }
 };
 
+const groupIsAlive = (pid) => {
+  try {
+    process.kill(-pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+/** Stops each process of the group that bash leads, also its background jobs, and returns when they are gone or after 1 s. */
+function stopGroup(pid) {
+  try {
+    process.kill(-pid, "SIGKILL");
+  } catch {
+    return;
+  }
+  const pause = new Int32Array(new SharedArrayBuffer(4));
+  for (let waited = 0; waited < 1000 && groupIsAlive(pid); waited += 10) Atomics.wait(pause, 0, 0, 10);
+}
+
 /** The folder that bash gives to each probe of a script, as sets: a probe in a loop can run more than once. */
-function bashFolders(command, root) {
-  const run = spawnSync("bash", ["-c", `p(){ printf '%s\\t%s\\0' "$1" "$PWD"; }\n${command}`], { cwd: root, encoding: "utf8", timeout: 5000 });
+function bashFolders(command, root, timeout = 5000) {
+  const run = spawnSync("bash", ["-c", `p(){ printf '%s\\t%s\\0' "$1" "$PWD"; }\n${command}`], { cwd: root, encoding: "utf8", timeout, detached: true });
+  stopGroup(run.pid);
   const real = new Map();
   for (const line of run.stdout.split("\0").filter(Boolean)) {
     const [key, dir] = line.split("\t");
@@ -523,6 +470,30 @@ function compareWithBash(command, root) {
 }
 
 describe("oracle: a known folder is the folder of the shell", { skip: hasBash ? false : "bash is not installed: the oracle compares the reader with it" }, () => {
+  test("oracle: a bash run that times out leaves no background job, so the cleanup never races a late mkdir", () => {
+    const base = realpathSync(mkdtempSync(join(tmpdir(), "shell-oracle-bg-")));
+    try {
+      bashFolders("(sleep 0.5; mkdir late) & sleep 5", base, 200);
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 900);
+      assert.equal(existsSync(join(base, "late")), false);
+    } finally {
+      rmSync(base, { recursive: true, force: true });
+    }
+  });
+  test("oracle: stopping a bash group that has already ended does not throw", () => {
+    const run = spawnSync("bash", ["-c", "true"], { detached: true });
+    assert.doesNotThrow(() => stopGroup(run.pid));
+  });
+  test("oracle: a background pipeline that holds no output pipe of bash is stopped when bash returns, so the cleanup never races a late mkdir", () => {
+    const base = realpathSync(mkdtempSync(join(tmpdir(), "shell-oracle-pipe-")));
+    try {
+      bashFolders("{ sleep 0.5; mkdir late; } 2>/dev/null | true &\np 0", base);
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 900);
+      assert.equal(existsSync(join(base, "late")), false);
+    } finally {
+      rmSync(base, { recursive: true, force: true });
+    }
+  });
   test(`oracle, wide: ${SEEDS.length} seeds of ${SCRIPTS} scripts, each known folder is the PWD of bash, and at least 10 % are known`, () => {
     const base = realpathSync(mkdtempSync(join(tmpdir(), "shell-oracle-")));
     try {
@@ -671,15 +642,6 @@ describe("stepsOf, a literal assignment in the same command", () => {
 
 // T-20261202-3f1e: generated commands, with fast-check. A failure prints the seed and the smallest command that fails;
 // give the seed to fc.assert ({ seed, path }) to run that case again.
-const PIECES = [
-  "!", "{", "}", "(", ")", "((", "))", "$(", "`", "${a}", "$a", '"', "'", "\\", "#", "<<A", "<<-A", "A", "\n",
-  ";", ";;", "&", "&&", "||", "|", "|&", "if", "then", "elif", "else", "fi", "while", "until", "for", "in", "do",
-  "done", "case", "esac", "time", "a)", "a=b", "cd", "a", "..", "/b", "-C", "git", "commit", "mkdir", "-p", "f()",
-];
-/** The words that a step can start with; a step of only these words has no command (T-20261202-c4a8). */
-const STEP_KEYWORDS = ["!", "{", "}", "if", "then", "elif", "else", "fi", "while", "until", "do", "done", "time"];
-const keywordSteps = fc.array(fc.constantFrom(...STEP_KEYWORDS), { minLength: 1, maxLength: 3 }).map((list) => list.join(" "));
-const pieces = (maxLength) => fc.array(fc.constantFrom(...PIECES), { minLength: 1, maxLength }).map((list) => list.join(" "));
 const SHELL_CHARS = [..."!{}()$`'\"\\#<>;&| \n\tacdfi=-./*?[]~"];
 const commands = fc.oneof(pieces(40), fc.string({ unit: fc.constantFrom(...SHELL_CHARS), maxLength: 120 }), fc.string({ maxLength: 60 }));
 
@@ -692,27 +654,6 @@ describe("fuzz: generated commands (fast-check)", () => {
         withoutHeredocs(command);
       }),
       { numRuns: 3000 },
-    );
-  });
-
-  // The ratio of the growth test above: a linear reader takes about 5 times as long for 5 times the text.
-  const FUZZ_LONG = LONG;
-  const FUZZ_SHORT = SHORT;
-  const repeated = (unit, n) => unit.repeat(Math.ceil(n / unit.length)).slice(0, n);
-  const ratioOf = (unit) => {
-    const run = (command) => () => stepsOf(command, CWD, () => false);
-    const once = () => fastest(run(repeated(unit, FUZZ_LONG))) / Math.max(fastest(run(repeated(unit, FUZZ_SHORT))), FLOOR_MS);
-    let ratio = once();
-    for (let tries = 1; tries < TRIES && ratio >= MAX_RATIO; tries++) ratio = Math.min(ratio, once());
-    return ratio;
-  };
-  test(`a generated text repeated to ${FUZZ_LONG} characters takes at most ${MAX_RATIO} times as long as to ${FUZZ_SHORT}`, () => {
-    fc.assert(
-      fc.property(fc.oneof(pieces(4), keywordSteps), (unit) => {
-        const ratio = ratioOf(`${unit} `);
-        assert.ok(ratio < MAX_RATIO, `${JSON.stringify(unit)}: ${ratio.toFixed(1)} times`);
-      }),
-      { numRuns: 40 },
     );
   });
 

@@ -1,11 +1,12 @@
 /** The SESSION block of the board: tool activity, last test gate, changed files and the next item. */
 import { BUCKET_MS, samplesOf } from '../../model/activity'
 import { fit, seconds } from '../../model/format'
+import { fitPresence, presenceOf, type PresenceInput, type PresenceState, type PresenceTone, type Seg } from '../../model/presence'
 import { testMark } from '../../model/tests'
 import type { SessionLook } from '../../model/session'
 import { chartCells, sparkText } from '../../ui/braille'
 import type { Icons } from '../../ui/icons'
-import { ACCENT, AMBER, CORAL, MUTED } from '../../ui/palette'
+import { ACCENT, AMBER, BRIGHT, CORAL, GREEN, MUTED, ORANGE, STEEL, VIOLET } from '../../ui/palette'
 import { rowButton, rowHover, type El, type PanelSpec } from '../../ui/panel'
 import { musicPart, type MusicData } from './music'
 import type { RenderChildren } from 'claude-code'
@@ -47,6 +48,9 @@ type SessionData = {
   sonar: RenderChildren
   refresh: RenderChildren
   onShip?: () => void
+  presence: PresenceInput
+  /** The `p` key: turns away mode on or off. */
+  onTogglePresence?: () => void
   /** The music part; none when the `music` setting is off. */
   music?: MusicData
 }
@@ -76,6 +80,48 @@ function gateLine(el: El, I: Icons, d: SessionData): RenderChildren {
       <Text dimColor>{`${I.gate} gate     `}</Text>
       <Text color={colour} dimColor={g === null}>{fit(text, d.width - 11)}</Text>
     </Text>
+  )
+}
+
+const TONE_COLOUR: Record<PresenceTone, string> = { accent: ACCENT, amber: AMBER, green: GREEN, coral: CORAL, steel: STEEL, orange: ORANGE, violet: VIOLET, bright: BRIGHT }
+const PRESENCE_ICON: Record<PresenceState, (I: Icons) => string> = { here: I => I.presence, away: I => I.presenceAway, standby: I => I.presenceStandby }
+
+const segTexts = (Text: El['Text'], segs: Seg[]) =>
+  segs.flatMap((seg, i) => [
+    ...(seg.lead === undefined ? [] : [<Text key={`${i}-lead`} color={MUTED} dimColor>{seg.lead}</Text>]),
+    <Text key={`${i}-${seg.text}`} color={seg.tone === null ? MUTED : TONE_COLOUR[seg.tone]}>{seg.text}</Text>,
+  ])
+
+/**
+ * Draws the presence row: the icon and label, then a column with the state word, its words and the key hint. A second
+ * line of words sits in the same column, so its first character is under the first character of the state word.
+ */
+function presenceLine(el: El, I: Icons, d: SessionData): RenderChildren {
+  const { Box, Text } = el
+  const view = presenceOf(d.presence)
+  const label = `${PRESENCE_ICON[view.icon](I)} presence `
+  const { first, second, hint } = fitPresence(view, d.width - label.length)
+  return (
+    <Box key="presence" flexDirection="row">
+      <Box flexShrink={0}>
+        <Text dimColor>{label}</Text>
+      </Box>
+      <Box key="presence-body" flexDirection="column" flexGrow={1}>
+        <Box key="presence-first" flexDirection="row" justifyContent="space-between">
+          <Text wrap="truncate-end">{segTexts(Text, first)}</Text>
+          {hint === null ? null : (
+            <Box flexShrink={0} marginLeft={2}>
+              <el.Button key="presence-toggle" hotkey="p" plain dimColor label={view.toggleTo} onPress={d.onTogglePresence ?? (() => {})} />
+            </Box>
+          )}
+        </Box>
+        {second.length === 0 ? null : (
+          <Box key="presence-second">
+            <Text wrap="truncate-end">{segTexts(Text, second)}</Text>
+          </Box>
+        )}
+      </Box>
+    </Box>
   )
 }
 
@@ -156,6 +202,7 @@ export function sessionPanel(el: El, I: Icons, d: SessionData): PanelSpec {
     keys: d.refresh,
     area: (
       <Box flexDirection="column">
+        {presenceLine(el, I, d)}
         {d.sonar}
         {gateLine(el, I, d)}
         {changedLine(el, I, d.board)}

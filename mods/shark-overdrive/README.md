@@ -31,13 +31,23 @@ grade, the review, the questions and the handoff items from them. Both plugins h
 `health.mjs paths`), the header of the board and the Code health block say `unsupported kit version`. Update the shark
 plugin to fix it.
 
+## Presence
+
+One state for each session, set with `/shark-presence <away|standby|off>`; with no word it shows the state and the counts. The board row shows it as `here`, `away <time>` or `standby`, with the counts of the judge.
+
+| Word | Effect |
+| --- | --- |
+| `away [--until <ISO time>]` | Turns the kit away mode on for the whole repository. A judge answers each permission prompt. |
+| `standby` | This session judges its own permission prompts and receives the team posts of its repository from Slack. |
+| `off` | Leaves standby, and turns the kit away mode off when it is on. It shows the digest. |
+
 ## Keys of the board
 
 | Block | Keys |
 | --- | --- |
 | Code health | `d` details, `s` set up (when the project has no code-health rows), `h` rescan, `v` session or live changes, `t` next repository and `o` all repositories (only with several repositories) |
 | Project | `w` next tab. Questions: `1`-`9` explain one, `e` explain all, `a` answer. Todo and Backlog: `1`-`9` add a "Start this item" line |
-| Session | `r` refresh; a click on the ship row asks Claude why the release is not ready |
+| Session | `r` refresh; `p` writes the presence command into the prompt box (`/shark-presence away` from here, `/shark-presence off` from away or standby) for you to edit and send; a click on the ship row asks Claude why the release is not ready |
 
 The board takes the keys after `ctrl+x tab`.
 
@@ -59,10 +69,27 @@ Code does not read a mod's options from the project or local settings, so the pa
 | `renderDiagrams` | on | Draws diagrams in replies. Off: the source shows as code. |
 | `reader` | `auto` | `auto` (pictures in kitty and Ghostty), `typeset` (pictures in any terminal) or `text`. |
 | `readerShowFiles` | on | "Show me X.md" opens X.md in the reader (inside the project or an added directory). |
+| `awayJudgeModel` | `opus` | The model that answers each permission prompt while away mode or standby is on (`/shark-presence away`, `/shark-presence standby`): a model alias such as `opus` or `sonnet`, or a full model ID. |
 | `music` | off | A lofi player under the SESSION rows of the board (needs `ffmpeg` and `ffplay` on `PATH`). Off: no player process starts and no `/shark-music` command exists. |
 | `musicPlaylist` | `lofijazz:the-whole-night` | The source when the player starts: `lofijazz:the-whole-night`, or the path or URL of an `.m3u`, `.m3u8` or `.pls` file. |
 | `musicCache` | `200` | The audio cache in MB for the default playlist: `off`, `50`, `100` or `200`. |
 | `musicView` | `full` | The music part while a track plays: `full` (four rows, with the album art) or `compact` (two rows, no art). The key `z` on the board, or its button, switches it and saves the setting. |
+| `slack` | off | The Slack channel (see below): serves Slack posts while a session is standby (`/shark-presence standby`) and sends away-mode escalations to the owner. Off: nothing changes. |
+| `slackOwner` | | The user ID of the owner: the target of the DMs and of the away-mode escalations. The owner always may answer them. |
+| `slackChannels` | | Pairs `C0123ABC=/path/to/repo`, comma-separated. `dm=/path` serves DMs to the bot. |
+| `slackAllow` | | User IDs, comma-separated, who can give work in away mode and reply to escalations. |
+| `slackApprovers` | | At most 2 user IDs, comma-separated, who can approve a triaged request. |
+| `slackParallel` | `2` | The most approved requests that one session works on at the same time, each in its own worktree (1 or more). |
+| `slackTriageSkills` | | Skill names, comma-separated, that the read-only triage agent loads before it reads the code. Empty: none. |
+
+## Slack channel (optional)
+
+The Slack channel lets Claude post to a Slack channel, and lets you answer from Slack while you are away.
+Run `/shark-overdrive:setup-slack`. The skill guides you step by step and checks each step.
+It uses the app manifest `channel/slack-app-manifest.yaml` (Socket Mode, no public URL).
+The tokens stay in the macOS Keychain (service `shark-slack`, accounts `bot` and `app`), never in a setting.
+The settings are `slack`, `slackOwner`, `slackChannels`, `slackAllow`, `slackApprovers`, `slackParallel` and `slackTriageSkills`. An empty `slackAllow` accepts nobody.
+Start Claude Code with `--dangerously-load-development-channels`: the skill prints the exact command.
 
 ## Layout of the code
 
