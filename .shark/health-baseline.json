@@ -21,6 +21,11 @@
       "id": "d4ab1ef3da18",
       "reason": "warn level: L3 adds the at-limit guard (spec G11) to claim; split claim into guard helpers in the next round",
       "at": "2026-12-11T09:21:19.399Z"
+    },
+    {
+      "id": "88b1c0e94e0c",
+      "reason": "startDaemon is the pre-existing closure factory that holds the daemon state (95 lines before); the push of waiting posts on standby (D-20261211-48ae) adds one line; moving it out needs five more parameters",
+      "at": "2026-12-11T19:59:19.982Z"
     }
   ]
 }

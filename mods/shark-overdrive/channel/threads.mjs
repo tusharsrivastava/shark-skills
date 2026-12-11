@@ -272,6 +272,19 @@ export function onPost(store, { repo, channel, thread, user, text }) {
   return { request, duplicate: false };
 }
 
+/**
+ * Gives the posts of a repository that no session has triaged, oldest first.
+ *
+ * @param store - The store from `openStore`.
+ * @param repo - The absolute path of the repository.
+ * @returns The requests in state `new`, in the order of their Slack ts.
+ */
+export function untriaged(store, repo) {
+  return Object.values(fold(store).requests)
+    .filter((r) => r.state === "new" && r.repo === repo)
+    .sort((a, b) => Number(a.thread) - Number(b.thread));
+}
+
 function effectiveVerdict({ kind, related, safe, verdict }) {
   if (kind === "unrelated") return "ignore";
   if (DENIAL_OF_KIND[kind] || related === false || safe === false) return "deny";

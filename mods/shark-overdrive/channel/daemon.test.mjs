@@ -180,6 +180,60 @@ test('R5 a hello with no role is a client; escalation replies still reach a clie
   assert.equal(c.pushes[0].kind, 'direction')
 })
 
+/** @param {Awaited<ReturnType<typeof harness>>} h @param {number} count */
+const storedPosts = (h, count) => until(() => Object.keys(threads.fold(h.daemon.store).requests).length === count, `${count} posts stored`)
+
+// Decision D-20261211-48ae: a post that came while no session of the repository was standby is not lost.
+test('D-20261211-48ae a session that becomes standby gets the untriaged posts of its repository, oldest first', async () => {
+  const h = await harness()
+  const c = await session(h, 's1', '/repo/one', 'client')
+  h.slack.message({ channel: 'C1', user: 'U9', text: 'first', ts: '1700000006.000001' })
+  h.slack.message({ channel: 'C1', user: 'U9', text: 'second', ts: '1700000006.000002' })
+  await storedPosts(h, 2)
+  assert.equal(c.pushes.length, 0)
+  assert.equal((await c.call('role', { session: 's1', role: 'standby' })).ok, true)
+  await until(() => c.pushes.length === 2, 'waiting posts pushed')
+  assert.deepEqual(c.pushes.map((p) => [p.push, p.text, p.thread, p.user]), [['post', 'first', '1700000006.000001', 'U9'], ['post', 'second', '1700000006.000002', 'U9']])
+  assert.ok(c.pushes.every((p) => typeof p.request === 'string'))
+})
+
+test('D-20261211-48ae a hello as standby gets the posts that came while no session was registered', async () => {
+  const h = await harness()
+  h.slack.message({ channel: 'C1', user: 'U9', text: 'nobody here', ts: '1700000007.000001' })
+  await storedPosts(h, 1)
+  const c = await session(h, 's1')
+  await until(() => c.pushes.length === 1, 'waiting post pushed')
+  assert.equal(c.pushes[0].text, 'nobody here')
+})
+
+test('D-20261211-48ae a second standby session gets no waiting post that the first one has', async () => {
+  const h = await harness()
+  h.slack.message({ channel: 'C1', user: 'U9', text: 'once', ts: '1700000008.000001' })
+  await storedPosts(h, 1)
+  const first = await session(h, 's1')
+  await until(() => first.pushes.length === 1, 'first standby gets the post')
+  const second = await session(h, 's2')
+  await second.call('role', { session: 's2', role: 'standby' })
+  await new Promise((r) => setTimeout(r, 50))
+  assert.equal(second.pushes.length, 0)
+})
+
+test('D-20261211-48ae triaged and expired posts are not pushed when a session becomes standby', async () => {
+  const h = await harness()
+  const c = await session(h, 's1', '/repo/one', 'client')
+  h.slack.message({ channel: 'C1', user: 'U9', text: 'triaged', ts: '1700000009.000001' })
+  h.slack.message({ channel: 'C1', user: 'U9', text: 'expired', ts: '1700000009.000002' })
+  h.slack.message({ channel: 'C1', user: 'U9', text: 'waiting', ts: '1700000009.000003' })
+  await storedPosts(h, 3)
+  const byText = Object.fromEntries(Object.values(threads.fold(h.daemon.store).requests).map((r) => [r.text, r.id]))
+  threads.onTriage(h.daemon.store, { request: byText.triaged, kind: 'bug', related: true, safe: true, estimate: '<1h', reason: 'ok', verdict: 'ask' })
+  threads.record(h.daemon.store, { type: 'expired', request: byText.expired })
+  await c.call('role', { session: 's1', role: 'standby' })
+  await until(() => c.pushes.length === 1, 'waiting post pushed')
+  await new Promise((r) => setTimeout(r, 50))
+  assert.deepEqual(c.pushes.map((p) => p.text), ['waiting'])
+})
+
 test('triage ask posts kind, estimate and approvers; deny posts the label', async () => {
   const h = await harness()
   const c = await session(h, 's1')

@@ -225,6 +225,15 @@ export async function startDaemon(options = {}) {
   /** @param {string | undefined} repo @returns {string | undefined} The session of the repository that serves team posts. */
   const standbyOfRepo = (repo) => [...sessions].find(([, s]) => s.repo === repo && s.role === 'standby')?.[0]
 
+  /** @param {string} sessionId Pushes the untriaged posts of the repository to the session, when it is the standby of that repository. */
+  function pushWaitingPosts(sessionId) {
+    const s = sessions.get(sessionId)
+    if (!s || standbyOfRepo(s.repo) !== sessionId) return
+    const waiting = threads.untriaged(store, s.repo)
+    for (const r of waiting) pushTo(sessionId, { request: r.id, duplicate: false, push: 'post', channel: r.channel, user: r.user, thread: r.thread, text: r.text })
+    if (waiting.length) log('slack.waiting_pushed', { session: sessionId, count: waiting.length })
+  }
+
   /** @param {string} id */
   const requestOf = (id) => threads.fold(store).requests?.[id]
 
@@ -484,13 +493,17 @@ export async function startDaemon(options = {}) {
       idleSince = null
       threads.register(store, { session: m.session, repo: m.repo, pid: m.pid })
       log('session.register', { session: m.session, repo: m.repo, pid: m.pid, role: sessions.get(m.session)?.role })
+      setImmediate(() => pushWaitingPosts(m.session))
       return { daemon: VERSION }
     },
     role(m) {
       const role = roleOf(m.role)
       if (!role) throw new OpError('bad-role', `role must be standby or client, not ${m.role}`)
-      liveSession(m.session).role = role
+      const s = liveSession(m.session)
+      const was = s.role
+      s.role = role
       log('session.role', { session: m.session, role })
+      if (was !== 'standby') setImmediate(() => pushWaitingPosts(m.session))
       return { role }
     },
     async alert(m) {
