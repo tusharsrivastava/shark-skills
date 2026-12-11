@@ -141,3 +141,10 @@
 {"v":1,"at":"2026-12-11T13:13:44.435Z","id":"T-20261209-e189","op":"drop","reason":"Seen once in one bench run on 2026-12-09, not seen again; reopen if seen again"}
 {"v":1,"at":"2026-12-11T13:13:44.679Z","id":"T-20261211-a625","op":"edit","title":"stale-checks commit gate: the second try after an open-task notice sometimes does not pass","detail":"Observed 2026-12-11: during the merge of lane L3, three identical tries were denied, and the state file .git/shark-health/commit-gate was rewritten each time. A later second try (d23ba5e) passed. The cause is not known; two loaded kit copies (the dev copy and the cached shark 0.5.0) were one guess, not proven."}
 {"v":1,"at":"2026-12-11T13:13:44.933Z","id":"T-20261210-127c","op":"edit","paths":["mods/shark-overdrive/tests/zone-z3.test.ts"]}
+{"v":1,"at":"2026-12-11T13:53:09.858Z","id":"T-20261210-5031","op":"judge","release":"later","reason":"Owner 2026-12-11: not a blocker for 0.7.0","by":"owner"}
+{"v":1,"at":"2026-12-11T13:53:10.087Z","id":"T-20261210-013e","op":"judge","release":"later","reason":"Owner 2026-12-11: not a blocker for 0.7.0","by":"owner"}
+{"v":1,"at":"2026-12-11T13:53:10.301Z","id":"T-20261210-d0ae","op":"judge","release":"later","reason":"Owner 2026-12-11: not a blocker for 0.7.0","by":"owner"}
+{"v":1,"at":"2026-12-11T13:53:10.541Z","id":"T-20261210-8603","op":"judge","release":"later","reason":"Owner 2026-12-11: not a blocker for 0.7.0","by":"owner"}
+{"v":1,"at":"2026-12-11T13:53:10.794Z","id":"T-20261210-127c","op":"judge","release":"later","reason":"Owner 2026-12-11: not a blocker for 0.7.0","by":"owner"}
+{"v":1,"at":"2026-12-11T13:53:11.034Z","id":"T-20261211-5e00","op":"judge","release":"later","reason":"Owner 2026-12-11: not a blocker for 0.7.0","by":"owner"}
+{"v":1,"at":"2026-12-11T13:53:11.300Z","id":"T-20261211-a625","op":"judge","release":"later","reason":"Owner 2026-12-11: not a blocker for 0.7.0","by":"owner"}
