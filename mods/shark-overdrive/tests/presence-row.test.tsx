@@ -68,7 +68,9 @@ const settle = async (clock: { advance: (ms: number) => Promise<unknown> }) => {
 }
 
 /** Ends a turn so that the board refreshes, mounts the pane, and gives the texts of the presence row. */
-async function rowOf($: Parameters<Parameters<typeof test>[1]>[0], on: On, world: World, link: 'off' | 'up' | 'standby', columns = 100, surface: 'terminal' | 'desktop' = 'terminal') {
+type RowOptions = { link: 'off' | 'up' | 'standby'; columns?: number; surface?: 'terminal' | 'desktop' }
+
+async function rowOf($: Parameters<Parameters<typeof test>[1]>[0], on: On, world: World, { link, columns = 100, surface = 'terminal' }: RowOptions) {
   const clock = mock.clock(on)
   const seen = session(on, world)
   const toasts: string[] = []
@@ -112,7 +114,7 @@ const NARROW = { away: away2h({ allow: 4, deny: 1, escalate: 2, queued: 3 }), th
 for (const surface of ['terminal', 'desktop'] as const) {
   describe(`the presence row on the ${surface}`, () => {
     test('R1 here: person icon, the word here muted, hint p: away', async ($, on) => {
-      const row = await rowOf($, on, { away: OFF, threads: null }, 'off', 100, surface)
+      const row = await rowOf($, on, { away: OFF, threads: null }, { link: 'off', columns: 100, surface })
       expect(row.label).toBe(`${PERSON} presence `)
       expect(row.part(/^here$/)?.props.color).toBe(STEEL)
       expect(row.texts).not.toContain('away')
@@ -120,7 +122,7 @@ for (const surface of ['terminal', 'desktop'] as const) {
     })
 
     test('R1 away: moon icon, elapsed time amber, the four words in their colours, no zero words, hint p: here', async ($, on) => {
-      const row = await rowOf($, on, { away: away2h({ allow: 4, deny: 1, 'hard-deny': 1, escalate: 2, queued: 3 }), threads: null }, 'off', 100, surface)
+      const row = await rowOf($, on, { away: away2h({ allow: 4, deny: 1, 'hard-deny': 1, escalate: 2, queued: 3 }), threads: null }, { link: 'off', columns: 100, surface })
       expect(row.label).toBe(`${MOON} presence `)
       expect(row.part(/^away 2h 14m$/)?.props.color).toBe(AMBER)
       expect(row.part(/^4 allowed$/)?.props.color).toBe(GREEN)
@@ -132,19 +134,19 @@ for (const surface of ['terminal', 'desktop'] as const) {
     })
 
     test('R1 a zero count is left out', async ($, on) => {
-      const one = await rowOf($, on, { away: away2h({ allow: 1 }), threads: null }, 'off', 100, surface)
+      const one = await rowOf($, on, { away: away2h({ allow: 1 }), threads: null }, { link: 'off', columns: 100, surface })
       expect(one.texts.join('')).toContain(' · 1 allowed')
       expect(one.texts.join('|')).not.toMatch(/denied|escalated|for you/)
     })
 
     test('R1 no count shows when all are zero', async ($, on) => {
-      const none = await rowOf($, on, { away: away2h({}), threads: null }, 'off', 100, surface)
+      const none = await rowOf($, on, { away: away2h({}), threads: null }, { link: 'off', columns: 100, surface })
       expect(none.texts.join('|')).not.toMatch(/allowed|denied|escalated|for you/)
     })
 
     test('R1 standby: signal icon, standby orange, requests of this repository, then the judge words of this session', UP, async ($, on) => {
       const items = [request('triaged-wait'), request('triaged-wait'), request('working'), request('working', '/other'), request('approved'), { id: 'e1', status: 'open' }]
-      const row = await rowOf($, on, { away: OFF, threads: JSON.stringify(items) }, 'standby', 100, surface)
+      const row = await rowOf($, on, { away: OFF, threads: JSON.stringify(items) }, { link: 'standby', columns: 100, surface })
       expect(row.label).toBe(`${SIGNAL} presence `)
       expect(row.part(/^standby$/)?.props.color).toBe(ORANGE)
       expect(row.part(/^2 waiting for approval$/)?.props.color).toBe(STEEL)
@@ -153,25 +155,25 @@ for (const surface of ['terminal', 'desktop'] as const) {
     })
 
     test('R1 standby with no requests says no team requests, muted', UP, async ($, on) => {
-      const row = await rowOf($, on, { away: OFF, threads: '[]' }, 'standby', 100, surface)
+      const row = await rowOf($, on, { away: OFF, threads: '[]' }, { link: 'standby', columns: 100, surface })
       expect(row.part(/^no team requests$/)?.props.color).toBe(MUTED)
     })
 
     test('R1 a state word of standby does not show while the session is not standby, though Slack is up', UP, async ($, on) => {
-      const row = await rowOf($, on, { away: OFF, threads: '[]' }, 'up', 100, surface)
+      const row = await rowOf($, on, { away: OFF, threads: '[]' }, { link: 'up', columns: 100, surface })
       expect(row.texts).not.toContain('standby')
       expect(row.runs.some(r => r.includes('threads.mjs'))).toBe(false)
     })
 
     test('P4 the row is the first of the block, above tools', async ($, on) => {
-      const row = await rowOf($, on, { away: OFF, threads: null }, 'off', 100, surface)
+      const row = await rowOf($, on, { away: OFF, threads: null }, { link: 'off', columns: 100, surface })
       const at = (word: string) => row.texts.findIndex(t => t.includes(word))
       expect(at('presence')).toBeGreaterThan(-1)
       expect([at('presence'), at('tools'), at('gate'), at('changed')].every((n, i, all) => n > (all[i - 1] ?? -1))).toBe(true)
     })
 
     test('R1 a failed read shows counts not read, muted, and no error text', UP, async ($, on) => {
-      const row = await rowOf($, on, { away: null, threads: null }, 'standby', 100, surface)
+      const row = await rowOf($, on, { away: null, threads: null }, { link: 'standby', columns: 100, surface })
       expect(row.part(/^counts not read$/)?.props.color).toBe(MUTED)
       expect(row.texts.join('|')).not.toMatch(/error|Error|boom/)
       const reads = row.runs.filter(r => r.includes('threads.mjs')).length
@@ -180,27 +182,27 @@ for (const surface of ['terminal', 'desktop'] as const) {
     })
 
     test('R2 a wide pane has one line', async ($, on) => {
-      const row = await rowOf($, on, NARROW, 'off', 100, surface)
+      const row = await rowOf($, on, NARROW, { link: 'off', columns: 100, surface })
       expect(row.second).toBeUndefined()
       expect(row.texts.join('')).toContain(' · 4 allowed')
     })
 
     test('R2 a narrow pane continues the words on a second line in the same column as the state word', async ($, on) => {
-      const row = await rowOf($, on, NARROW, 'off', 50, surface)
+      const row = await rowOf($, on, NARROW, { link: 'off', columns: 50, surface })
       expect(row.second?.text).toBe('1 denied · 2 escalated')
       expect(row.bodyKeys).toEqual(['presence-first', 'presence-second'])
       expect(row.part(/^away 2h 14m$/)).toBeDefined()
     })
 
     test('R2 a tiny pane drops the hint and cuts the second line from the right at whole words', async ($, on) => {
-      const row = await rowOf($, on, NARROW, 'off', 24, surface)
+      const row = await rowOf($, on, NARROW, { link: 'off', columns: 24, surface })
       expect(row.part(/^away 2h 14m$/)).toBeDefined()
       expect(row.button).toBeUndefined()
       expect('4 allowed · 1 denied · 2 escalated · 3 waiting for you').toContain(row.second?.text ?? '')
     })
 
     test('R4 p writes the command into the prompt box and runs no kit call', async ($, on) => {
-      const row = await rowOf($, on, { away: OFF, threads: null }, 'off', 100, surface)
+      const row = await rowOf($, on, { away: OFF, threads: null }, { link: 'off', columns: 100, surface })
       const before = row.runs.length
       await row.press()
       expect(row.filled).toEqual(['/shark-presence away'])
@@ -208,20 +210,20 @@ for (const surface of ['terminal', 'desktop'] as const) {
     })
 
     test('R4 p on an away row writes the off command', async ($, on) => {
-      const row = await rowOf($, on, { away: away2h({ allow: 1 }), threads: null }, 'off', 100, surface)
+      const row = await rowOf($, on, { away: away2h({ allow: 1 }), threads: null }, { link: 'off', columns: 100, surface })
       await row.press()
       expect(row.filled).toEqual(['/shark-presence off'])
       expect(row.runs.filter(r => r.includes('away.mjs off'))).toHaveLength(0)
     })
 
     test('R4 p on a standby row writes the off command', UP, async ($, on) => {
-      const row = await rowOf($, on, { away: OFF, threads: '[]' }, 'standby', 100, surface)
+      const row = await rowOf($, on, { away: OFF, threads: '[]' }, { link: 'standby', columns: 100, surface })
       await row.press()
       expect(row.filled).toEqual(['/shark-presence off'])
     })
 
     test('R4 the command ends a preview and the real row shows again', async ($, on) => {
-      const row = await rowOf($, on, { away: OFF, threads: null }, 'off', 100, surface)
+      const row = await rowOf($, on, { away: OFF, threads: null }, { link: 'off', columns: 100, surface })
       await $.command.run({ command: 'shark-preview', args: 'presence 3', origin: { kind: 'composer' }, presentation: { isFullscreen: true, columns: 180 } } as never)
       await $.command.run({ command: 'shark-presence', args: 'away', origin: { kind: 'composer' }, presentation: { isFullscreen: true, columns: 180 } } as never)
       expect(facts.presencePreview).toBe(null)

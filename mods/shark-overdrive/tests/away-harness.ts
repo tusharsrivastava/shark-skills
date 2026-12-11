@@ -46,18 +46,21 @@ export function away(on: Use, judge: (n: number) => Reply, isOn = true, core: 'a
   on('command.register', (_, e) => ({ value: { command: e.name } }) as never)
   on('ui.log', (_, e) => { notices.push(e.text); return { value: undefined } })
   on('process.hookEnv', () => ({ value: {} }))
+  const awayReplies: Record<string, (stdin?: string) => string> = {
+    status: () => JSON.stringify(state.isOn ? { on: true, since: SINCE, counts: COUNTS } : { on: false, counts: COUNTS }),
+    context: () => JSON.stringify(CONTEXT),
+    log: stdin => (entries.push(JSON.parse(stdin ?? '{}') as Record<string, unknown>), ''),
+    on: () => ((state.isOn = true), JSON.stringify({ on: true, since: SINCE })),
+    off: () => ((state.isOn = false), '# Away mode digest\n\nallow 2'),
+  }
   on('process.run', (_, e) => {
     if (e.argv[1] !== AWAY_SCRIPT) return { value: { exitCode: 1, stdout: '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
     const all = e.argv.slice(2)
     const at = all.indexOf('--session')
     const args = at === -1 ? all : all.slice(0, at)
     runs.push({ args, session: at === -1 ? undefined : all[at + 1], stdin: e.init?.stdin })
-    if (args[0] === 'status') return ok(JSON.stringify(state.isOn ? { on: true, since: SINCE, counts: COUNTS } : { on: false, counts: COUNTS }))
-    if (args[0] === 'context') return ok(JSON.stringify(CONTEXT))
-    if (args[0] === 'log') entries.push(JSON.parse(e.init?.stdin ?? '{}') as Record<string, unknown>)
-    if (args[0] === 'on') { state.isOn = true; return ok(JSON.stringify({ on: true, since: SINCE })) }
-    if (args[0] === 'off') { state.isOn = false; return ok('# Away mode digest\n\nallow 2') }
-    return ok('')
+    const reply = awayReplies[args[0] ?? '']
+    return ok(reply ? reply(e.init?.stdin) : '')
   })
   on('session.messages', (_, e) => {
     const agentId = (e as { agentId?: string }).agentId
