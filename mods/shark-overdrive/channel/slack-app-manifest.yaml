@@ -25,6 +25,8 @@ oauth_config:
       - im:history # read the direct messages that the owner sends to the bot
       - im:write # open the direct message with the owner for away escalations
       - chat:write # post replies and escalations
+      - files:write # attach the full text of a long answer to its thread or DM
+      - files:read # read a file attached to a request (built later under its own spec)
       - users:read # read the member ID and name of the sender, to check the allow list
 settings:
   event_subscriptions:
