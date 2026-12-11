@@ -146,6 +146,7 @@ declare module 'claude-code' {
       grades: Shaped<Grades>
       reading: Shaped<Reading>
       slack: Shaped<SlackState>
+      standby: { standby: boolean; since: string }
     }
   }
 }

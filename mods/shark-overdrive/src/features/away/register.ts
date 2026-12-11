@@ -9,7 +9,7 @@ import {
   SYSTEM, unansweredReason, VERDICT_SCHEMA, type Outcome, type Turn,
 } from './judge'
 import { PRESENCE_COMMAND } from '../../kit/presence'
-import { answerPresence } from './presence'
+import { answerPresence, restoreStandby } from './presence'
 import { away } from '../session-facts'
 import type { AwayLogEntry, AwayStatus } from '../../../types'
 import type { EngineInterface as Engine, On, ToolCheckInput } from 'claude-code'
@@ -127,6 +127,10 @@ export async function startAway($: Engine) {
  * @param model - The `awayJudgeModel` setting.
  */
 export const registerAway = (on: On, model: string) => {
+  on('ui.render', { component: 'StatusLine' }, ($, e, next) => {
+    void restoreStandby($)
+    return next(e)
+  })
   on('tool.check', async ($, e, next) => {
     const core = await next(e)
     if (core.decision !== 'ask') return core

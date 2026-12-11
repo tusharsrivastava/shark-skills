@@ -80,4 +80,32 @@ describe('presence command and status badge', () => {
     expect(await badge($)).not.toContain('standby')
     expect(fake.runs.some(run => run.args[0] === 'off')).toBe(false)
   })
+
+  // Live check 2026-12-12: /reload-plugins made a new copy of the mod, and standby showed as here while the daemon kept it.
+  // A copy that no session.start reached is how a reload looks in a test.
+  const copyAfterReload = (on: Parameters<TestBody>[1], held: { standby: boolean; since: string } | undefined) => {
+    away(on, () => say('allow', 'ok'), false)
+    const roles: string[] = []
+    on('state.get', (_, e, next) => (e.key === 'standby' ? ({ value: { value: held, version: 1 } } as never) : next(e)))
+    on('mcp.call', (_, e) => {
+      if (e.tool === 'role') roles.push((e.args as { role: string }).role)
+      return { value: { isError: false, content: [{ type: 'text', text: '{}' }] } } as never
+    })
+    watchStatus(on)
+    return roles
+  }
+
+  test('a new copy of the mod restores a held standby at its first draw and sets the channel role again', async ($, on) => {
+    const roles = copyAfterReload(on, { standby: true, since: '2026-12-11T20:02:36.000Z' })
+    await badge($)
+    expect(await badge($)).toContain('standby')
+    expect(roles).toEqual(['standby'])
+  })
+
+  test('a new copy of the mod with no held standby stays here and sets no role', async ($, on) => {
+    const roles = copyAfterReload(on, undefined)
+    await badge($)
+    expect(await badge($)).not.toContain('standby')
+    expect(roles).toEqual([])
+  })
 })

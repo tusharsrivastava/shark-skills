@@ -5,7 +5,7 @@ import { tell } from '../../kit/slack'
 import { away, currentState, emptyCounts, facts } from '../session-facts'
 import type { PresenceState } from '../../model/presence'
 import type { AwayCounts, AwayStatus } from '../../../types'
-import type { EngineInterface as Engine } from 'claude-code'
+import { atom, read, update, type EngineInterface as Engine } from 'claude-code'
 
 export const PRESENCE_USAGE = `Usage: /${PRESENCE_COMMAND} [away [--until <ISO time>]|standby|off]. No word: shows the state.`
 
@@ -13,12 +13,17 @@ export const PRESENCE_USAGE = `Usage: /${PRESENCE_COMMAND} [away [--until <ISO t
 export type PresenceChange = { isOk: boolean; text: string }
 
 let isChanging = false
+let isRestoreDone = false
+
+/** The standby of this session in `$.state`, so that a new copy of the mod after a reload finds it. */
+const heldStandby = atom({ plugin: 'shark-overdrive', key: 'standby' } as const, { standby: false, since: '' })
 
 const countsText = (counts: AwayCounts) => (Object.keys(counts) as (keyof AwayCounts)[]).map(name => `${name} ${counts[name]}`).join(', ')
 
 async function leaveStandby($: Engine) {
   if (!away.standby) return
   away.standby = false
+  await update($, heldStandby, () => ({ standby: false, since: '' }))
   const answer = await tell($, 'role', { role: 'client' })
   if (!answer.ok) $.ui.log(`shark-overdrive: channel role client not set: ${answer.error}`, { to: 'debug' })
 }
@@ -47,7 +52,27 @@ async function goStandby($: Engine): Promise<PresenceChange> {
   away.standby = true
   away.standbySince = new Date().toISOString()
   away.tally = emptyCounts()
+  await update($, heldStandby, () => ({ standby: true, since: away.standbySince }))
   return { isOk: true, text: 'Presence: standby. This session judges its own permission asks and serves the team posts of this repository.' }
+}
+
+/**
+ * Restores the standby of this session in a new copy of the mod, one time for each copy: a reload makes such a copy.
+ * It sets the channel role again, so the status line gets the state of the Slack link.
+ *
+ * @example await restoreStandby($) // at the first draw of the status line
+ */
+export async function restoreStandby($: Engine): Promise<void> {
+  if (isRestoreDone) return
+  isRestoreDone = true
+  const held = await read($, heldStandby)
+  if (!held.standby || away.standby) return
+  const answer = await tell($, 'role', { role: 'standby' })
+  if (!answer.ok) return void $.ui.log(`shark-overdrive: standby not restored: ${answer.error}`, { to: 'debug' })
+  away.standby = true
+  away.standbySince = held.since
+  facts.presence = await readPresence($, true)
+  $.ui.invalidate('ui.render')
 }
 
 /**
