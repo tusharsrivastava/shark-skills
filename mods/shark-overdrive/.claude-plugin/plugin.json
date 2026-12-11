@@ -178,6 +178,18 @@
       "title": "Slack approvers",
       "description": "Comma-separated user IDs (at most 2) who can approve a triaged request with a reply that starts with approved.",
       "default": ""
+    },
+    "slackParallel": {
+      "type": "number",
+      "title": "Slack requests at once",
+      "description": "The most approved Slack requests that one session works on at the same time (1 or more).",
+      "default": 2
+    },
+    "slackTriageSkills": {
+      "type": "string",
+      "title": "Slack triage skills",
+      "description": "Comma-separated skill names that the triage agent loads before it reads the code. Empty: none.",
+      "default": ""
     }
   },
   "types": "./types/index.d.ts"

@@ -32,6 +32,15 @@ describe('show files in the reader', () => {
   })
 })
 
+describe('Slack work settings', () => {
+  test('slackParallel and slackTriageSkills are WORK fields next to the Slack rows', () => {
+    const keys = FIELDS.map(f => f.key)
+    expect(FIELDS[keys.indexOf('slackParallel')]).toMatchObject({ group: 'work', kind: 'number', fallback: 2 })
+    expect(FIELDS[keys.indexOf('slackTriageSkills')]).toMatchObject({ group: 'work', kind: 'pick', fallback: '', anyText: true })
+    expect(keys.indexOf('slackParallel')).toBe(keys.indexOf('slackApprovers') + 1)
+  })
+})
+
 // Decision D-20261130-cd90: Claude Code reads a mod's options only from the user settings, so a save goes there.
 const TYPED = {
   command: 'shark-settings',
