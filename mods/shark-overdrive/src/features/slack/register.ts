@@ -6,6 +6,7 @@ import { awayStatus } from '../../kit/away'
 import { PRESENCE_COMMAND } from '../../kit/presence'
 import { slackLink, tell, writeRouting } from '../../kit/slack'
 import { askOwner } from '../../kit/slack-owner'
+import { away } from '../session-facts'
 import { addRequest, readSlack, removeRequest, slackConfig, updateSlack, type SlackConfig } from '../../kit/slack-state'
 import { isSlackOrigin, planAsContext, SERVER } from '../../model/slack'
 import { planChannelPrompt } from './channel'
@@ -62,7 +63,7 @@ export const registerSlack = (on: On, config: SlackConfig) => {
   }).catch(($, e) => ({ drop: 'A Slack prompt failed in shark-overdrive and was held; see the debug log.' }))
 
   on('tool.check', { tool: 'AskUserQuestion' }, async ($, e, next) => {
-    return (await askOwner($, e)) ?? next(e)
+    return (await askOwner($, e, away.standby)) ?? next(e)
   }).catch(($, e, next) => next(e))
 
   on('tool.run', { tool: DONE_TOOL }, async ($, e, next) => {

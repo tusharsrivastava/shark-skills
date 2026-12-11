@@ -2,7 +2,7 @@ import { describe, expect, test, type TestBody } from 'claude-code/testing'
 import { planChannelPrompt } from '../src/features/slack/channel'
 import { escalateCall } from '../src/kit/slack-owner'
 import { addRequest, removeRequest, requestOfCall, slackConfig } from '../src/kit/slack-state'
-import { isSlackOrigin, planAsContext, POST_CHARS, readChannelTag, readTriage, SAFETY_TIMEOUT_MS, TRIAGE_SCHEMA, TRIAGE_SYSTEM, TRIAGE_TIMEOUT_MS, workPrompt } from '../src/model/slack'
+import { isSlackOrigin, planAsContext, POST_CHARS, QUESTION_DENIED, questionRoute, STANDBY_QUESTION_DENIED, readChannelTag, readTriage, SAFETY_TIMEOUT_MS, TRIAGE_SCHEMA, TRIAGE_SYSTEM, TRIAGE_TIMEOUT_MS, workPrompt } from '../src/model/slack'
 import { triagePost } from '../src/features/slack/triage'
 import { presenceBadge } from '../src/features/status/register'
 import { say, SCRATCH_RM } from './away-harness'
@@ -458,6 +458,31 @@ describe('the planned prompt of a channel prompt', () => {
     const e = { text: '<channel kind="approved">Request R-1 was approved.</channel>', context: ['earlier'], wait: false }
     expect(planAsContext(e, 'Work on request R-1.')).toEqual({ ...e, context: ['earlier', 'Work on request R-1.'] })
     expect(planAsContext({ text: 't', wait: false }, 'plan').context).toEqual(['plan'])
+  })
+})
+
+// Live check 2026-12-12: in standby the owner is only on Slack, so a question about a request must reach its thread.
+describe('where a question of the session goes', () => {
+  test('away: to the owner in Slack, in the request thread or the away DM thread', () => {
+    expect(questionRoute({ isAwayOn: true, isStandby: false, request: 'R-1' })).toEqual({ request: 'R-1', denied: QUESTION_DENIED })
+    expect(questionRoute({ isAwayOn: true, isStandby: false, request: null })).toEqual({ request: null, denied: QUESTION_DENIED })
+  })
+
+  test('standby: to the thread of the request in work; with no request the terminal keeps it', () => {
+    expect(questionRoute({ isAwayOn: false, isStandby: true, request: 'R-1' })).toEqual({ request: 'R-1', denied: STANDBY_QUESTION_DENIED })
+    expect(questionRoute({ isAwayOn: false, isStandby: true, request: null })).toBeNull()
+    expect(STANDBY_QUESTION_DENIED).toContain('thread of the request')
+  })
+
+  test('here: the terminal keeps the question', () => {
+    expect(questionRoute({ isAwayOn: false, isStandby: false, request: 'R-1' })).toBeNull()
+  })
+
+  test('the work prompt tells the session that nobody is at the terminal and how to ask', () => {
+    const text = workPrompt({ id: 'R-1', text: 'fix it', triage: null })
+    expect(text).toContain('Nobody is at the terminal')
+    expect(text).toContain('ask with AskUserQuestion')
+    expect(text).toContain('never end a turn with a question in text')
   })
 })
 

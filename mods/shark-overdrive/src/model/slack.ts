@@ -12,6 +12,21 @@ export const ANSWER_CHARS = 300
 const AWAY_PREFIX = 'Away mode is on: '
 
 export const QUESTION_DENIED = `${AWAY_PREFIX}the question went to the owner in Slack. Take your recommended option, record it as taken by default, and continue.`
+export const STANDBY_QUESTION_DENIED = 'Standby: the question went to the thread of the request in Slack. Take your recommended option, record it as taken by default, and continue. The answer comes back as a direction.'
+
+/**
+ * Tells where a question of the session goes: to Slack while away, or while standby with a request in work; else the terminal keeps it.
+ *
+ * @param state - `isAwayOn`, `isStandby`, and `request`: the request that the question belongs to, or null.
+ * @returns The request thread (null: the away DM thread) and the deny text, or null when the terminal keeps the question.
+ * @example questionRoute({ isAwayOn: false, isStandby: true, request: 'R-1' }) // { request: 'R-1', denied: STANDBY_QUESTION_DENIED }
+ * @example questionRoute({ isAwayOn: false, isStandby: true, request: null }) // null
+ */
+export function questionRoute(state: { isAwayOn: boolean; isStandby: boolean; request: string | null }): { request: string | null; denied: string } | null {
+  if (state.isAwayOn) return { request: state.request, denied: QUESTION_DENIED }
+  if (state.isStandby && state.request !== null) return { request: state.request, denied: STANDBY_QUESTION_DENIED }
+  return null
+}
 export const NOT_A_CHANNEL_POST = 'shark-overdrive: a Slack prompt without a channel tag was held.'
 
 /** Tells whether a prompt origin is the Slack channel server of this mod. */
@@ -176,6 +191,7 @@ export function workPrompt(request: Held, inProgress: InProgress[] = []): string
     quoted(request.text),
     `Build it in its own worktree with a shark:code-writer agent (isolation worktree). Put ${request.id} in the prompt of the agent. Requests now in progress: ${inProgress.length === 0 ? 'none' : inProgress.map(other => `${other.id} ${other.title}`).join(', ')}. If it touches the same modules as one of them, call \`done\` with outcome "deferred" and waitsFor set to the request it waits for, and it waits; else start it.`,
     'Away mode is on: nobody can be asked in the terminal. A call that needs the owner goes to the owner in Slack.',
+    `Nobody is at the terminal: the people are in Slack. To ask anything, ask with AskUserQuestion: the question goes to the thread of ${request.id}. Report only through the tools of the ${SERVER} channel, and never end a turn with a question in text.`,
     `When gate:fast has passed in the worktree and the work is merged, call the \`done\` tool of the ${SERVER} channel with request ${request.id} and a one-sentence summary.`,
   ].join('\n\n')
 }

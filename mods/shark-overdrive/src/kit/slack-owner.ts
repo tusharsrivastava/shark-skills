@@ -1,6 +1,6 @@
 /** The owner side of Slack: escalating a call, reading a grant, and sending an agent question to the owner. */
 import { awayStatus } from './away'
-import { questionText, QUESTION_DENIED } from '../model/slack'
+import { questionRoute, questionText } from '../model/slack'
 import { isSlackOn, readSlack, requestOfCall, updateSlack } from './slack-state'
 import { tell } from './slack'
 import type { EngineInterface as Engine, ToolCheckInput } from 'claude-code'
@@ -48,16 +48,19 @@ export async function grantedCall($: Engine, call: ToolCheckInput): Promise<bool
 }
 
 /**
- * Sends an `AskUserQuestion` call to the owner while away mode and Slack are on, and denies the call.
+ * Sends an `AskUserQuestion` call to Slack while away mode is on, or while standby with a request in work, and denies the call.
  *
  * @param call - The `AskUserQuestion` call.
+ * @param isStandby - True when this session is standby.
  * @returns The deny result, or null when the question did not go out (the caller then lets the call take its way).
  */
-export async function askOwner($: Engine, call: ToolCheckInput): Promise<{ decision: 'deny'; reason: string } | null> {
-  if (!isSlackOn() || (await awayStatus($))?.on !== true) return null
+export async function askOwner($: Engine, call: ToolCheckInput, isStandby: boolean): Promise<{ decision: 'deny'; reason: string } | null> {
+  if (!isSlackOn()) return null
+  const route = questionRoute({ isAwayOn: (await awayStatus($))?.on === true, isStandby, request: requestOfCall(await readSlack($), call.agentId) })
+  if (route === null) return null
   const text = questionText(call.input)
-  const sent = await escalateCall($, call, requestOfCall(await readSlack($), call.agentId), text, 'question')
+  const sent = await escalateCall($, call, route.request, text, 'question')
   if (sent === null) return null
   await updateSlack($, state => ({ ...state, questions: { ...state.questions, [sent.escalation]: text } }))
-  return { decision: 'deny', reason: QUESTION_DENIED }
+  return { decision: 'deny', reason: route.denied }
 }
