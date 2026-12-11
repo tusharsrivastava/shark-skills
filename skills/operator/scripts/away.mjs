@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // Away mode: while the owner is away, no tool call waits on a permission prompt. This script owns the away state,
 // the hard-deny rules and the away log. The away-guard hook and the shark-overdrive mod call it; nobody else writes
-// these files. State: `.shark/local/away.json`. Log: `.shark/local/away-log.jsonl` (append-only, gitignored).
+// these files. Away mode is for one session: state `.shark/local/away/<session>.json`, log
+// `.shark/local/away/<session>.log.jsonl` (append-only, gitignored). Another session of the same repository is not away.
 //
 //   away.mjs on [--until <ISO time>]   turn away mode on; print {"on":true,"since","until"?}
 //   away.mjs off                       turn it off; print the Markdown digest of the period
@@ -10,7 +11,9 @@
 //   away.mjs log                       stdin: one log entry (JSON); append it to the log
 //   away.mjs context --json            print {"ownerRules","invariants","places"} for the judge
 //
+// `on`, `off`, `status` and `log` act on one session: `--session <id>`, else the env `CLAUDE_CODE_SESSION_ID`.
 // The files live in the main working tree: every linked worktree of the repository reads and writes the same state.
+// The project root is `CLAUDE_PROJECT_DIR` when it is set, else the folder of the call.
 // A state with `until` in the past, a missing state file or an unreadable one reads as off: the guard never blocks
 // a call because of its own fault. Every reason text starts with `Away mode is on: `.
 //
@@ -22,8 +25,7 @@ import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { findRoot, findWorkspace, hasPlaceholder, keyValueRows, LOCAL_FILES, projectSection, projectText, repositories, unquote } from "../../code-health/scripts/project.mjs";
 import { isMain } from "../../code-health/scripts/main.mjs";
 
-export const STATE = ".shark/local/away.json";
-export const LOG = ".shark/local/away-log.jsonl";
+export const AWAY_DIR = ".shark/local/away";
 export const PREFIX = "Away mode is on: ";
 const VERDICTS = ["allow", "deny", "reconsider", "escalate", "hard-deny"];
 const MAKERS = ["rule", "judge", "fallback", "owner"];
@@ -47,17 +49,36 @@ const FORCE_PUSH = /\s(?:-f|--force(?:-with-lease)?(?:=\S*)?|\+\S+)(?=\s|$)/;
 const FILE_TOOLS = { Edit: "file_path", MultiEdit: "file_path", Write: "file_path", NotebookEdit: "notebook_path" };
 const SETTINGS_FILES = ["settings.json", "settings.local.json"];
 
-const stateFile = (root) => join(root, STATE);
-const logFile = (root) => join(root, LOG);
+const SESSION_ID = /^[A-Za-z0-9][\w.-]{0,127}$/;
+const stateFile = (root, session) => join(root, AWAY_DIR, `${session}.json`);
+const logFile = (root, session) => join(root, AWAY_DIR, `${session}.log.jsonl`);
+
+/**
+ * Picks the session id of a call.
+ *
+ * @param flagValue - The value of `--session`, or undefined.
+ * @param env - The environment. `CLAUDE_CODE_SESSION_ID` is the fallback.
+ * @returns The id, or undefined when none is given or the id is not a safe file name.
+ */
+export function sessionOf(flagValue, env = process.env) {
+  const id = flagValue || env.CLAUDE_CODE_SESSION_ID || "";
+  return SESSION_ID.test(id) ? id : undefined;
+}
+
+const needSession = (session) => {
+  if (!session) throw new UsageError("no session id: pass --session or run inside a Claude Code session");
+  return session;
+};
 
 /**
  * Finds the folder that holds the away files: the main working tree of the repository.
  *
  * @param dir - Any folder in the repository or in one of its linked worktrees.
- * @returns The main working tree. Outside git, or for a bare repository, the nearest folder with `.git`.
+ * @param env - The environment. `CLAUDE_PROJECT_DIR`, when set, replaces `dir`.
+ * @returns The main working tree. Outside git, or for a bare repository, the nearest folder with `.git`, else the start folder.
  */
-export function rootOf(dir) {
-  const root = findRoot(dir);
+export function rootOf(dir, env = process.env) {
+  const root = findRoot(env.CLAUDE_PROJECT_DIR || dir);
   try {
     const common = execFileSync("git", ["rev-parse", "--path-format=absolute", "--git-common-dir"], { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
     return basename(common) === ".git" ? dirname(common) : root;
@@ -67,19 +88,20 @@ export function rootOf(dir) {
 }
 
 /**
- * Reads the away state of a project.
+ * Reads the away state of one session.
  *
  * @param root - The project root.
+ * @param session - The session id.
  * @param now - The time to compare with `until`, in milliseconds.
  * @returns `{ on, since?, until? }`. A missing, expired or unreadable state gives `on: false`.
  */
-export function readState(root, now = Date.now()) {
+export function readState(root, session, now = Date.now()) {
   let text;
   try {
-    text = readFileSync(stateFile(root), "utf8");
+    text = readFileSync(stateFile(root, session), "utf8");
   } catch (e) {
     if (e.code === "ENOENT") return { on: false };
-    process.stderr.write(`shark away.state_unreadable: ${stateFile(root)}: ${e.message}\n`);
+    process.stderr.write(`shark away.state_unreadable: ${stateFile(root, session)}: ${e.message}\n`);
     return { on: false };
   }
   try {
@@ -88,26 +110,26 @@ export function readState(root, now = Date.now()) {
     const expired = state.until !== undefined && Date.parse(state.until) <= now;
     return state.on === true && !expired ? state : { ...state, on: false };
   } catch (e) {
-    process.stderr.write(`shark away.state_unreadable: ${stateFile(root)}: ${e.message}\n`);
+    process.stderr.write(`shark away.state_unreadable: ${stateFile(root, session)}: ${e.message}\n`);
     return { on: false };
   }
 }
 
-function writeState(root, state) {
-  mkdirSync(dirname(stateFile(root)), { recursive: true });
-  writeFileSync(stateFile(root), `${JSON.stringify(state)}\n`);
+function writeState(root, session, state) {
+  mkdirSync(dirname(stateFile(root, session)), { recursive: true });
+  writeFileSync(stateFile(root, session), `${JSON.stringify(state)}\n`);
 }
 
-/** Turns away mode on. A second call keeps the period and changes `until`. */
-export function turnOn(root, until, now = new Date()) {
-  const current = readState(root, now.getTime());
+/** Turns away mode on for one session. A second call keeps the period and changes `until`. */
+export function turnOn(root, session, until, now = new Date()) {
+  const current = readState(root, session, now.getTime());
   const state = { on: true, since: current.on ? current.since : now.toISOString() };
   if (until !== undefined) {
     const time = Date.parse(until);
     if (Number.isNaN(time)) throw new UsageError(`--until needs an ISO time, got "${until}"`);
     state.until = new Date(time).toISOString();
   }
-  writeState(root, state);
+  writeState(root, session, state);
   return state;
 }
 
@@ -174,18 +196,19 @@ function checkEntry(entry) {
 }
 
 /**
- * Appends one entry to the away log.
+ * Appends one entry to the away log of a session.
  *
  * @param root - The project root.
+ * @param session - The session id.
  * @param entry - `{ tool, input, verdict, reason, by, queued?, agentId?, at?, period? }`.
  * @returns The entry as written.
  * @throws UsageError The entry has no tool, an unknown verdict or maker, or a reason without the away prefix.
  */
-export function record(root, entry, now = new Date()) {
+export function record(root, session, entry, now = new Date()) {
   checkEntry(entry);
   const line = {
     at: entry.at ?? now.toISOString(),
-    period: entry.period ?? readState(root, now.getTime()).since ?? "",
+    period: entry.period ?? readState(root, session, now.getTime()).since ?? "",
     ...(entry.agentId ? { agentId: entry.agentId } : {}),
     tool: entry.tool,
     input: cut(entry.input),
@@ -194,16 +217,16 @@ export function record(root, entry, now = new Date()) {
     reason: entry.reason,
     by: entry.by,
   };
-  mkdirSync(dirname(logFile(root)), { recursive: true });
-  appendFileSync(logFile(root), `${JSON.stringify(line)}\n`);
+  mkdirSync(dirname(logFile(root, session)), { recursive: true });
+  appendFileSync(logFile(root, session), `${JSON.stringify(line)}\n`);
   return line;
 }
 
-/** The log entries of one period, oldest first. A line that is not JSON is skipped. */
-export function entriesOf(root, since) {
+/** The log entries of one period of one session, oldest first. A line that is not JSON is skipped. */
+export function entriesOf(root, session, since) {
   let text = "";
   try {
-    text = readFileSync(logFile(root), "utf8");
+    text = readFileSync(logFile(root, session), "utf8");
   } catch (e) {
     if (e.code !== "ENOENT") throw e;
   }
@@ -226,10 +249,10 @@ function countsOf(entries) {
   return counts;
 }
 
-/** The status of away mode: the state fields and the counts of the current period. */
-export function statusOf(root, now = Date.now()) {
-  const { on, since, until } = readState(root, now);
-  return { on, ...(since ? { since } : {}), ...(until ? { until } : {}), counts: countsOf(since ? entriesOf(root, since) : []) };
+/** The status of away mode for one session: the state fields and the counts of the current period. */
+export function statusOf(root, session, now = Date.now()) {
+  const { on, since, until } = readState(root, session, now);
+  return { on, ...(since ? { since } : {}), ...(until ? { until } : {}), counts: countsOf(since ? entriesOf(root, session, since) : []) };
 }
 
 function digestOf(since, entries) {
@@ -253,11 +276,11 @@ function digestOf(since, entries) {
   ].join("\n");
 }
 
-/** Turns away mode off and returns the Markdown digest of the period. */
-export function turnOff(root, now = new Date()) {
-  const { since } = readState(root, now.getTime());
-  const digest = digestOf(since, since ? entriesOf(root, since) : []);
-  writeState(root, { on: false, ...(since ? { since } : {}), endedAt: now.toISOString() });
+/** Turns away mode off for one session and returns the Markdown digest of the period. */
+export function turnOff(root, session, now = new Date()) {
+  const { since } = readState(root, session, now.getTime());
+  const digest = digestOf(since, since ? entriesOf(root, session, since) : []);
+  writeState(root, session, { on: false, ...(since ? { since } : {}), endedAt: now.toISOString() });
   return digest;
 }
 
@@ -301,16 +324,17 @@ function parseStdin(what) {
 }
 
 /** Runs one command; returns the text to print. */
-export function run(args, root) {
+export function run(args, root, env = process.env) {
   const [command, ...rest] = args;
+  const session = () => needSession(sessionOf(flag(rest, "--session"), env));
   const json = (value) => `${JSON.stringify(value)}\n`;
   switch (command) {
     case "on":
-      return json(turnOn(root, flag(rest, "--until")));
+      return json(turnOn(root, session(), flag(rest, "--until")));
     case "off":
-      return turnOff(root);
+      return turnOff(root, session());
     case "status": {
-      const status = statusOf(root);
+      const status = statusOf(root, session());
       return rest.includes("--json") ? json(status) : `${Object.entries(status.counts).map(([k, n]) => `${k}: ${n}`).join(", ")}\naway mode is ${status.on ? "on" : "off"}\n`;
     }
     case "check": {
@@ -318,12 +342,12 @@ export function run(args, root) {
       return json(checkCall({ tool: call?.tool, input: call?.input }, { allow: readAllow(root) }));
     }
     case "log":
-      record(root, parseStdin("log"));
+      record(root, session(), parseStdin("log"));
       return "";
     case "context":
       return json(contextOf(root));
     default:
-      throw new UsageError("usage: away.mjs on [--until <ISO time>] | off | status [--json] | check --json | log | context --json");
+      throw new UsageError("usage: away.mjs on [--until <ISO time>] | off | status [--json] | check --json | log | context --json (on, off, status, log: [--session <id>])");
   }
 }
 
@@ -332,7 +356,7 @@ if (isMain(import.meta.url)) {
     process.stdout.write(run(process.argv.slice(2), rootOf(process.cwd())));
   } catch (e) {
     if (!(e instanceof UsageError)) throw e;
-    process.stderr.write(`away.mjs: ${e.message}\n`);
+    process.stderr.write(`away: ${e.message}\n`);
     process.exit(2);
   }
 }

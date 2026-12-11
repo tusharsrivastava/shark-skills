@@ -10,26 +10,68 @@ const HOOK = fileURLToPath(new URL("./away-guard.mjs", import.meta.url));
 const DENY_SECRETS = fileURLToPath(new URL("./deny-secrets.mjs", import.meta.url));
 const dirs = [];
 
+const SESSION = "S1";
+
 function repo({ on = true, state } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "shark-away-hook-"));
   dirs.push(dir);
   mkdirSync(join(dir, ".git"));
-  mkdirSync(join(dir, ".shark/local"), { recursive: true });
-  if (state !== undefined) writeFileSync(join(dir, ".shark/local/away.json"), state);
-  else if (on) writeFileSync(join(dir, ".shark/local/away.json"), JSON.stringify({ on: true, since: "2026-12-10T10:00:00.000Z" }));
+  mkdirSync(join(dir, ".shark/local/away"), { recursive: true });
+  if (state !== undefined) writeFileSync(join(dir, `.shark/local/away/${SESSION}.json`), state);
+  else if (on) writeFileSync(join(dir, `.shark/local/away/${SESSION}.json`), JSON.stringify({ on: true, since: "2026-12-10T10:00:00.000Z" }));
   return dir;
 }
 
 function run(dir, event, tool_name, tool_input, extra = {}) {
-  const input = { cwd: dir, hook_event_name: event, tool_name, tool_input, ...extra };
-  const r = spawnSync("node", [HOOK], { input: JSON.stringify(input), encoding: "utf8", env: { ...process.env, CLAUDE_PROJECT_DIR: dir } });
+  const { env = {}, ...rest } = extra;
+  const input = { cwd: dir, session_id: SESSION, hook_event_name: event, tool_name, tool_input, ...rest };
+  const r = spawnSync("node", [HOOK], { input: JSON.stringify(input), encoding: "utf8", env: { ...process.env, CLAUDE_PROJECT_DIR: dir, CLAUDE_CODE_SESSION_ID: "", ...env } });
   return { status: r.status, out: r.stdout, err: r.stderr, json: r.stdout ? JSON.parse(r.stdout) : null };
 }
 
 const pre = (dir, tool, input, extra) => run(dir, "PreToolUse", tool, input, extra);
-const logLines = (dir) => readFileSync(join(dir, ".shark/local/away-log.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l));
+const logLines = (dir, session = SESSION) => readFileSync(join(dir, `.shark/local/away/${session}.log.jsonl`), "utf8").trim().split("\n").map((l) => JSON.parse(l));
 
 after(() => dirs.forEach((d) => rmSync(d, { recursive: true, force: true })));
+
+describe("session", () => {
+  test("away-guard: a hard deny fires only for the away session", () => {
+    const dir = repo();
+    const call = { command: "git push" };
+    assert.equal(pre(dir, "Bash", call).json.hookSpecificOutput.permissionDecision, "deny");
+    const other = pre(dir, "Bash", call, { session_id: "S2" });
+    assert.deepEqual([other.status, other.out], [0, ""]);
+  });
+
+  test("away-guard: a permission prompt of a session that is not away is left to the person", () => {
+    const other = run(repo(), "PermissionRequest", "Bash", { command: "rm -rf build" }, { session_id: "S2" });
+    assert.deepEqual([other.status, other.out], [0, ""]);
+  });
+
+  test("away-guard: the hook reads the state of its own session_id", () => {
+    const dir = repo();
+    writeFileSync(join(dir, ".shark/local/away/S2.json"), JSON.stringify({ on: true, since: "2026-12-10T11:00:00.000Z" }));
+    pre(dir, "Bash", { command: "git push" }, { session_id: "S2" });
+    assert.equal(logLines(dir, "S2")[0].period, "2026-12-10T11:00:00.000Z");
+    assert.throws(() => logLines(dir, SESSION));
+  });
+
+  test("away-guard: no session id allows", () => {
+    const dir = repo();
+    const none = pre(dir, "Bash", { command: "git push" }, { session_id: undefined });
+    assert.deepEqual([none.status, none.out], [0, ""]);
+  });
+
+  test("away-guard: the env session is used when the input has no session_id", () => {
+    const r = pre(repo(), "Bash", { command: "git push" }, { session_id: undefined, env: { CLAUDE_CODE_SESSION_ID: SESSION } });
+    assert.equal(r.json.hookSpecificOutput.permissionDecision, "deny");
+  });
+
+  test("away-guard: a subagent call with the parent session_id is away", () => {
+    const r = pre(repo(), "Bash", { command: "git push" }, { agent_id: "sub1" });
+    assert.equal(r.json.hookSpecificOutput.permissionDecision, "deny");
+  });
+});
 
 describe("PreToolUse", () => {
   test("away on: push family hard denied and logged as queued", () => {
@@ -123,13 +165,14 @@ describe("linked worktree", () => {
   test("away on in the main checkout: the hook in a linked worktree hard denies", () => {
     const { main, inside, apart } = mainWithWorktree();
     const script = fileURLToPath(new URL("../skills/operator/scripts/away.mjs", import.meta.url));
-    assert.equal(spawnSync("node", [script, "on"], { cwd: main, encoding: "utf8" }).status, 0);
+    const env = { ...process.env, CLAUDE_PROJECT_DIR: "", CLAUDE_CODE_SESSION_ID: SESSION };
+    assert.equal(spawnSync("node", [script, "on"], { cwd: main, encoding: "utf8", env }).status, 0);
     for (const wt of [inside, apart]) {
-      const r = spawnSync("node", [HOOK], { input: JSON.stringify({ cwd: wt, hook_event_name: "PreToolUse", tool_name: "Bash", tool_input: { command: "git push" } }), cwd: wt, encoding: "utf8", env: { ...process.env, CLAUDE_PROJECT_DIR: wt } });
+      const r = spawnSync("node", [HOOK], { input: JSON.stringify({ cwd: wt, session_id: SESSION, hook_event_name: "PreToolUse", tool_name: "Bash", tool_input: { command: "git push" } }), cwd: wt, encoding: "utf8", env: { ...process.env, CLAUDE_PROJECT_DIR: wt } });
       assert.equal(JSON.parse(r.stdout).hookSpecificOutput.permissionDecision, "deny", wt);
     }
     assert.equal(logLines(main).length, 2);
-    const status = JSON.parse(spawnSync("node", [script, "status", "--json"], { cwd: apart, encoding: "utf8" }).stdout);
+    const status = JSON.parse(spawnSync("node", [script, "status", "--json"], { cwd: apart, encoding: "utf8", env }).stdout);
     assert.deepEqual([status.on, status.counts["hard-deny"]], [true, 2]);
   });
 });
