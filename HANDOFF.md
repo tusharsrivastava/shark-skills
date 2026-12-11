@@ -1,6 +1,10 @@
-Last edited: 2026-12-03 04:06 IST
+Last edited: 2026-12-11 22:25 IST
 
 # Handoff
+
+## Start here
+
+- The current item is `T-20261211-f56a`: the first end-to-end Slack test. Start with `/shark-overdrive:setup-slack`. The Slack tokens go in a separate terminal, never through `!` or the model.
 
 ## Next, Queue and Backlog
 
@@ -9,6 +13,8 @@ Last edited: 2026-12-03 04:06 IST
 ## Waiting on the user
 
 `node skills/handoff/scripts/decisions.mjs list --open`
+
+- **Merge PR #14** (`next` to `main`, 0.7.0): https://github.com/tusharsrivastava/shark-skills/pull/14. CI, evals (20 of 20) and bench (20 of 20) are green. Only the owner merges. Exit: merged.
 
 ## Left open on purpose
 
@@ -29,4 +35,5 @@ Accepted limits (D-20261201-af2f, fe96); each opens again when an ordinary sessi
 
 ## Direction
 
+- Session away, two-step Slack triage, parallel worktrees: `.shark/local/plans/2026-12-11-session-away-triage-parallel.md` (local). Built and merged on `next`; tested only against fakes.
 - One-owner plan: `.shark/local/plans/2026-11-30-one-owner.md` (local). All six rounds are built.
