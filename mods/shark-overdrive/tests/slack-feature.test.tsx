@@ -2,7 +2,7 @@ import { describe, expect, test, type TestBody } from 'claude-code/testing'
 import { planChannelPrompt } from '../src/features/slack/channel'
 import { escalateCall } from '../src/kit/slack-owner'
 import { addRequest, removeRequest, requestOfCall, slackConfig } from '../src/kit/slack-state'
-import { isSlackOrigin, POST_CHARS, readChannelTag, readTriage, SAFETY_TIMEOUT_MS, TRIAGE_SCHEMA, TRIAGE_SYSTEM, TRIAGE_TIMEOUT_MS, workPrompt } from '../src/model/slack'
+import { isSlackOrigin, planAsContext, POST_CHARS, readChannelTag, readTriage, SAFETY_TIMEOUT_MS, TRIAGE_SCHEMA, TRIAGE_SYSTEM, TRIAGE_TIMEOUT_MS, workPrompt } from '../src/model/slack'
 import { triagePost } from '../src/features/slack/triage'
 import { presenceBadge } from '../src/features/status/register'
 import { say, SCRATCH_RM } from './away-harness'
@@ -448,6 +448,16 @@ describe('status words', () => {
     watchStatus(on)
     await $.session.start(START)
     expect(await statusText($)).not.toContain('slack')
+  })
+})
+
+// Live check 2026-12-12: an approval started a new turn, and the engine does not apply a text rewrite of a meta prompt
+// that starts a turn. The work prompt was lost, so it now goes in the context, which the engine always attaches.
+describe('the planned prompt of a channel prompt', () => {
+  test('the plan goes in the context; the text and the context that came stay', () => {
+    const e = { text: '<channel kind="approved">Request R-1 was approved.</channel>', context: ['earlier'], wait: false }
+    expect(planAsContext(e, 'Work on request R-1.')).toEqual({ ...e, context: ['earlier', 'Work on request R-1.'] })
+    expect(planAsContext({ text: 't', wait: false }, 'plan').context).toEqual(['plan'])
   })
 })
 

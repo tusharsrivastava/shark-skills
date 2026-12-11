@@ -7,7 +7,7 @@ import { PRESENCE_COMMAND } from '../../kit/presence'
 import { slackLink, tell, writeRouting } from '../../kit/slack'
 import { askOwner } from '../../kit/slack-owner'
 import { addRequest, readSlack, removeRequest, slackConfig, updateSlack, type SlackConfig } from '../../kit/slack-state'
-import { isSlackOrigin, SERVER } from '../../model/slack'
+import { isSlackOrigin, planAsContext, SERVER } from '../../model/slack'
 import { planChannelPrompt } from './channel'
 import { registerTriageAgent } from './triage-agent'
 import type { EngineInterface as Engine, On } from 'claude-code'
@@ -58,7 +58,7 @@ export const registerSlack = (on: On, config: SlackConfig) => {
     const plan = await planChannelPrompt($, e.text, held.questions, held.requests)
     if ('drop' in plan) return { drop: plan.drop }
     if (plan.request !== undefined) await updateSlack($, state => addRequest(state, plan.request ?? ''))
-    return next({ ...e, text: plan.text })
+    return next(planAsContext(e, plan.text))
   }).catch(($, e) => ({ drop: 'A Slack prompt failed in shark-overdrive and was held; see the debug log.' }))
 
   on('tool.check', { tool: 'AskUserQuestion' }, async ($, e, next) => {
