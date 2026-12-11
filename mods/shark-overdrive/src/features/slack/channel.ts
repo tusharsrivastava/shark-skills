@@ -20,7 +20,7 @@ async function requestOf($: Engine, id: string): Promise<Held | null> {
 }
 
 async function ensureAway($: Engine): Promise<void> {
-  if ((await awayStatus($))?.on === true) return
+  if (away.standby || (await awayStatus($))?.on === true) return
   if ((await awayRun($, ['on'])) === null) $.ui.log('shark-overdrive: away mode did not start for a Slack request', { to: 'debug' })
   else away.on = true
   $.ui.invalidate('ui.render')
@@ -37,7 +37,7 @@ async function startApproved($: Engine, id: string, working: string[]): Promise<
   const request = await requestOf($, id)
   if (request === null) return { drop: `Slack request ${id} is not known to the daemon.` }
   await ensureAway($)
-  return { text: workPrompt(request, await inProgress($, working.filter(other => other !== id))), request: id }
+  return { text: workPrompt(request, await inProgress($, working.filter(other => other !== id)), away.standby), request: id }
 }
 
 async function answerReply($: Engine, tag: ChannelTag, questions: Record<string, string>): Promise<Plan> {

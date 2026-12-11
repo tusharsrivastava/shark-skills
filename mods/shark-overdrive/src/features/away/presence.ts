@@ -49,6 +49,8 @@ async function goHere($: Engine): Promise<PresenceChange> {
 async function goStandby($: Engine): Promise<PresenceChange> {
   const answer = await tell($, 'role', { role: 'standby' })
   if (!answer.ok) return { isOk: false, text: `/${PRESENCE_COMMAND} standby failed: the channel server answered ${answer.error}. Is Slack set up?` }
+  if ((away.on || (await awayStatus($))?.on === true) && (await awayRun($, ['off'])) === null) $.ui.log('shark-overdrive: away mode did not stop for standby', { to: 'debug' })
+  away.on = false
   away.standby = true
   away.standbySince = new Date().toISOString()
   away.tally = emptyCounts()

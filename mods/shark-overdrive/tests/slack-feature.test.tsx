@@ -4,6 +4,7 @@ import { escalateCall } from '../src/kit/slack-owner'
 import { addRequest, removeRequest, requestOfCall, slackConfig } from '../src/kit/slack-state'
 import { isSlackOrigin, planAsContext, POST_CHARS, QUESTION_DENIED, questionRoute, STANDBY_QUESTION_DENIED, readChannelTag, readTriage, SAFETY_TIMEOUT_MS, TRIAGE_SCHEMA, TRIAGE_SYSTEM, TRIAGE_TIMEOUT_MS, workPrompt } from '../src/model/slack'
 import { triagePost } from '../src/features/slack/triage'
+import { away as presence } from '../src/features/session-facts'
 import { presenceBadge } from '../src/features/status/register'
 import { say, SCRATCH_RM } from './away-harness'
 import { fakeEngine, OPTIONS, postTag, REQUEST, safe, slackWorld, START, triaged } from './slack-harness'
@@ -263,6 +264,21 @@ describe('B6 B9 approval and replies', () => {
     expect(text).toContain('> the export button gives 500 on empty lists')
     expect(text).toContain('Away mode is on')
     expect(fake.runs.some(run => run[1] === 'on')).toBe(true)
+  })
+
+  // Decision D-20261211-1fe1: away and standby are never on at the same time.
+  test('D-20261211-1fe1 an approval in standby starts no away mode, and the work prompt says standby', async () => {
+    const fake = fakeEngine(() => triaged('bug'))
+    presence.standby = true
+    try {
+      const plan = await planChannelPrompt(fake.$, postTag('Request R-1 was approved.', APPROVED), {})
+      const text = 'text' in plan ? plan.text : ''
+      expect(fake.runs.some(run => run[1] === 'on')).toBe(false)
+      expect(text).not.toContain('Away mode is on')
+      expect(text).toContain('Standby is on: nobody can be asked in the terminal.')
+    } finally {
+      presence.standby = false
+    }
   })
 
   test('B6 approval does not start away mode twice', async () => {

@@ -81,6 +81,19 @@ describe('presence command and status badge', () => {
     expect(fake.runs.some(run => run.args[0] === 'off')).toBe(false)
   })
 
+  // Decision D-20261211-1fe1: away and standby are never on at the same time.
+  test('D-20261211-1fe1 standby turns away mode off first', async ($, on) => {
+    const fake = away(on, () => say('allow', 'ok'), true)
+    on('mcp.call', () => ({ value: { isError: false, content: [{ type: 'text', text: '{}' }] } }) as never)
+    watchStatus(on)
+    await $.session.start(START)
+    expect((await $.command.run({ ...TYPED, args: 'standby' })).text).toContain('Presence: standby.')
+    expect(fake.runs.some(run => run.args[0] === 'off')).toBe(true)
+    const shown = await badge($)
+    expect(shown).toContain('standby')
+    expect(shown).not.toContain('away')
+  })
+
   // Live check 2026-12-12: /reload-plugins made a new copy of the mod, and standby showed as here while the daemon kept it.
   // A copy that no session.start reached is how a reload looks in a test.
   const copyAfterReload = (on: Parameters<TestBody>[1], held: { standby: boolean; since: string } | undefined) => {
