@@ -1,6 +1,6 @@
 /** Step two of the Slack triage: a read-only agent that reads the repository and answers with the triage JSON. */
 import { slackConfig } from '../../kit/slack-state'
-import { TRIAGE_SYSTEM, TRIAGE_TIMEOUT_MS } from '../../model/slack'
+import { TRIAGE_SYSTEM, TRIAGE_TIMEOUT_MS, listOf } from '../../model/slack'
 import type { EngineInterface as Engine, On } from 'claude-code'
 
 const AGENT_NAME = 'shark-triage'
@@ -27,11 +27,8 @@ function slotOf(agentId: string): Slot {
   return slot
 }
 
-/** Reads a list setting that is a comma or space separated text or a list of names. */
-const listOf = (value: unknown): string[] => (Array.isArray(value) ? value.map(String) : String(value ?? '').split(/[\s,]+/)).filter(name => name !== '')
-
-/** Gives the skill names of the `slackTriageSkills` setting. */
-export const triageSkills = (): string[] => listOf((slackConfig.value as Record<string, unknown> | null)?.slackTriageSkills)
+/** Gives the skill names of the `slackTriageSkills` setting, a comma list. */
+export const triageSkills = (): string[] => listOf(slackConfig.value?.slackTriageSkills ?? '')
 
 /** Drops the names of skills that the session does not list; keeps all of them when the session gives no listing. */
 async function knownSkills($: Engine, names: string[]): Promise<string[]> {

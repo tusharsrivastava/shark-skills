@@ -177,7 +177,7 @@ describe('G4 G5 G6 B15 B16 B17 B17a B17b the triage agent of step two', () => {
   })
 
   test('B17b an unknown skill name is dropped and the triage runs', async () => {
-    slackConfig.value = { ...OPTIONS_ON, slackTriageSkills: 'shark:code-authoring nope:missing' } as never
+    slackConfig.value = { ...OPTIONS_ON, slackTriageSkills: 'shark:code-authoring, nope:missing' } as never
     const fake = fakeEngine(() => triaged('bug'), false, { listedSkills: ['shark:code-authoring'] })
     await planChannelPrompt(fake.$, postTag('x'), {})
     await until(() => triageOf(fake) !== undefined)
