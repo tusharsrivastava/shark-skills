@@ -60,10 +60,12 @@ async function send($: Engine, target: Target, message: RouteMessage): Promise<v
   $.ui.log(`shark-overdrive: route to ${target.kind} ${answer.ok ? 'sent' : `failed: ${answer.error}`}`, { to: 'debug' })
 }
 
+const sendsNothing = (e: { answer: string; reason: string }, ended: Turn) =>
+  !isSlackOn() || (!away.on && !away.standby) || e.reason !== 'answer' || ended.sent || e.answer.trim() === ''
+
 /** Sends the final answer of one main-loop turn to Slack, or nowhere. A failure is logged and sends nothing. */
 async function routeAnswer($: Engine, e: { answer: string; reason: string }, ended: Turn): Promise<void> {
-  const isHere = !away.on && !away.standby
-  if (!isSlackOn() || isHere || e.reason !== 'answer' || ended.sent || e.answer.trim() === '') return
+  if (sendsNothing(e, ended)) return
   try {
     const target = ended.origin?.kind === 'thread' ? ended.origin : await chooseTarget($, e.answer)
     if (target === null) return
