@@ -18,7 +18,7 @@ const SLACK_API = 'https://slack.com/api'
 const APPROVAL_OPS = new Set(['approve', 'approved', 'yes', 'grant-yes', 'allow', 'reply-as'])
 
 /**
- * @typedef {{ channels: Record<string, string>, owner: string, allow: string[], approvers: string[] }} Routing
+ * @typedef {{ channels: Record<string, string>, owner: string, allow: string[], approvers: string[], parallel?: number }} Routing
  * @typedef {'standby' | 'client'} Role
  * @typedef {{ repo: string, pid: number, lastSeen: number, role: Role, conn: import('node:net').Socket }} Session
  */
@@ -300,7 +300,9 @@ export async function startDaemon(options = {}) {
   async function replyApproved({ event, result, holder }) {
     await postQuietly(event.channel, event.thread_ts, `Approved by <@${event.user}>. Working.`)
     const target = sessionOfRepo(holder?.repo)
-    return target && pushTo(target, { ...result, push: 'approved', channel: event.channel, thread: event.thread_ts })
+    const limit = (await getRouting()).parallel
+    if (!target || !threads.claim(store, { target: holder.id, session: target, limit }).claimed) return false
+    return pushTo(target, { ...result, push: 'approved', channel: event.channel, thread: event.thread_ts })
   }
 
   /** @param {ReplyCase} c */
@@ -463,10 +465,10 @@ export async function startDaemon(options = {}) {
     return {}
   }
 
-  /** @param {any} m @returns {{ work: any }} */
-  function next(m) {
+  /** @param {any} m @returns {Promise<{ work: any }>} */
+  async function next(m) {
     const { repo } = liveSession(m.session)
-    return { work: threads.nextWork(store, { session: m.session, repo }) }
+    return { work: threads.nextWork(store, { session: m.session, repo, limit: (await getRouting()).parallel }) }
   }
 
   /** @type {Record<string, (m: any, conn: import('node:net').Socket) => Promise<Record<string, unknown>> | Record<string, unknown>>} */
@@ -477,7 +479,7 @@ export async function startDaemon(options = {}) {
         if (!sessions.size) setImmediate(() => void restartSelf())
         throw new OpError('version', `daemon speaks protocol ${PROTOCOL}, client speaks ${m.protocol}`)
       }
-      if (m.routing) helloRouting = { channels: m.routing.channels ?? {}, owner: m.routing.owner ?? '', allow: m.routing.allow ?? [], approvers: m.routing.approvers ?? [] }
+      if (m.routing) helloRouting = { channels: m.routing.channels ?? {}, owner: m.routing.owner ?? '', allow: m.routing.allow ?? [], approvers: m.routing.approvers ?? [], parallel: m.routing.parallel }
       sessions.set(m.session, { repo: m.repo, pid: m.pid, lastSeen: now(), role: roleOf(m.role) ?? 'client', conn })
       idleSince = null
       threads.register(store, { session: m.session, repo: m.repo, pid: m.pid })
@@ -535,9 +537,9 @@ export async function startDaemon(options = {}) {
     },
     async done(m) {
       liveSession(m.session)
-      threads.finish(store, { session: m.session, request: m.request, summary: m.summary })
+      threads.finish(store, { session: m.session, request: m.request, summary: m.summary, outcome: m.outcome, waitsFor: m.waitsFor })
       const req = requestOf(m.request)
-      await postQuietly(req?.channel, req?.thread, `Done: ${m.summary}`)
+      await postQuietly(req?.channel, req?.thread, m.outcome === 'deferred' ? `Waits for ${m.waitsFor} to finish.` : `Done: ${m.summary}`)
       return {}
     },
   }

@@ -6,7 +6,7 @@ import type { EngineInterface as Engine } from 'claude-code'
 const KIT_MS = 10_000
 const DECISIONS_SCRIPT = 'skills/handoff/scripts/decisions.mjs'
 
-export type SlackSettings = { slack: boolean; slackOwner: string; slackChannels: string; slackAllow: string; slackApprovers: string }
+export type SlackSettings = { slack: boolean; slackOwner: string; slackChannels: string; slackAllow: string; slackApprovers: string; slackParallel: number; slackTriageSkills: string }
 /** The status word of the channel: `off` (setting off), `up` (the server answered last), `down` (the server or the daemon did not answer). */
 export const slackLink = { state: 'off' as 'off' | 'up' | 'down' }
 

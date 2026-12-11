@@ -207,6 +207,19 @@ setTimeout(() => process.exit(0), 5000)
     assert.equal(readRouting({}, freshHome()).enabled, false)
   })
 
+  test('B19 the routing carries SLACK_PARALLEL as a number, and leaves it out when absent or unresolved', () => {
+    const home = freshHome()
+    assert.equal(readRouting({ ...ON, SLACK_PARALLEL: '3' }, home).parallel, 3)
+    assert.equal('parallel' in readRouting(ON, home), false)
+    assert.equal('parallel' in readRouting({ ...ON, SLACK_PARALLEL: '${user_config.slackParallel}' }, home), false)
+  })
+
+  test('B28 the done tool takes an outcome and the request it waits for', () => {
+    const done = TOOLS.find((t) => t.name === 'done')
+    assert.deepEqual(Object.keys(done.inputSchema.properties).sort(), ['outcome', 'request', 'summary', 'waitsFor'])
+    assert.deepEqual(done.inputSchema.required, ['request', 'summary'])
+  })
+
   test('the repository of a session is the longest mapped path that holds its folder', () => {
     assert.equal(repoFor('/w/app/x', { C1: '/w', C2: '/w/app' }), '/w/app')
     assert.equal(repoFor('/other', { C1: '/w' }), '/other')

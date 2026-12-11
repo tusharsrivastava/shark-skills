@@ -1,8 +1,8 @@
 import { describe, expect, test, type TestBody } from 'claude-code/testing'
 import { planChannelPrompt } from '../src/features/slack/channel'
 import { escalateCall } from '../src/kit/slack-owner'
-import { slackConfig } from '../src/kit/slack-state'
-import { isSlackOrigin, POST_CHARS, readChannelTag, readTriage, SAFETY_TIMEOUT_MS, TRIAGE_TIMEOUT_MS } from '../src/model/slack'
+import { addRequest, removeRequest, requestOfCall, slackConfig } from '../src/kit/slack-state'
+import { isSlackOrigin, POST_CHARS, readChannelTag, readTriage, SAFETY_TIMEOUT_MS, TRIAGE_TIMEOUT_MS, workPrompt } from '../src/model/slack'
 import { triagePost } from '../src/features/slack/triage'
 import { say, SCRATCH_RM } from './away-harness'
 import { fakeEngine, OPTIONS, postTag, REQUEST, safe, slackWorld, START, triaged } from './slack-harness'
@@ -300,7 +300,7 @@ describe('B6 B9 approval and replies', () => {
 
 describe('B11 to B16 escalation, grant and questions', () => {
   test('B11 an escalation of work from Slack goes to the request thread, with no away period', async () => {
-    slackConfig.value = { ...OPTIONS, judgeModel: 'opus' }
+    slackConfig.value = { ...OPTIONS, slackParallel: 2, slackTriageSkills: '', judgeModel: 'opus' }
     const fake = fakeEngine(() => triaged('bug'), true)
     fake.server.escalate = { escalation: 'E-1' }
     const sent = await escalateCall(fake.$, { tool: 'Bash', input: { command: 'rm -rf /tmp/scratch/x' } }, 'R-1', 'Needs a human.')
@@ -387,7 +387,7 @@ describe('B19 G10 B24 B21 G6 the owner channel and slack off', () => {
     const world = slackWorld(on, () => triaged('bug'))
     await $.session.start(START)
     const file = world.written.find(item => item.path.endsWith('routing.json'))
-    expect(JSON.parse(file?.data ?? '{}')).toEqual({ enabled: true, owner: 'U9', channels: { C1: '/w', dm: '/w' }, allow: ['U8'], approvers: ['U1', 'U2'] })
+    expect(JSON.parse(file?.data ?? '{}')).toEqual({ enabled: true, owner: 'U9', channels: { C1: '/w', dm: '/w' }, allow: ['U8'], approvers: ['U1', 'U2'], parallel: 2 })
     expect(world.calls[0]).toEqual({ tool: 'request', args: { id: 'status' } })
   })
 
@@ -448,5 +448,36 @@ describe('the triage reading', () => {
   })
   test('a wrong kind is a cause', () => {
     expect(readTriage('{"kind":"x","related":true,"safe":true,"estimate":"1h","reason":"r"}')).toEqual({ cause: 'the reply had no valid kind' })
+  })
+})
+
+
+describe('B25 to B27 parallel requests', () => {
+  test('slack: the work prompt names the worktree and the requests in progress', () => {
+    const text = workPrompt(REQUEST, [{ id: 'R-2', title: 'fix the import job' }])
+    expect(text).toContain('Build it in its own worktree with a shark:code-writer agent (isolation worktree)')
+    expect(text).toContain('Requests now in progress: R-2 fix the import job.')
+    expect(text).toContain('call `done` with outcome "deferred" and waitsFor set to the request it waits for')
+    expect(text).toContain('Put R-1 in the prompt of the agent')
+  })
+
+  test('slack: the work prompt with no other request says so', () => {
+    expect(workPrompt(REQUEST, [])).toContain('Requests now in progress: none.')
+  })
+
+  test('slack: two requests in work, done on one keeps the other', () => {
+    const two = addRequest(addRequest({ requests: [], agents: { a1: 'R-1', a2: 'R-2' }, questions: { 'E-1': 'q' } }, 'R-1'), 'R-2')
+    expect(addRequest(two, 'R-2').requests).toEqual(['R-1', 'R-2'])
+    expect(removeRequest(two, 'R-1')).toEqual({ requests: ['R-2'], agents: { a2: 'R-2' }, questions: { 'E-1': 'q' } })
+    expect(removeRequest(two, undefined).requests).toEqual(['R-1', 'R-2'])
+  })
+
+  test('slack: an escalation goes to the thread of its own request', () => {
+    const two = { requests: ['R-1', 'R-2'], agents: { a2: 'R-2' }, questions: {} }
+    expect(requestOfCall(two, 'a2')).toBe('R-2')
+    expect(requestOfCall(two, 'unknown')).toBeNull()
+    expect(requestOfCall(two, undefined)).toBeNull()
+    expect(requestOfCall({ ...two, requests: ['R-1'] }, undefined)).toBe('R-1')
+    expect(requestOfCall({ ...two, requests: [] }, undefined)).toBeNull()
   })
 })

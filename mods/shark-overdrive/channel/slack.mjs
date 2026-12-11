@@ -42,7 +42,7 @@ export const TOOLS = [
     ['tool', 'input', 'reason'],
   ),
   tool('grant', 'Ask whether the owner allowed this same call one time. Gives { granted }.', { agentId: TEXT, tool: TEXT, input: OBJECT }, ['tool', 'input']),
-  tool('done', 'Report a request as done in its thread.', { request: TEXT, summary: TEXT }, ['request', 'summary']),
+  tool('done', 'Report a request as done in its thread. With outcome "deferred" and waitsFor (the ID of another open request), the request goes back to the queue and waits for that request to finish.', { request: TEXT, summary: TEXT, outcome: TEXT, waitsFor: TEXT }, ['request', 'summary']),
   tool('alert', 'Send one alert to the owner DM, at most one for each hour.', { text: TEXT }, ['text']),
   tool('role', 'Set the role of this session: "standby" receives the team posts of its repository, "client" does not.', { role: TEXT }, ['role']),
 ]
@@ -56,15 +56,16 @@ const isUnresolved = (value) => value === undefined || value.startsWith('${')
 /**
  * Reads the Slack routing of this session.
  *
- * @param {NodeJS.ProcessEnv} env - The environment of the server. `SLACK_ENABLED`, `SLACK_OWNER`, `SLACK_CHANNELS`, `SLACK_ALLOW` and `SLACK_APPROVERS` come from the plugin settings.
+ * @param {NodeJS.ProcessEnv} env - The environment of the server. `SLACK_ENABLED`, `SLACK_OWNER`, `SLACK_CHANNELS`, `SLACK_ALLOW`, `SLACK_APPROVERS` and `SLACK_PARALLEL` come from the plugin settings.
  * @param {string} home - The Slack data folder. Its `routing.json` is the fallback when the environment holds no resolved settings.
- * @returns `{ enabled, owner, channels, allow, approvers }`; `channels` maps a channel ID or `dm` to a repository path.
+ * @returns `{ enabled, owner, channels, allow, approvers, parallel? }`; `channels` maps a channel ID or `dm` to a repository path.
  */
 export function readRouting(env, home) {
   const empty = { enabled: false, owner: '', channels: {}, allow: [], approvers: [] }
   if (!isUnresolved(env.SLACK_ENABLED)) {
     const channels = Object.fromEntries(splitList(env.SLACK_CHANNELS ?? '').map((pair) => pair.split(/=(.*)/s)).filter(([key, repo]) => key && repo))
-    return { enabled: env.SLACK_ENABLED === 'true', owner: isUnresolved(env.SLACK_OWNER) ? '' : env.SLACK_OWNER.trim(), channels, allow: splitList(env.SLACK_ALLOW ?? ''), approvers: splitList(env.SLACK_APPROVERS ?? '') }
+    const parallel = isUnresolved(env.SLACK_PARALLEL) || env.SLACK_PARALLEL.trim() === '' ? undefined : Number(env.SLACK_PARALLEL)
+    return { enabled: env.SLACK_ENABLED === 'true', owner: isUnresolved(env.SLACK_OWNER) ? '' : env.SLACK_OWNER.trim(), channels, allow: splitList(env.SLACK_ALLOW ?? ''), approvers: splitList(env.SLACK_APPROVERS ?? ''), ...(parallel === undefined ? {} : { parallel }) }
   }
   try {
     return { ...empty, ...JSON.parse(readFileSync(join(home, 'routing.json'), 'utf8')) }
@@ -220,7 +221,7 @@ export function serveChannel({ input, output, env = process.env, cwd = process.c
       return
     }
     link = attach(conn)
-    const hello = await ask('hello', { protocol: PROTOCOL, session: sessionId, repo: repoFor(cwd, routing.channels), pid: process.pid, role, routing: { owner: routing.owner, channels: routing.channels, allow: routing.allow, approvers: routing.approvers } })
+    const hello = await ask('hello', { protocol: PROTOCOL, session: sessionId, repo: repoFor(cwd, routing.channels), pid: process.pid, role, routing: { owner: routing.owner, channels: routing.channels, allow: routing.allow, approvers: routing.approvers, parallel: routing.parallel } })
     if (!hello.ok) {
       lastError = `hello refused: ${hello.error}`
       conn.destroy()

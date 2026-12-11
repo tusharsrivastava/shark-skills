@@ -6,11 +6,17 @@ import { awayStatus } from '../../kit/away'
 import { PRESENCE_COMMAND } from '../../kit/presence'
 import { slackLink, tell, writeRouting } from '../../kit/slack'
 import { askOwner } from '../../kit/slack-owner'
-import { readSlack, slackConfig, updateSlack, type SlackConfig } from '../../kit/slack-state'
+import { addRequest, readSlack, removeRequest, slackConfig, updateSlack, type SlackConfig } from '../../kit/slack-state'
 import { isSlackOrigin, SERVER } from '../../model/slack'
 import { planChannelPrompt } from './channel'
 import { registerTriageAgent } from './triage-agent'
 import type { EngineInterface as Engine, On } from 'claude-code'
+
+/** Reads the `request` argument of a `done` call, flat on the event or under `input`. */
+const requestArg = (e: object): string | undefined => {
+  const flat = e as { request?: string; input?: { request?: string } }
+  return flat.request ?? flat.input?.request
+}
 
 const DONE_TOOL = new RegExp(`${SERVER}.*__done$`)
 
@@ -48,9 +54,10 @@ export const registerSlack = (on: On, config: SlackConfig) => {
 
   on('prompt.submit', { origin: { kind: 'channel' } }, async ($, e, next) => {
     if (!isSlackOrigin(e.origin)) return next(e)
-    const plan = await planChannelPrompt($, e.text, (await readSlack($)).questions)
+    const held = await readSlack($)
+    const plan = await planChannelPrompt($, e.text, held.questions, held.requests)
     if ('drop' in plan) return { drop: plan.drop }
-    if (plan.request !== undefined) await updateSlack($, state => ({ ...state, request: plan.request ?? null }))
+    if (plan.request !== undefined) await updateSlack($, state => addRequest(state, plan.request ?? ''))
     return next({ ...e, text: plan.text })
   }).catch(($, e) => ({ drop: 'A Slack prompt failed in shark-overdrive and was held; see the debug log.' }))
 
@@ -60,9 +67,10 @@ export const registerSlack = (on: On, config: SlackConfig) => {
 
   on('tool.run', { tool: DONE_TOOL }, async ($, e, next) => {
     const done = await next(e)
-    await updateSlack($, state => ({ ...state, request: null }))
+    await updateSlack($, state => removeRequest(state, requestArg(e)))
     return done
   }).catch(($, e, next) => next(e))
+
 
   on('command.run', { command: PRESENCE_COMMAND }, async ($, e, next) => {
     const since = e.args.trim() === 'off' ? (await awayStatus($))?.since : undefined

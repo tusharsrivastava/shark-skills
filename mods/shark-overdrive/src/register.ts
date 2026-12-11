@@ -6,7 +6,7 @@ import { registerDiagrams } from './features/diagrams/register'
 import { registerReader, startReader } from './features/reader/register'
 import { registerBoard, startBoard } from './features/board/register'
 import { parseSections } from './model/board'
-import { FIELDS, valueOf } from './model/settings'
+import { FIELDS, parallelOf, valueOf } from './model/settings'
 import { refreshBoardIfOpen } from './features/board/open'
 import { makeColors } from './make-colors.js'
 import { operatorMarked, watchMarker } from './features/status/operator'
@@ -77,6 +77,8 @@ export const config = (options: PluginOptions) => {
     slackChannels: value('slackChannels') as string,
     slackAllow: value('slackAllow') as string,
     slackApprovers: value('slackApprovers') as string,
+    slackParallel: parallelOf(options.slackParallel),
+    slackTriageSkills: value('slackTriageSkills') as string,
   }
 }
 
@@ -109,6 +111,7 @@ export function register(on: On, options: PluginOptions) {
     await startTips($)
     await startMusic($, e.isInteractive)
     await startAway($)
+    if (options.slackParallel !== undefined && parallelOf(options.slackParallel) !== options.slackParallel) $.ui.log('shark-overdrive: slackParallel must be 1 or more', { to: 'debug' })
     await startSlack($)
     facts.operatorOn = facts.manualOperator === await $.session.id() || await operatorMarked($)
     watchMarker($)

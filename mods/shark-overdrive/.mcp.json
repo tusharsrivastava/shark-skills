@@ -8,7 +8,8 @@
         "SLACK_OWNER": "${user_config.slackOwner}",
         "SLACK_CHANNELS": "${user_config.slackChannels}",
         "SLACK_ALLOW": "${user_config.slackAllow}",
-        "SLACK_APPROVERS": "${user_config.slackApprovers}"
+        "SLACK_APPROVERS": "${user_config.slackApprovers}",
+        "SLACK_PARALLEL": "${user_config.slackParallel}"
       }
     }
   }

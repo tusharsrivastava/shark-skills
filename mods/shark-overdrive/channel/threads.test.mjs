@@ -318,14 +318,84 @@ test("new session picks left-out work first (B27)", () => {
   assert.equal(nextWork(store, { session: "S2", repo: "/r/a" }), null);
 });
 
-test("a session with a working request gets no second request (one at a time)", () => {
+const approvedRequest = (store) => {
+  const request = waiting(store);
+  reply(store, request, "U1", "approved");
+  return request;
+};
+
+test("threads: the default limit is 2", () => {
   const { store } = makeStore();
   working(store);
-  const next = waiting(store);
-  reply(store, next, "U1", "approved");
+  const second = approvedRequest(store);
+  const third = approvedRequest(store);
+  assert.equal(nextWork(store, { session: "S1", repo: "/r/a" }).id, second);
   assert.equal(nextWork(store, { session: "S1", repo: "/r/a" }), null);
+  assert.equal(fold(store).requests[third].state, "approved");
+});
+
+test("threads: a session under its limit gets the next approved request", () => {
+  const { store } = makeStore();
+  working(store);
+  const next = approvedRequest(store);
+  const work = nextWork(store, { session: "S1", repo: "/r/a", limit: 3 });
+  assert.deepEqual([work.id, work.why], [next, "new"]);
+});
+
+test("threads: a session at its limit gets no more approved requests", () => {
+  const { store } = makeStore();
+  working(store);
+  const next = approvedRequest(store);
+  assert.equal(nextWork(store, { session: "S1", repo: "/r/a", limit: 1 }), null);
+  assert.deepEqual(claim(store, { target: next, session: "S1", limit: 1 }), { claimed: false, reason: "at-limit" });
   live(store, "S2");
-  assert.equal(nextWork(store, { session: "S2", repo: "/r/a" }).id, next);
+  assert.equal(nextWork(store, { session: "S2", repo: "/r/a", limit: 1 }).id, next);
+});
+
+test("threads: a limit under 1 or not a number is read as 1", () => {
+  const { store } = makeStore();
+  working(store);
+  approvedRequest(store);
+  for (const limit of [0, -2, Number.NaN, "x"]) assert.equal(nextWork(store, { session: "S1", repo: "/r/a", limit }), null);
+});
+
+test("threads: a deferred request goes back to approved and waits for the request it names", () => {
+  const { store } = makeStore();
+  const first = working(store);
+  const second = approvedRequest(store);
+  claim(store, { target: second, session: "S1" });
+  finish(store, { session: "S1", request: second, outcome: "deferred", waitsFor: first });
+  const r = fold(store).requests[second];
+  assert.deepEqual([r.state, r.claimedBy, r.waitsFor], ["approved", null, first]);
+  assert.equal(nextWork(store, { session: "S1", repo: "/r/a" }), null);
+  finish(store, { session: "S1", request: first, summary: "ok" });
+  assert.equal(nextWork(store, { session: "S1", repo: "/r/a" }).id, second);
+});
+
+test("threads: a deferred request names the request that it waits for", () => {
+  const { store } = makeStore();
+  const request = working(store);
+  assert.throws(() => finish(store, { session: "S1", request, outcome: "deferred" }), { code: "bad-defer" });
+  assert.throws(() => finish(store, { session: "S1", request, outcome: "deferred", waitsFor: "R-nope" }), { code: "bad-defer" });
+});
+
+test("threads: a dead session frees all its claims", () => {
+  const { store } = makeStore();
+  const first = working(store);
+  const second = approvedRequest(store);
+  claim(store, { target: second, session: "S1" });
+  const { released } = markDead(store, { session: "S1" });
+  assert.deepEqual(released.sort(), [first, second].sort());
+  for (const id of [first, second]) assert.deepEqual([fold(store).requests[id].state, fold(store).requests[id].claimedBy], ["approved", null]);
+});
+
+test("threads: a restart sends both working requests to triaged-wait", () => {
+  const { store } = makeStore();
+  working(store);
+  const second = approvedRequest(store);
+  claim(store, { target: second, session: "S1" });
+  assert.equal(recover(store).reverted.length, 2);
+  assert.deepEqual(Object.values(fold(store).requests).map((r) => r.state), ["triaged-wait", "triaged-wait"]);
 });
 
 test("a reply read live is not offered again later", () => {

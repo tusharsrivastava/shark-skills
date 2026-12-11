@@ -26,6 +26,17 @@ export const PROTOCOL = 1;
 const FORMAT = 1;
 const TEXT_LIMIT = 3500;
 export const EXPIRY_MS = 24 * 3600e3;
+export const DEFAULT_PARALLEL = 2;
+
+/**
+ * Reads the limit of requests that one session works on at the same time.
+ *
+ * @param limit - The setting value, or undefined when it is absent.
+ * @returns The default 2 for an absent value; else the whole number, at least 1.
+ */
+export const parallelLimit = (limit) => (limit === undefined ? DEFAULT_PARALLEL : Math.max(1, Math.floor(Number(limit)) || 1));
+
+const workingOf = (state, session) => Object.values(state.requests).filter((r) => r.state === "working" && r.claimedBy === session).length;
 
 const TYPES = new Set([
   "post", "triaged", "approved", "claimed", "released", "done", "expired", "escalated",
@@ -162,7 +173,7 @@ const APPLY = {
     if (state.requests[e.request]) return;
     state.requests[e.request] = {
       id: e.request, repo: e.repo, channel: e.channel, thread: e.thread, user: e.user, text: e.text, postedAt: e.at,
-      state: "new", triage: null, denial: null, approver: null, notes: null, claimedBy: null, freed: false, summary: null,
+      state: "new", triage: null, denial: null, approver: null, notes: null, claimedBy: null, freed: false, waitsFor: null, summary: null,
     };
   },
   triaged(state, e) {
@@ -184,14 +195,14 @@ const APPLY = {
     const holder = state.requests[e.request] ?? state.escalations[e.escalation];
     if (!holder) return;
     holder.claimedBy = e.session;
-    if (e.request) Object.assign(holder, { state: "working", freed: false });
+    if (e.request) Object.assign(holder, { state: "working", freed: false, waitsFor: null });
     for (const reply of state.replies) if (reply.id === target) reply.unread = false;
   },
   released(state, e) {
     const holder = state.requests[e.request] ?? state.escalations[e.escalation];
     if (holder?.claimedBy !== e.session) return;
     holder.claimedBy = null;
-    if (e.request && holder.state === "working" && e.why !== "done") Object.assign(holder, { state: "approved", freed: true });
+    if (e.request && holder.state === "working" && e.why !== "done") Object.assign(holder, { state: "approved", freed: true, waitsFor: e.waitsFor ?? null });
   },
   done(state, e) {
     const r = state.requests[e.request];
@@ -363,11 +374,11 @@ function liveSession(state, session) {
  * Gives a request or an escalation to one session. The same session can claim again.
  *
  * @param store - The store from `openStore`.
- * @param claimant - `target` (an `R-` or `E-` ID) and `session`.
+ * @param claimant - `target` (an `R-` or `E-` ID), `session`, and `limit` (the most requests that the session works on; no limit when absent).
  * @returns `{ claimed: true, target }`, or `{ claimed: false, by?, reason }` with reason `claimed`, `unknown-target`,
- *   `unknown-session` or `not-claimable`.
+ *   `unknown-session`, `not-claimable` or `at-limit`.
  */
-export function claim(store, { target, session }) {
+export function claim(store, { target, session, limit }) {
   const state = fold(store);
   const holder = state.requests[target] ?? state.escalations[target];
   if (state.sessions[session]?.status !== "live") return { claimed: false, reason: "unknown-session" };
@@ -376,6 +387,7 @@ export function claim(store, { target, session }) {
   if (holder.claimedBy) return { claimed: false, by: holder.claimedBy, reason: "claimed" };
   const isRequest = target.startsWith("R-");
   if (isRequest ? holder.state !== "approved" : holder.status === "used") return { claimed: false, reason: "not-claimable" };
+  if (isRequest && limit !== undefined && workingOf(state, session) >= parallelLimit(limit)) return { claimed: false, reason: "at-limit" };
   record(store, { type: "claimed", [isRequest ? "request" : "escalation"]: target, session });
   return { claimed: true, target };
 }
@@ -396,27 +408,29 @@ function unreadTargets(state, repo, busy) {
 
 /**
  * Picks the next work for a session and claims it. Order: a thread with an unread reply, a claim freed from a
- * dead session, a new approved request. A session that holds a working request gets no other request.
+ * dead session, a new approved request. A session that works on `limit` requests gets no other request.
+ * A deferred request is offered again when the request that it waits for is no longer open.
  *
  * @param store - The store from `openStore`.
- * @param session - `session` ID and `repo`, the repository of the session.
+ * @param session - `session` ID, `repo` (the repository of the session) and `limit` (the most working requests; the default is 2).
  * @returns `{ target, id, why, request?, escalation?, replies }` with `why` `reply`, `freed` or `new`, or null.
  * @throws {ThreadError} `unknown-session`: the session is not registered.
  */
-export function nextWork(store, { session, repo }) {
+export function nextWork(store, { session, repo, limit }) {
   const state = fold(store);
   const mine = liveSession(state, session);
   const repository = repo ?? mine.repo;
   const requests = Object.values(state.requests);
-  const busy = requests.some((r) => r.state === "working" && r.claimedBy === session);
-  const approved = busy ? [] : requests.filter((r) => r.state === "approved" && !r.claimedBy && r.repo === repository);
+  const busy = workingOf(state, session) >= parallelLimit(limit);
+  const waits = (r) => OPEN_FOR_WORK.has(state.requests[r.waitsFor]?.state);
+  const approved = busy ? [] : requests.filter((r) => r.state === "approved" && !r.claimedBy && r.repo === repository && !waits(r));
   const candidates = [
     ...unreadTargets(state, repository, busy),
     ...approved.filter((r) => r.freed).map((r) => ({ id: r.id, target: "request", why: "freed" })),
     ...approved.filter((r) => !r.freed).map((r) => ({ id: r.id, target: "request", why: "new" })),
   ];
   for (const item of candidates) {
-    if (!claim(store, { target: item.id, session }).claimed) continue;
+    if (!claim(store, { target: item.id, session, limit }).claimed) continue;
     const replies = state.replies.filter((x) => x.unread && x.id === item.id).map(({ user, text, ts }) => ({ user, text, ts }));
     const after = fold(store);
     const holder = item.target === "request" ? { request: after.requests[item.id] } : { escalation: after.escalations[item.id] };
@@ -519,12 +533,18 @@ export const markDead = (store, args) => leave(store, "dead", "dead", args);
  * Ends the work of a session on a request.
  *
  * @param store - The store from `openStore`.
- * @param result - `session`, `request`, `summary`.
- * @throws {ThreadError} `not-holder`: the session does not hold the request.
+ * @param result - `session`, `request`, `summary`; `outcome` `deferred` with `waitsFor` (an open request ID) puts the request back to `approved`.
+ * @throws {ThreadError} `not-holder`: the session does not hold the request. `bad-defer`: `waitsFor` is not another open request.
  */
-export function finish(store, { session, request, summary }) {
-  const r = requestOrThrow(fold(store), request);
+export function finish(store, { session, request, summary, outcome, waitsFor }) {
+  const state = fold(store);
+  const r = requestOrThrow(state, request);
   if (r.claimedBy !== session) throw new ThreadError("not-holder", `session ${session} does not hold ${request}`);
+  if (outcome === "deferred") {
+    if (!OPEN_FOR_WORK.has(state.requests[waitsFor]?.state) || waitsFor === request) throw new ThreadError("bad-defer", `${request} can wait only for another open request, not ${waitsFor}`);
+    record(store, { type: "released", request, session, why: "deferred", waitsFor });
+    return { request, deferred: true, waitsFor };
+  }
   record(store, { type: "done", request, summary: cut(summary) });
   record(store, { type: "released", request, session, why: "done" });
   return { request };

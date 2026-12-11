@@ -79,6 +79,8 @@ Code does not read a mod's options from the project or local settings, so the pa
 | `slackChannels` | | Pairs `C0123ABC=/path/to/repo`, comma-separated. `dm=/path` serves DMs to the bot. |
 | `slackAllow` | | User IDs, comma-separated, who can give work in away mode and reply to escalations. |
 | `slackApprovers` | | At most 2 user IDs, comma-separated, who can approve a triaged request. |
+| `slackParallel` | `2` | The most approved requests that one session works on at the same time, each in its own worktree (1 or more). |
+| `slackTriageSkills` | | Skill names, comma-separated, that the read-only triage agent loads before it reads the code. Empty: none. |
 
 ## Slack channel (optional)
 

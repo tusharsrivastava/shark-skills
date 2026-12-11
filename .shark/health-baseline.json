@@ -16,6 +16,11 @@
       "id": "75116f421c85",
       "reason": "startDaemon 95 lines after the role op (was 93, accepted as 1594244fd036); same cause and backlog task T-20261210-013e",
       "at": "2026-12-10T15:43:35.462Z"
+    },
+    {
+      "id": "d4ab1ef3da18",
+      "reason": "warn level: L3 adds the at-limit guard (spec G11) to claim; split claim into guard helpers in the next round",
+      "at": "2026-12-11T09:21:19.399Z"
     }
   ]
 }

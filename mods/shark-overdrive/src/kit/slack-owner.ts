@@ -1,7 +1,7 @@
 /** The owner side of Slack: escalating a call, reading a grant, and sending an agent question to the owner. */
 import { awayStatus } from './away'
 import { questionText, QUESTION_DENIED } from '../model/slack'
-import { isSlackOn, readSlack, updateSlack } from './slack-state'
+import { isSlackOn, readSlack, requestOfCall, updateSlack } from './slack-state'
 import { tell } from './slack'
 import type { EngineInterface as Engine, ToolCheckInput } from 'claude-code'
 
@@ -31,9 +31,9 @@ export async function escalateCall($: Engine, call: ToolCheckInput, request: str
   return answer.ok && typeof answer.value.escalation === 'string' ? { escalation: answer.value.escalation } : null
 }
 
-/** Sends the call to the owner for the request that the session works on now. */
+/** Sends the call to the owner in the thread of the request of its agent. */
 export async function escalateForRequest($: Engine, call: ToolCheckInput, reason?: string): Promise<{ escalation: string } | null> {
-  return escalateCall($, call, (await readSlack($)).request, reason)
+  return escalateCall($, call, requestOfCall(await readSlack($), call.agentId), reason)
 }
 
 /**
@@ -56,7 +56,7 @@ export async function grantedCall($: Engine, call: ToolCheckInput): Promise<bool
 export async function askOwner($: Engine, call: ToolCheckInput): Promise<{ decision: 'deny'; reason: string } | null> {
   if (!isSlackOn() || (await awayStatus($))?.on !== true) return null
   const text = questionText(call.input)
-  const sent = await escalateCall($, call, (await readSlack($)).request, text, 'question')
+  const sent = await escalateCall($, call, requestOfCall(await readSlack($), call.agentId), text, 'question')
   if (sent === null) return null
   await updateSlack($, state => ({ ...state, questions: { ...state.questions, [sent.escalation]: text } }))
   return { decision: 'deny', reason: QUESTION_DENIED }
