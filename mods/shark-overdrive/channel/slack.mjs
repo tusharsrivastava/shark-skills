@@ -26,8 +26,8 @@ const OBJECT = { type: 'object' }
 const tool = (name, description, properties, required) => ({ name, description, inputSchema: { type: 'object', properties, required } })
 
 export const TOOLS = [
-  tool('reply', 'Post a reply in a Slack thread.', { channel: TEXT, thread: TEXT, text: TEXT }, ['channel', 'thread', 'text']),
-  tool('post', 'Post a message to the owner DM (to: "dm") or to a channel ID. With to "dm" and since, it goes into the DM thread of that away period.', { to: TEXT, since: TEXT, text: TEXT }, ['to', 'text']),
+  tool('reply', 'Post a reply in a Slack thread. With attachment, the daemon uploads that text as a file into the thread.', { channel: TEXT, thread: TEXT, text: TEXT, attachment: TEXT }, ['channel', 'thread', 'text']),
+  tool('post', 'Post a message to the owner DM (to: "dm") or to a channel ID. With to "dm" and since, it goes into the DM thread of that period ("standby" in period names it a standby period, else an away period). With attachment, the daemon uploads that text as a file into the thread.', { to: TEXT, since: TEXT, period: TEXT, text: TEXT, attachment: TEXT }, ['to', 'text']),
   tool(
     'triaged',
     'Store the triage of a post; the daemon posts the thread reply.',

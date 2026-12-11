@@ -7,7 +7,7 @@ export const APP_TOKEN = 'xapp-test-app-token'
 /**
  * Starts a fake Slack: an http server for the Web API and a fake `WebSocket` class for Socket Mode.
  *
- * @returns The fake: `base`, `WebSocket`, `posts`, `acks`, `history`, `emit`, `disconnect`, `breakConnection`, `close`.
+ * @returns The fake: `base`, `WebSocket`, `posts`, `uploads`, `completes`, `refused`, `acks`, `history`, `emit`, `disconnect`, `breakConnection`, `close`.
  */
 export async function startFakeSlack() {
   /** @type {Array<Record<string, any>>} */
@@ -20,6 +20,13 @@ export async function startFakeSlack() {
   const replies = {}
   /** @type {string[]} */
   const acks = []
+  /** @type {Array<{ id: string, bytes: string }>} */
+  const uploads = []
+  /** @type {Array<Record<string, any>>} */
+  const completes = []
+  /** @type {Set<string>} Web API methods that answer `ok: false`. */
+  const refused = new Set()
+  let base = ''
   let opens = 0
   /** @type {FakeSocket | undefined} */
   let current
@@ -64,6 +71,16 @@ export async function startFakeSlack() {
       posts.push(post)
       return { channel: post.channel, ts: `1800000000.${String(posts.length).padStart(6, '0')}` }
     },
+    'files.getUploadURLExternal': (body) => {
+      const form = new URLSearchParams(body)
+      const id = `F${uploads.length + 1}`
+      return { upload_url: `${base}/upload/${id}`, file_id: id, filename: form.get('filename'), length: form.get('length') }
+    },
+    'files.completeUploadExternal': (body) => {
+      const complete = JSON.parse(body)
+      completes.push(complete)
+      return { files: complete.files }
+    },
     'conversations.history': (_body, url) => ({ messages: history[url.searchParams.get('channel') ?? ''] ?? [] }),
     'conversations.replies': (_body, url) => ({ messages: replies[url.searchParams.get('ts') ?? ''] ?? [] }),
   }
@@ -75,18 +92,27 @@ export async function startFakeSlack() {
     let body = ''
     req.on('data', (c) => (body += c))
     req.on('end', () => {
+      if (url.pathname.startsWith('/upload/')) {
+        uploads.push({ id: url.pathname.slice('/upload/'.length), bytes: body })
+        res.end('OK - 1')
+        return
+      }
       const route = Object.hasOwn(routes, method) ? routes[method] : null
-      res.end(JSON.stringify(route ? { ok: true, ...route(body, url) } : { ok: false, error: 'unknown_method' }))
+      if (refused.has(method)) res.end(JSON.stringify({ ok: false, error: 'missing_scope' }))
+      else res.end(JSON.stringify(route ? { ok: true, ...route(body, url) } : { ok: false, error: 'unknown_method' }))
     })
   })
   await new Promise((resolve) => server.listen(0, '127.0.0.1', () => resolve(undefined)))
-  const base = `http://127.0.0.1:${/** @type {import('node:net').AddressInfo} */ (server.address()).port}`
+  base = `http://127.0.0.1:${/** @type {import('node:net').AddressInfo} */ (server.address()).port}`
 
   let envelopeCount = 0
   return {
     base,
     WebSocket: /** @type {typeof WebSocket} */ (/** @type {unknown} */ (FakeSocket)),
     posts,
+    uploads,
+    completes,
+    refused,
     calls,
     acks,
     history,
