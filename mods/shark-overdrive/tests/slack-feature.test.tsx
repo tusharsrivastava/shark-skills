@@ -2,7 +2,7 @@ import { describe, expect, test, type TestBody } from 'claude-code/testing'
 import { planChannelPrompt } from '../src/features/slack/channel'
 import { escalateCall } from '../src/kit/slack-owner'
 import { addRequest, removeRequest, requestOfCall, slackConfig } from '../src/kit/slack-state'
-import { isSlackOrigin, POST_CHARS, readChannelTag, readTriage, SAFETY_TIMEOUT_MS, TRIAGE_TIMEOUT_MS, workPrompt } from '../src/model/slack'
+import { isSlackOrigin, POST_CHARS, readChannelTag, readTriage, SAFETY_TIMEOUT_MS, TRIAGE_SCHEMA, TRIAGE_SYSTEM, TRIAGE_TIMEOUT_MS, workPrompt } from '../src/model/slack'
 import { triagePost } from '../src/features/slack/triage'
 import { presenceBadge } from '../src/features/status/register'
 import { say, SCRATCH_RM } from './away-harness'
@@ -133,8 +133,8 @@ describe('B11 to B14 B18 the safety check of step one', () => {
 
 describe('G4 G5 G6 B15 B16 B17 B17a B17b the triage agent of step two', () => {
   test('B15 a valid report is sent as triaged', async () => {
-    const { sent } = await triage(() => triaged('enhancement', { estimate: '2h' }), 'make the export faster')
-    expect(sent).toMatchObject({ request: 'R-1', kind: 'enhancement', related: true, safe: true, estimate: '2h', verdict: 'ask' })
+    const { sent } = await triage(() => triaged('enhancement', { estimate: '1-4h' }), 'make the export faster')
+    expect(sent).toMatchObject({ request: 'R-1', kind: 'enhancement', related: true, safe: true, estimate: '1-4h', verdict: 'ask' })
   })
 
   test('B15 a report in a code fence is read', async () => {
@@ -459,6 +459,19 @@ describe('the triage reading', () => {
     expect(readTriage('{"kind":"x","related":true,"safe":true,"estimate":"1h","reason":"r"}')).toEqual({ cause: 'the reply had no valid kind' })
     expect(readTriage('{"kind":"bug","related":true,"safe":true,"estimate":"1h","reason":"r","name":"Login fails on Safari"}')).toMatchObject({ name: 'Login fails on Safari' })
     expect(readTriage('{"kind":"bug","related":true,"safe":true,"estimate":"1h","reason":"r"}')).toMatchObject({ name: '' })
+  })
+
+  // Decision D-20261211-967b: the estimate is one of fixed size classes, tied to what the triage agent sees.
+  test('D-20261211-967b the estimate is a size class; any other value reads as ?', () => {
+    const estimateOf = (estimate: string) => (readTriage(JSON.stringify({ kind: 'bug', related: true, safe: true, estimate, reason: 'r' })) as { estimate: string }).estimate
+    expect(['<1h', '1-4h', '1 day', 'more'].map(estimateOf)).toEqual(['<1h', '1-4h', '1 day', 'more'])
+    expect(['2-4h', '2h', ''].map(estimateOf)).toEqual(['?', '?', '?'])
+  })
+
+  test('D-20261211-967b the triage prompt and schema give the size classes and what each one means', () => {
+    expect(TRIAGE_SCHEMA.properties.estimate).toEqual({ type: 'string', enum: ['<1h', '1-4h', '1 day', 'more'] })
+    for (const line of ['"<1h": one file and its test', '"1-4h": one module', '"1 day": several modules or a new feature', '"more": a change to the architecture']) expect(TRIAGE_SYSTEM).toContain(line)
+    expect(TRIAGE_SYSTEM).toContain('name the files that you counted')
   })
 })
 
