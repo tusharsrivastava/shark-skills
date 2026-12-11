@@ -3,7 +3,7 @@ import { awayRun, awayStatus } from '../../kit/away'
 import { recordDecision, tell } from '../../kit/slack'
 import { slackConfig } from '../../kit/slack-state'
 import { away } from '../session-facts'
-import { decisionText, directionOnEscalation, directionOnRequest, readChannelTag, SERVER, workPrompt, type ChannelTag } from '../../model/slack'
+import { decisionText, directionOnEscalation, directionOnRequest, readChannelTag, SERVER, workPrompt, type ChannelTag, type InProgress } from '../../model/slack'
 import { triagePost } from './triage'
 import type { EngineInterface as Engine } from 'claude-code'
 
@@ -26,11 +26,18 @@ async function ensureAway($: Engine): Promise<void> {
   $.ui.invalidate('ui.render')
 }
 
-async function startApproved($: Engine, id: string): Promise<Plan> {
+const titleOf = (text: string) => (text.split('\n')[0] ?? '').slice(0, 60)
+
+async function inProgress($: Engine, others: string[]): Promise<InProgress[]> {
+  const held = await Promise.all(others.map(other => requestOf($, other)))
+  return held.flatMap(request => (request === null ? [] : [{ id: request.id, title: titleOf(request.text) }]))
+}
+
+async function startApproved($: Engine, id: string, working: string[]): Promise<Plan> {
   const request = await requestOf($, id)
   if (request === null) return { drop: `Slack request ${id} is not known to the daemon.` }
   await ensureAway($)
-  return { text: workPrompt(request), request: id }
+  return { text: workPrompt(request, await inProgress($, working.filter(other => other !== id))), request: id }
 }
 
 async function answerReply($: Engine, tag: ChannelTag, questions: Record<string, string>): Promise<Plan> {
@@ -65,15 +72,16 @@ function planPost($: Engine, tag: ChannelTag): Plan | null {
  *
  * @param text - The prompt text that the engine wrote.
  * @param questions - The question text of each escalation that asked one, by escalation id.
+ * @param working - The IDs of the requests in work, for the work prompt of an approved request.
  * @returns `{ drop }` for a post that goes to triage or a prompt that cannot be read; `{ text }` for the prompt that the session reads.
  */
-export async function planChannelPrompt($: Engine, text: string, questions: Record<string, string>): Promise<Plan> {
+export async function planChannelPrompt($: Engine, text: string, questions: Record<string, string>, working: string[] = []): Promise<Plan> {
   const tag = readChannelTag(text)
   if (tag === null || !fromChannelServer(tag)) return { drop: 'A Slack prompt without a channel tag was held.' }
   const { kind, request } = tag.attrs
   const post = kind === 'post' ? planPost($, tag) : null
   if (post) return post
-  if (kind === 'approved' && request !== undefined) return startApproved($, request)
+  if (kind === 'approved' && request !== undefined) return startApproved($, request, working)
   if (kind === 'reply') return answerReply($, tag, questions)
   return { drop: `A Slack prompt of kind ${kind ?? 'none'} was held.` }
 }
