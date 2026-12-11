@@ -1,4 +1,4 @@
-/** The calls of the mod to the kit's `away.mjs` (the kit owns the away state, the hard-deny rules and the log). */
+/** The calls of the mod to the kit's `away.mjs` (the kit owns the away state, the hard-deny rules and the log). Each call names this session. */
 import { sharkDataDir } from './locate'
 import type { AwayContext, AwayLogEntry, AwayStatus } from '../../types'
 import type { EngineInterface as Engine } from 'claude-code'
@@ -11,7 +11,8 @@ type Ran = { exitCode: number; stdout: string; stderr: string }
 async function run($: Engine, args: string[], stdin?: string): Promise<Ran | null> {
   const kit = await sharkDataDir($)
   if (kit === null) return null
-  const ran = await $.process.run(['node', `${kit.root}/${SCRIPT}`, ...args], { cwd: await $.session.root(), timeoutMs: KIT_MS, ...(stdin === undefined ? {} : { stdin }) })
+  const session = await $.session.id()
+  const ran = await $.process.run(['node', `${kit.root}/${SCRIPT}`, ...args, '--session', session], { cwd: await $.session.root(), timeoutMs: KIT_MS, ...(stdin === undefined ? {} : { stdin }) })
   if (ran.exitCode !== 0) $.ui.log(`shark-overdrive: away ${args[0]} exit ${ran.exitCode}: ${ran.stderr.slice(0, 200)}`, { to: 'debug' })
   return ran
 }

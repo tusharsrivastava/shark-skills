@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, describe, test } from "node:test";
@@ -20,14 +20,15 @@ function repo(files = {}) {
   return dir;
 }
 
-function away(dir, args, input = "") {
-  const r = spawnSync("node", [SCRIPT, ...args], { cwd: dir, input, encoding: "utf8", env: { ...process.env, CLAUDE_SCRATCHPAD: "" } });
+function away(dir, args, input = "", env = {}) {
+  const base = { ...process.env, CLAUDE_SCRATCHPAD: "", CLAUDE_PROJECT_DIR: "", CLAUDE_CODE_SESSION_ID: "S1" };
+  const r = spawnSync("node", [SCRIPT, ...args], { cwd: dir, input, encoding: "utf8", env: { ...base, ...env } });
   return { status: r.status, out: r.stdout, err: r.stderr };
 }
 
-const json = (dir, args, input) => JSON.parse(away(dir, args, input).out);
+const json = (dir, args, input, env) => JSON.parse(away(dir, args, input, env).out);
 const entry = (over = {}) => JSON.stringify({ tool: "Bash", input: "ls", verdict: "allow", queued: false, reason: "Away mode is on: fine", by: "judge", ...over });
-const logLines = (dir) => readFileSync(join(dir, ".shark/local/away-log.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l));
+const logLines = (dir, session = "S1") => readFileSync(join(dir, `.shark/local/away/${session}.log.jsonl`), "utf8").trim().split("\n").map((l) => JSON.parse(l));
 
 after(() => dirs.forEach((d) => rmSync(d, { recursive: true, force: true })));
 
@@ -65,8 +66,8 @@ describe("state", () => {
 
   test("broken state reads off", () => {
     const dir = repo();
-    mkdirSync(join(dir, ".shark/local"), { recursive: true });
-    writeFileSync(join(dir, ".shark/local/away.json"), "{not json");
+    mkdirSync(join(dir, ".shark/local/away"), { recursive: true });
+    writeFileSync(join(dir, ".shark/local/away/S1.json"), "{not json");
     const r = away(dir, ["status", "--json"]);
     assert.equal(JSON.parse(r.out).on, false);
     assert.equal(r.status, 0);
@@ -83,6 +84,80 @@ describe("state", () => {
 
   test("an unknown command is a usage error", () => {
     assert.equal(away(repo(), ["bogus"]).status, 2);
+  });
+});
+
+describe("session", () => {
+  const status = (dir, session) => json(dir, ["status", "--json"], "", { CLAUDE_CODE_SESSION_ID: session });
+
+  test("away: away on in one session leaves another session off", () => {
+    const dir = repo();
+    json(dir, ["on"], "", { CLAUDE_CODE_SESSION_ID: "S1" });
+    assert.equal(status(dir, "S1").on, true);
+    assert.equal(status(dir, "S2").on, false);
+  });
+
+  test("away: --session names the session", () => {
+    const dir = repo();
+    json(dir, ["on", "--session", "X"], "", { CLAUDE_CODE_SESSION_ID: "" });
+    assert.ok(existsSync(join(dir, ".shark/local/away/X.json")));
+  });
+
+  test("away: the session comes from the env when no flag is given", () => {
+    const dir = repo();
+    json(dir, ["on"], "", { CLAUDE_CODE_SESSION_ID: "Y" });
+    assert.ok(existsSync(join(dir, ".shark/local/away/Y.json")));
+    json(dir, ["on", "--session", "Z"], "", { CLAUDE_CODE_SESSION_ID: "Y" });
+    assert.ok(existsSync(join(dir, ".shark/local/away/Z.json")));
+  });
+
+  test("away: no session id is a usage error", () => {
+    const dir = repo();
+    const r = away(dir, ["on"], "", { CLAUDE_CODE_SESSION_ID: "" });
+    assert.equal(r.status, 2);
+    assert.match(r.err, /away: no session id: pass --session or run inside a Claude Code session/);
+    assert.equal(existsSync(join(dir, ".shark/local/away")), false);
+  });
+
+  test("away: a session id that is not a safe file name is a usage error", () => {
+    assert.equal(away(repo(), ["on", "--session", "../x"]).status, 2);
+  });
+
+  test("away: the old repository-wide file has no effect", () => {
+    const dir = repo({ ".shark/local/away.json": JSON.stringify({ on: true, since: "2026-12-10T10:00:00.000Z" }) });
+    assert.equal(status(dir, "S1").on, false);
+  });
+
+  test("away: the counts of one session leave out the lines of another", () => {
+    const dir = repo();
+    json(dir, ["on"]);
+    away(dir, ["log"], entry());
+    json(dir, ["on"], "", { CLAUDE_CODE_SESSION_ID: "S2" });
+    assert.equal(status(dir, "S2").counts.allow, 0);
+    assert.equal(status(dir, "S1").counts.allow, 1);
+    assert.ok(!away(dir, ["off"], "", { CLAUDE_CODE_SESSION_ID: "S2" }).out.includes("- allow: 1"));
+  });
+
+  test("away: a worktree of the repo finds the session state", () => {
+    const main = repo();
+    const wt = mkdtempSync(join(tmpdir(), "shark-away-wt-"));
+    dirs.push(wt);
+    const git = (cwd, ...args) => spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...args], { cwd, encoding: "utf8" });
+    rmSync(join(main, ".git"), { recursive: true });
+    git(main, "init", "-q");
+    git(main, "commit", "-q", "--allow-empty", "-m", "init");
+    git(main, "worktree", "add", "-q", join(wt, "w"));
+    json(main, ["on"]);
+    assert.equal(json(join(wt, "w"), ["status", "--json"]).on, true);
+  });
+
+  test("away: a workspace root is CLAUDE_PROJECT_DIR for the hook, the mod and the CLI", () => {
+    const workspace = mkdtempSync(join(tmpdir(), "shark-away-ws-"));
+    dirs.push(workspace);
+    mkdirSync(join(workspace, "sub"));
+    json(join(workspace, "sub"), ["on"], "", { CLAUDE_PROJECT_DIR: workspace });
+    assert.ok(existsSync(join(workspace, ".shark/local/away/S1.json")));
+    assert.equal(json(workspace, ["status", "--json"], "", { CLAUDE_PROJECT_DIR: workspace }).on, true);
   });
 });
 
@@ -158,6 +233,13 @@ describe("exceptions of ## Away mode", () => {
 
   test("away force push has its own reason without a section", () => {
     assert.equal(check(repo(), "git push -f").reason, FORCE);
+  });
+
+  test("away: the allow row still wins for the away session", () => {
+    const dir = repo({ "AGENTS.md": section("git push origin next") });
+    json(dir, ["on"]);
+    assert.deepEqual(check(dir, "git push origin next"), { hard: false });
+    assert.equal(check(dir, "git push origin main").hard, true);
   });
 
   test("away local allow row wins", () => {
