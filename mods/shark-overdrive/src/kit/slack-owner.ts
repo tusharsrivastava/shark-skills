@@ -8,10 +8,10 @@ import type { EngineInterface as Engine, ToolCheckInput } from 'claude-code'
 export const ESCALATION_REASON = 'The away judge could not decide: the owner must.'
 
 /**
- * Sends a call to the owner in Slack: in the thread of the request in work, else in the DM thread of the away period.
+ * Sends a call to the owner in Slack: in the thread of its request, else in the DM thread of the away period.
  *
  * @param call - The tool call that the away judge escalated.
- * @param request - The request in work, or null for the terminal work of the owner.
+ * @param request - The request that the call belongs to, or null for the terminal work of the owner.
  * @param reason - The text that the owner reads under the call.
  * @param kind - `question` for an agent question: the owner answers in words and a `yes` grants nothing.
  * @returns `{ escalation }`, or null when Slack is off, away mode is off, or the server refused.

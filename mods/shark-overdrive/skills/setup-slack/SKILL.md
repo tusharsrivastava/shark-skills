@@ -108,8 +108,10 @@ The settings:
 | `slackChannels` | `<channel ID>=<absolute path of the repository>`. Add `dm` to use the direct message with the bot. |
 | `slackAllow` | The member IDs that the bot accepts. An empty list accepts nobody. The order means nothing. Add the ID from step 6, and the IDs of other people the bot accepts. |
 | `slackApprovers` | The member IDs that can approve. At most 2. |
+| `slackParallel` | Optional. The most approved requests that one session works on at once, each in its own worktree. Default 2. |
+| `slackTriageSkills` | Optional. Skill names, comma-separated, that the read-only triage agent loads. Default: none. |
 
-Check: ask the user to read back the five values (IDs and paths only). Check that `slackOwner` is set (one ID) and that `slackAllow` is not empty.
+Check: ask the user to read back the five required values (IDs and paths only). Check that `slackOwner` is set (one ID) and that `slackAllow` is not empty.
 
 ## Step 8. Start Claude Code with the channel
 

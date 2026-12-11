@@ -57,7 +57,6 @@ export const nextChoice = (field: Field, current: string) => {
   return field.choices[(at + 1) % field.choices.length] ?? current
 }
 
-/** Gives the value of a field from a raw option: the option when its type and choice are valid, else the field's default. */
 /**
  * Reads the limit of Slack requests that one session works on at once.
  *
@@ -70,6 +69,7 @@ export const nextChoice = (field: Field, current: string) => {
  */
 export const parallelOf = (raw: unknown): number => (raw === undefined ? 2 : typeof raw === 'number' && raw >= 1 ? Math.floor(raw) : 1)
 
+/** Gives the value of a field from a raw option: the option when its type and choice are valid, else the field's default. */
 export const valueOf = (field: Field, raw: unknown): Value => {
   if (field.kind === 'toggle') return typeof raw === 'boolean' ? raw : field.fallback
   if (field.kind === 'number') return typeof raw === 'number' ? raw : field.fallback

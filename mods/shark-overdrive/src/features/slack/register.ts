@@ -1,5 +1,5 @@
 /**
- * The Slack feature: it holds the raw posts of the channel server, triages them with no tools, starts approved work,
+ * The Slack feature: it holds the raw posts of the channel server, triages them in two steps (a safety check, then a read-only agent), starts approved work,
  * and sends the owner's escalations, questions, digest and login alerts to Slack. With the setting off, it registers nothing.
  */
 import { awayStatus } from '../../kit/away'
@@ -70,7 +70,6 @@ export const registerSlack = (on: On, config: SlackConfig) => {
     await updateSlack($, state => removeRequest(state, requestArg(e)))
     return done
   }).catch(($, e, next) => next(e))
-
 
   on('command.run', { command: PRESENCE_COMMAND }, async ($, e, next) => {
     const since = e.args.trim() === 'off' ? (await awayStatus($))?.since : undefined
