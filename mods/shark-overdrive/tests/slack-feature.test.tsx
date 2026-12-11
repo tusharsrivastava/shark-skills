@@ -4,6 +4,7 @@ import { escalateCall } from '../src/kit/slack-owner'
 import { addRequest, removeRequest, requestOfCall, slackConfig } from '../src/kit/slack-state'
 import { isSlackOrigin, POST_CHARS, readChannelTag, readTriage, SAFETY_TIMEOUT_MS, TRIAGE_TIMEOUT_MS, workPrompt } from '../src/model/slack'
 import { triagePost } from '../src/features/slack/triage'
+import { presenceBadge } from '../src/features/status/register'
 import { say, SCRATCH_RM } from './away-harness'
 import { fakeEngine, OPTIONS, postTag, REQUEST, safe, slackWorld, START, triaged } from './slack-harness'
 
@@ -417,21 +418,29 @@ async function statusText($: Parameters<TestBody>[0]) {
 }
 
 describe('status words', () => {
-  slackTest('the status line says slack when the server answers', async ($, on) => {
+  slackTest('here: the status line shows no slack word when the server answers', async ($, on) => {
     slackWorld(on, () => triaged('bug'))
     watchStatus(on)
     await $.session.start(START)
-    const text = await statusText($)
-    expect(text).toContain('slack')
-    expect(text).not.toContain('slack down')
+    expect(await statusText($)).not.toContain('slack')
   })
 
-  slackTest('the status line says slack down when the daemon does not answer', async ($, on) => {
+  slackTest('here: the status line shows no slack word when the daemon does not answer', async ($, on) => {
     const world = slackWorld(on, () => triaged('bug'))
     world.server.request = () => ({ isError: true, error: 'daemon-down' })
     watchStatus(on)
     await $.session.start(START)
-    expect(await statusText($)).toContain('slack down')
+    expect(await statusText($)).not.toContain('slack')
+  })
+
+  test('the presence badge carries the slack word only while standby or away', () => {
+    const plain = (text: string) => text.replace(/\x1b\[[0-9;]*m/g, '')
+    const here = { on: false, standby: false }
+    const standby = { on: false, standby: true }
+    const awayOn = { on: true, standby: false }
+    expect(['off', 'up', 'down'].map(link => plain(presenceBadge(here, link as never)))).toEqual(['', '', ''])
+    expect(['off', 'up', 'down'].map(link => plain(presenceBadge(standby, link as never)))).toEqual(['  standby', '  standby(slack)', '  standby(slack down)'])
+    expect(['off', 'up', 'down'].map(link => plain(presenceBadge(awayOn, link as never)))).toEqual(['  away', '  away(slack)', '  away(slack down)'])
   })
 
   offTest('G6 slack off shows no slack word', async ($, on) => {

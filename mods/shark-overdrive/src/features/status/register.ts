@@ -39,12 +39,26 @@ let costUsd: number | undefined
 const modelText = () => (modelName === undefined ? '' : `  ${sgr(STEEL)}${prettyModel(modelName)}${RESET}`)
 const costText = () => (costUsd === undefined ? '' : `  ${sgr(MUTED)}$${costUsd.toFixed(2)}${RESET}`)
 
-const awayText = () => (away.standby ? `  ${sgr(ACCENT)}standby${RESET}` : away.on ? `  ${sgr(CORAL)}away${RESET}` : '')
+type SlackState = typeof slackLink.state
 
-const slackText = () => (slackLink.state === 'off' ? '' : slackLink.state === 'up' ? `  ${sgr(STEEL)}slack${RESET}` : `  ${sgr(CORAL)}slack down${RESET}`)
+/**
+ * Gives the presence badge of the status line. The Slack word shows only while the session is standby or away.
+ *
+ * @param presence - `on`: away is on. `standby`: the session serves team posts.
+ * @param link - The state of the Slack channel.
+ * @returns Two spaces and the badge, or an empty string while the session is here.
+ * @example presenceBadge({ on: false, standby: true }, 'up') // '  standby(slack)', with colours
+ * @example presenceBadge({ on: false, standby: false }, 'down') // ''
+ */
+export function presenceBadge(presence: { on: boolean; standby: boolean }, link: SlackState): string {
+  if (!presence.standby && !presence.on) return ''
+  const word = presence.standby ? `${sgr(ACCENT)}standby` : `${sgr(CORAL)}away`
+  const slack = link === 'off' ? '' : link === 'up' ? `(${sgr(STEEL)}slack${RESET})` : `(${sgr(CORAL)}slack down${RESET})`
+  return `  ${word}${RESET}${slack}`
+}
 
 const markText = () =>
-  `${sgr(ACCENT)}▲ shark${RESET}  ${modeText()}${awayText()}${slackText()}  ${contextBar()}${modelText()}${costText()}`
+  `${sgr(ACCENT)}▲ shark${RESET}  ${modeText()}${presenceBadge(away, slackLink.state)}  ${contextBar()}${modelText()}${costText()}`
 
 let tips: string[] = []
 let tipIndex = 0
