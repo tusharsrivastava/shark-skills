@@ -9,6 +9,7 @@ import { askOwner } from '../../kit/slack-owner'
 import { readSlack, slackConfig, updateSlack, type SlackConfig } from '../../kit/slack-state'
 import { isSlackOrigin, SERVER } from '../../model/slack'
 import { planChannelPrompt } from './channel'
+import { registerTriageAgent } from './triage-agent'
 import type { EngineInterface as Engine, On } from 'claude-code'
 
 const DONE_TOOL = new RegExp(`${SERVER}.*__done$`)
@@ -43,6 +44,7 @@ export async function startSlack($: Engine) {
 export const registerSlack = (on: On, config: SlackConfig) => {
   slackConfig.value = config
   if (!config.slack) return
+  registerTriageAgent(on)
 
   on('prompt.submit', { origin: { kind: 'channel' } }, async ($, e, next) => {
     if (!isSlackOrigin(e.origin)) return next(e)
