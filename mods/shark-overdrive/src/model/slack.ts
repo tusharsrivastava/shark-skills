@@ -69,6 +69,9 @@ export function readChannelTag(text: string): ChannelTag | null {
  */
 export const planAsContext = <E extends { context?: readonly string[] }>(e: E, plan: string): E & { context: string[] } => ({ ...e, context: [...(e.context ?? []), plan] })
 
+/** Gives the first line of a request text, cut to 60 characters: the title that tells requests apart. */
+export const titleOf = (text: string) => (text.split('\n')[0] ?? '').slice(0, 60)
+
 /** Gives the lines of a text as a quoted data block: each line starts with `> `, so the text cannot close the block. */
 export const quoted = (text: string) => text.slice(0, POST_CHARS).split('\n').map(line => `> ${line}`).join('\n')
 
@@ -131,7 +134,7 @@ export function unsafeTriage(reason: string): Triage {
 }
 
 /** Parses the text from the first `{` to the last `}`, so that a code fence around the JSON does no harm. */
-function jsonObjectOf(text: string): unknown {
+export function jsonObjectOf(text: string): unknown {
   const start = text.indexOf('{')
   const end = text.lastIndexOf('}')
   if (start < 0 || end < start) return undefined
