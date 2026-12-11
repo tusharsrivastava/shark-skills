@@ -22,7 +22,7 @@ export type Fake = ReturnType<typeof away>
  */
 export function away(on: Use, judge: (n: number) => Reply, isOn = true, core: 'ask' | 'allow' | 'deny' = 'ask') {
   const state = { isOn }
-  const runs: { args: string[]; stdin?: string }[] = []
+  const runs: { args: string[]; session?: string; stdin?: string }[] = []
   const entries: Record<string, unknown>[] = []
   const prompts: string[] = []
   const models: string[] = []
@@ -48,8 +48,10 @@ export function away(on: Use, judge: (n: number) => Reply, isOn = true, core: 'a
   on('process.hookEnv', () => ({ value: {} }))
   on('process.run', (_, e) => {
     if (e.argv[1] !== AWAY_SCRIPT) return { value: { exitCode: 1, stdout: '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
-    const args = e.argv.slice(2)
-    runs.push({ args, stdin: e.init?.stdin })
+    const all = e.argv.slice(2)
+    const at = all.indexOf('--session')
+    const args = at === -1 ? all : all.slice(0, at)
+    runs.push({ args, session: at === -1 ? undefined : all[at + 1], stdin: e.init?.stdin })
     if (args[0] === 'status') return ok(JSON.stringify(state.isOn ? { on: true, since: SINCE, counts: COUNTS } : { on: false, counts: COUNTS }))
     if (args[0] === 'context') return ok(JSON.stringify(CONTEXT))
     if (args[0] === 'log') entries.push(JSON.parse(e.init?.stdin ?? '{}') as Record<string, unknown>)

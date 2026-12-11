@@ -74,7 +74,7 @@ export function fakeEngine(model: Triaging, awayOn = false) {
         return ran('{}')
       },
     },
-    session: { root: async () => '/w' },
+    session: { root: async () => '/w', id: async () => 's1' },
     ui: { log: () => undefined, invalidate: () => undefined },
     mcp: {
       call: async (_server: string, tool: string, args: Record<string, unknown>) => {

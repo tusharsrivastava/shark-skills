@@ -31,7 +31,7 @@ export const modeWord = () =>
 export const emptyCounts = (): AwayCounts => ({ allow: 0, deny: 0, reconsider: 0, escalate: 0, 'hard-deny': 0, queued: 0 })
 
 /**
- * The presence of this session. `on` is the kit's repository-wide away flag as the mod last read it. `standby` is this
+ * The presence of this session. `on` is the kit's away flag for this session as the mod last read it. `standby` is this
  * session's own flag: it judges its own asks and serves the team posts. `tally` counts the verdicts of this session.
  */
 export const away = { on: false, standby: false, standbySince: '', tally: emptyCounts() }

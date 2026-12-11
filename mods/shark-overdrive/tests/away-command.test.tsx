@@ -43,6 +43,17 @@ describe('presence command and status badge', () => {
     expect(verbs).toContain('off')
   })
 
+  test('away-command: /shark-presence away turns on this session only', async ($, on) => {
+    const fake = away(on, () => say('allow', 'ok'), false)
+    watchStatus(on)
+    await $.session.start(START)
+    await $.command.run({ ...TYPED, args: 'away' })
+    await $.command.run({ ...TYPED, args: 'off' })
+    const calls = fake.runs.filter(run => ['on', 'status', 'off'].includes(run.args[0] ?? ''))
+    expect(calls.length).toBeGreaterThan(0)
+    expect(calls.every(run => run.session === 's1')).toBe(true)
+  })
+
   test('B17 R3 away passes an until time to the kit', async ($, on) => {
     const fake = away(on, () => say('allow', 'ok'), false)
     await $.session.start(START)
