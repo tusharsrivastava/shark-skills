@@ -300,7 +300,8 @@ export async function startDaemon(options = {}) {
   async function replyApproved({ event, result, holder }) {
     await postQuietly(event.channel, event.thread_ts, `Approved by <@${event.user}>. Working.`)
     const target = sessionOfRepo(holder?.repo)
-    return target && pushTo(target, { ...result, push: 'approved', channel: event.channel, thread: event.thread_ts })
+    if (!target || !threads.claim(store, { target: holder.id, session: target }).claimed) return false
+    return pushTo(target, { ...result, push: 'approved', channel: event.channel, thread: event.thread_ts })
   }
 
   /** @param {ReplyCase} c */
