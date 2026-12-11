@@ -1,6 +1,6 @@
 {
   "name": "shark-overdrive",
-  "version": "0.6.1",
+  "version": "0.7.0",
   "description": "Optional add-on for shark that uses Claude Code features (mods: function hooks, panes, prompt sections). Claude Code only. The shark plugin works without it in Codex, Cursor and Claude Code.",
   "author": {
     "name": "Tushar Srivastava",
