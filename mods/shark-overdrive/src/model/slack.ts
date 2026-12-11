@@ -67,7 +67,7 @@ export function readChannelTag(text: string): ChannelTag | null {
  * @returns The event with the same text and the plan as the last context block.
  * @example planAsContext({ text: 'x', wait: false }, 'Work on R-1.') // { text: 'x', wait: false, context: ['Work on R-1.'] }
  */
-export const planAsContext = <E extends { context?: readonly string[] }>(e: E, plan: string): E & { context: string[] } => ({ ...e, context: [...(e.context ?? []), plan] })
+export const planAsContext = <E extends { text: string; context?: readonly string[] }>(e: E, plan: string): E & { context: string[] } => ({ ...e, context: [...(e.context ?? []), plan] })
 
 /** Gives the lines of a text as a quoted data block: each line starts with `> `, so the text cannot close the block. */
 export const quoted = (text: string) => text.slice(0, POST_CHARS).split('\n').map(line => `> ${line}`).join('\n')
