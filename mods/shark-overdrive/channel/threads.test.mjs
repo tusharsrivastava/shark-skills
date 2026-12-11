@@ -525,3 +525,8 @@ test("a second store on the same file writes later timestamps, so a recover even
   const at = readFileSync(first.store.path, "utf8").trim().split("\n").map((line) => JSON.parse(line).at);
   assert.ok(at.at(-1) > at.at(-2), `${at.at(-1)} must be after ${at.at(-2)}`);
 });
+
+test("the channel server and the mod setting read the same slackParallel limit for each number", async () => {
+  const { parallelOf } = await import("../src/model/settings.ts");
+  for (const raw of [undefined, 0, 1, 2, 2.7, 3, 10, -3, Number.NaN]) assert.deepEqual([raw, threads.parallelLimit(raw)], [raw, parallelOf(raw)]);
+});
