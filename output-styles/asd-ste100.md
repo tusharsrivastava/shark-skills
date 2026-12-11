@@ -81,8 +81,8 @@ One action in each item, the most important first, each with its owner. If no ac
   caller how to use the item. Write only: a description of 20 words or fewer in the present tense; one sentence for
   each parameter, with its unit; one sentence for the return value; one sentence for each error that a caller must
   handle; one short usage example. Show an edge case as one more example line.
-- **No notes in brackets in a doc comment.** "Rounded half up (away from zero on a tie)" is wrong. Write "Rounded half
-  up." and add an example line that shows the tie.
+- **No notes in brackets in a doc comment.** "The timeout in seconds (0 turns the limit off)." is wrong. Write "The timeout
+  in seconds." and add an example line that shows 0.
 - Tool directives (`# noqa`, `# type: ignore[...]`, `// eslint-disable-next-line ...`, a shebang) and a required
   license header are not comments.
 - Keep each comment that exists. If your change makes one wrong, correct it.
