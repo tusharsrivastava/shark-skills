@@ -526,6 +526,13 @@ test("a second store on the same file writes later timestamps, so a recover even
   assert.ok(at.at(-1) > at.at(-2), `${at.at(-1)} must be after ${at.at(-2)}`);
 });
 
+test("the wait note names the request it waits for by its first line, cut at 60 characters, and by its id", () => {
+  assert.equal(threads.waitNote({ id: "R1", text: "the login page fails\nsteps: open /login" }), 'Waits for "the login page fails" (R1) to finish.');
+  assert.equal(threads.waitNote({ id: "R2", text: "x".repeat(70) }), `Waits for "${"x".repeat(59)}…" (R2) to finish.`);
+  assert.equal(threads.waitNote({ id: "R3", text: "  " }), "Waits for R3 to finish.");
+  assert.equal(threads.waitNote(undefined, "R4"), "Waits for R4 to finish.");
+});
+
 test("the channel server and the mod setting read the same slackParallel limit for each number", async () => {
   const { parallelOf } = await import("../src/model/settings.ts");
   for (const raw of [undefined, 0, 1, 2, 2.7, 3, 10, -3, Number.NaN]) assert.deepEqual([raw, threads.parallelLimit(raw)], [raw, parallelOf(raw)]);

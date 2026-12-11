@@ -536,6 +536,21 @@ export const markDead = (store, args) => leave(store, "dead", "dead", args);
  * @param result - `session`, `request`, `summary`; `outcome` `deferred` with `waitsFor` (an open request ID) puts the request back to `approved`.
  * @throws {ThreadError} `not-holder`: the session does not hold the request. `bad-defer`: `waitsFor` is not another open request.
  */
+const NAME_CHARS = 60;
+
+/**
+ * Gives the thread note of a deferred request: the name and the id of the request that it waits for.
+ *
+ * @param {{ id: string, text?: string } | undefined} request The request that it waits for, if the store has it.
+ * @param {string} [id] The id to name when the store does not have the request.
+ * @returns {string} The note, for example `Waits for "the login page fails" (R1) to finish.`
+ */
+export function waitNote(request, id = request?.id) {
+  const line = (request?.text ?? "").split("\n")[0].trim();
+  const name = line.length > NAME_CHARS ? `${line.slice(0, NAME_CHARS - 1)}…` : line;
+  return name === "" ? `Waits for ${id} to finish.` : `Waits for "${name}" (${id}) to finish.`;
+}
+
 export function finish(store, { session, request, summary, outcome, waitsFor }) {
   const state = fold(store);
   const r = requestOrThrow(state, request);

@@ -539,7 +539,7 @@ export async function startDaemon(options = {}) {
       liveSession(m.session)
       threads.finish(store, { session: m.session, request: m.request, summary: m.summary, outcome: m.outcome, waitsFor: m.waitsFor })
       const req = requestOf(m.request)
-      await postQuietly(req?.channel, req?.thread, m.outcome === 'deferred' ? `Waits for ${m.waitsFor} to finish.` : `Done: ${m.summary}`)
+      await postQuietly(req?.channel, req?.thread, m.outcome === 'deferred' ? threads.waitNote(requestOf(m.waitsFor), m.waitsFor) : `Done: ${m.summary}`)
       return {}
     },
   }
