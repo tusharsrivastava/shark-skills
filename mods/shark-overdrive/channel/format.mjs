@@ -67,6 +67,71 @@ export function escalationMessage(e) {
   }
 }
 
+export const NO_WORKER_NOTICE = 'No active worker is available to pick it up right away; it will be picked up soon.'
+
+/** @param {string[]} users */
+const mentions = (users) => users.map((u) => `<@${u}>`).join(', ')
+
+/**
+ * The messages of a team request, one function for each step. Each gives `{ text, blocks }` for `chat.postMessage`.
+ *
+ * @example requestMessage.approved({ user: 'U1' }).text // 'Approved by <@U1>. Working.'
+ */
+export const requestMessage = {
+  /** @param {{ request: string, kind: string, estimate?: string, reason?: string, approvers: string[] }} t */
+  triaged: ({ request, kind, estimate = '?', reason = '', approvers }) => ({
+    text: `${kind}, estimate ${estimate}. ${reason}\nReply "approved" (approvers: ${mentions(approvers)}).`,
+    blocks: [
+      section(`:inbox_tray: *New request triaged*  ·  ${escape(kind)}, estimate *${escape(estimate)}*\n${escape(reason)}`.trimEnd()),
+      context(`Reply *approved* to start  ·  approvers: ${mentions(approvers)}  ·  ${request}`),
+    ],
+  }),
+  /** @param {{ user: string }} a */
+  approved: (a) => ({ text: `Approved by <@${a.user}>. Working.`, blocks: [section(`:white_check_mark: *Approved* by <@${a.user}>. Working on it.`)] }),
+  /** @param {{ approvers: string[] }} a */
+  notApprover: (a) => ({
+    text: 'Only an approver can approve.',
+    blocks: [section(`:lock: *Only an approver can approve.*${a.approvers.length > 0 ? ` Ask ${mentions(a.approvers)}.` : ''}`)],
+  }),
+  /** @param {{ denial: string, reason?: string }} d */
+  denied: ({ denial, reason = '' }) => ({ text: `Denied: ${denial}. ${reason}`, blocks: [section(`:no_entry: *Denied:* ${escape(denial)}.\n${escape(reason)}`.trimEnd())] }),
+  expired: () => ({ text: 'Expired: no approval in 24 h.', blocks: [section(':hourglass: *Expired:* no approval in 24 h. Post again to restart.')] }),
+  restarted: () => ({
+    text: 'Session restarted; approve again to continue.',
+    blocks: [section(':arrows_counterclockwise: *Session restarted.* Reply *approved* again to continue.')],
+  }),
+  noWorker: () => ({ text: NO_WORKER_NOTICE, blocks: [section(':zzz: *No worker is free now.* Your reply is kept, and a session picks it up when it starts.')] }),
+  /** @param {{ request: string, summary: string }} d */
+  done: (d) => ({ text: `Done: ${d.summary}`, blocks: [section(`:tada: *Done:* ${escape(d.summary)}`), context(d.request)] }),
+}
+
+const WORDS_MAX = 300
+const NO_WORD = /^\s*(no|nope|deny|denied|don['’]?t|do not)\b/i
+
+/** Escapes a text that came from Slack: Slack sends `<` as `&lt;`, and a mention as `<@U1>`. @param {string} text */
+const fromSlack = (text) => escape(text.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&'))
+
+/** @param {{ kind?: string, tool: string, user: string, words: string, isGranted?: boolean }} r */
+const replyLook = (r) => {
+  if (r.isGranted) return { icon: ':white_check_mark:', title: 'Allowed one time:', body: `\`${r.tool}\` by <@${r.user}>` }
+  if (r.kind === 'question') return { icon: ':speech_balloon:', title: 'Answer received:', body: fromSlack(cut(r.words, WORDS_MAX)) }
+  if (NO_WORD.test(r.words)) return { icon: ':no_entry:', title: 'Not allowed:', body: `\`${r.tool}\`. Your words go to the agent.` }
+  return { icon: ':speech_balloon:', title: 'Received.', body: 'Your words go to the agent. The call still waits for *yes*.' }
+}
+
+/**
+ * Builds the confirmation of an owner reply to an escalation.
+ *
+ * @param {{ kind?: string, tool: string, user: string, escalation: string, words: string, isGranted?: boolean }} r - The escalation, the reply, and whether the reply allowed the call.
+ * @returns `{ text, blocks }` for `chat.postMessage`.
+ * @example
+ * escalationReplyMessage({ tool: 'Bash', user: 'U1', escalation: 'E-1', words: 'no' }).text // 'Not allowed: `Bash`. Your words go to the agent.'
+ */
+export function escalationReplyMessage(r) {
+  const { icon, title, body } = replyLook(r)
+  return { text: `${title} ${body}`, blocks: [section(`${icon} *${title}* ${body}`), context(r.escalation)] }
+}
+
 const PREFIX = 'Away mode is on: '
 const LIST_LINE_MAX = 400
 

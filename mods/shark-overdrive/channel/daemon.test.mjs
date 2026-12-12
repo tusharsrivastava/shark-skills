@@ -414,6 +414,7 @@ test('B26 a reply for a dead session is stored and the thread gets the notice', 
   h.slack.message({ channel: 'DUOWNER', channel_type: 'im', user: 'UOWNER', text: 'yes', thread_ts: '1800000000.000001', ts: nextTs() })
   await until(() => h.slack.posts.length === 3, 'notice')
   assert.equal(h.slack.posts[2].text, NO_WORKER_NOTICE)
+  assert.match(lookOf(h.slack.posts[2]), /^:zzz: \*No worker is free now\.\*/)
   assert.equal(root.text, 'Away mode since T0: escalations')
 })
 
@@ -565,6 +566,7 @@ test('B18 a working request goes back to triaged-wait at daemon start with a thr
   const h = await harness({ home })
   await until(() => h.slack.posts.length === 1, 'restart note')
   assert.equal(h.slack.posts[0].text, 'Session restarted; approve again to continue.')
+  assert.match(lookOf(h.slack.posts[0]), /^:arrows_counterclockwise: \*Session restarted\.\*/)
   assert.equal(threads.fold(h.daemon.store).requests[request].state, 'triaged-wait')
 })
 
@@ -875,4 +877,74 @@ test('T-20261212-4821 a client of a higher version makes the daemon leave withou
   h.daemon.sweep()
   await until(() => h.exits.exit === 1, 'exit')
   assert.equal(h.exits.restart, 0)
+})
+
+/** The first block text of a post, or undefined for a plain post. @param {any} post */
+const lookOf = (post) => post?.blocks?.[0]?.text?.text
+
+// Task T-20261212-1332: the daemon posts each request message with its Block Kit look.
+test('T-20261212-1332 triage, refusal, approval, done and denial are posted with blocks', async () => {
+  const h = await harness()
+  const a = await session(h, 'a')
+  const ts = '1700000051.000001'
+  const request = await triagedPost(h, a, ts)
+  assert.match(lookOf(h.slack.posts[0]), /^:inbox_tray: \*New request triaged\*/)
+  assert.ok(h.slack.posts[0].blocks[1].elements[0].text.endsWith(request))
+  h.slack.message({ channel: 'C1', user: 'U9', text: 'approved', thread_ts: ts, ts: nextTs() })
+  await until(() => h.slack.posts.length === 2, 'refusal')
+  assert.equal(lookOf(h.slack.posts[1]), ':lock: *Only an approver can approve.* Ask <@U1>, <@U2>.')
+  h.slack.message({ channel: 'C1', user: 'U1', text: 'approved', thread_ts: ts, ts: nextTs() })
+  await until(() => h.slack.posts.length === 3, 'approval')
+  assert.match(lookOf(h.slack.posts[2]), /^:white_check_mark: \*Approved\* by <@U1>/)
+  await until(() => a.pushes.at(-1)?.push === 'approved', 'claimed')
+  await a.call('done', { session: 'a', request, summary: 'fixed' })
+  assert.equal(lookOf(h.slack.posts[3]), ':tada: *Done:* fixed')
+  const other = await triagedPost(h, a, '1700000052.000001')
+  await a.call('triaged', { request: other, kind: 'feature', reason: 'too big', verdict: 'deny' })
+  assert.equal(lookOf(h.slack.posts.at(-1)), ':no_entry: *Denied:* new feature request.\ntoo big')
+})
+
+test('T-20261212-1332 expired is posted with blocks', async () => {
+  const h = await harness({ idleExitMs: 10 ** 15 })
+  const a = await session(h, 'a')
+  await triagedPost(h, a, '1700000053.000001')
+  const posted = h.slack.posts.length
+  h.clock.t = Date.now() + 25 * 60 * 60 * 1000
+  await a.call('heartbeat', { session: 'a' })
+  h.daemon.sweep()
+  await until(() => h.slack.posts.length > posted, 'expired')
+  assert.match(lookOf(h.slack.posts.at(-1)), /^:hourglass: \*Expired:\*/)
+})
+
+test('T-20261212-1332 each owner reply to an escalation gets one confirmation, and a later yes still grants', async () => {
+  const h = await harness()
+  const a = await session(h, 'a')
+  const thread = '1800000000.000001'
+  await a.call('escalate', { session: 'a', tool: 'Bash', input: { command: 'ls' }, reason: 'r', since: 'T0' })
+  const say = async (text) => {
+    const n = h.slack.posts.length
+    h.slack.message({ channel: 'DUOWNER', channel_type: 'im', user: 'UOWNER', text, thread_ts: thread, ts: nextTs() })
+    await until(() => h.slack.posts.length === n + 1, `confirmation of ${text}`)
+    assert.equal(h.slack.posts.at(-1).thread_ts, thread)
+    return lookOf(h.slack.posts.at(-1))
+  }
+  assert.match(await say('why?'), /^:speech_balloon: \*Received\.\*/)
+  assert.match(await say('no'), /^:no_entry: \*Not allowed:\* `Bash`/)
+  assert.equal(await say('yes'), ':white_check_mark: *Allowed one time:* `Bash` by <@UOWNER>')
+  assert.equal(a.pushes.length, 3)
+  assert.equal((await a.call('grant', { session: 'a', tool: 'Bash', input: { command: 'ls' } })).granted, true)
+})
+
+test('T-20261212-1332 an answer to a question is confirmed; a reply that belongs to no escalation gets no confirmation', async () => {
+  const h = await harness()
+  const a = await session(h, 'a')
+  await a.call('escalate', { session: 'a', kind: 'question', tool: 'AskUserQuestion', input: { q: 1 }, reason: 'The agent asks: Which store?', since: 'T0' })
+  h.slack.message({ channel: 'DUOWNER', channel_type: 'im', user: 'UOWNER', text: 'yes', thread_ts: '1800000000.000001', ts: nextTs() })
+  await until(() => h.slack.posts.length === 3, 'answer confirmation')
+  assert.equal(lookOf(h.slack.posts[2]), ':speech_balloon: *Answer received:* yes')
+  await a.call('post', { session: 'a', to: 'dm', since: 'T7', text: 'x', start: true })
+  const posted = h.slack.posts.length
+  h.slack.message({ channel: 'DUOWNER', channel_type: 'im', user: 'UOWNER', text: 'hello', thread_ts: `1800000000.${String(posted).padStart(6, '0')}`, ts: nextTs() })
+  await new Promise((r) => setTimeout(r, 80))
+  assert.equal(h.slack.posts.length, posted)
 })

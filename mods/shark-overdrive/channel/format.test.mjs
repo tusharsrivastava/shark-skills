@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
-import { awayReportMessage, escalationMessage, periodRootMessage } from './format.mjs'
+import { awayReportMessage, escalationMessage, escalationReplyMessage, periodRootMessage, requestMessage } from './format.mjs'
 
 // Task T-20261211-1146: an escalation showed the raw JSON of the call (live, E-mxjh8kse in the thread of R-mxjeyi9y).
 const QUESTION = {
@@ -119,4 +119,56 @@ test('the away report escapes the call text and keeps a long list inside the sec
   assert.ok(queued.length <= 3000, `${queued.length}`)
   assert.match(queued, /&lt;0&gt;/)
   assert.match(queued, /r &amp; s/)
+})
+
+// Task T-20261212-1332: the request messages from the samples that the owner approved on 2026-12-12.
+const mrkdwnOf = (m) => m.blocks.map((b) => b.text?.text ?? b.elements[0].text)
+
+test('a triage shows the kind, the estimate and the reason, then how to approve it', () => {
+  const m = requestMessage.triaged({ request: 'R-1', kind: 'bug', estimate: '1-4h', reason: 'a < b', approvers: ['U1', 'U2'] })
+  assert.equal(m.text, 'bug, estimate 1-4h. a < b\nReply "approved" (approvers: <@U1>, <@U2>).')
+  assert.deepEqual(mrkdwnOf(m), [':inbox_tray: *New request triaged*  ·  bug, estimate *1-4h*\na &lt; b', 'Reply *approved* to start  ·  approvers: <@U1>, <@U2>  ·  R-1'])
+})
+
+test('each other request message keeps its text and has its approved look', () => {
+  const cases = [
+    [requestMessage.approved({ user: 'U1' }), 'Approved by <@U1>. Working.', [':white_check_mark: *Approved* by <@U1>. Working on it.']],
+    [requestMessage.notApprover({ approvers: ['U1', 'U2'] }), 'Only an approver can approve.', [':lock: *Only an approver can approve.* Ask <@U1>, <@U2>.']],
+    [requestMessage.notApprover({ approvers: [] }), 'Only an approver can approve.', [':lock: *Only an approver can approve.*']],
+    [requestMessage.denied({ denial: 'new feature request', reason: 'too <big>' }), 'Denied: new feature request. too <big>', [':no_entry: *Denied:* new feature request.\ntoo &lt;big&gt;']],
+    [requestMessage.expired(), 'Expired: no approval in 24 h.', [':hourglass: *Expired:* no approval in 24 h. Post again to restart.']],
+    [requestMessage.restarted(), 'Session restarted; approve again to continue.', [':arrows_counterclockwise: *Session restarted.* Reply *approved* again to continue.']],
+    [requestMessage.noWorker(), 'No active worker is available to pick it up right away; it will be picked up soon.', [':zzz: *No worker is free now.* Your reply is kept, and a session picks it up when it starts.']],
+    [requestMessage.done({ request: 'R-1', summary: 'fixed a & b' }), 'Done: fixed a & b', [':tada: *Done:* fixed a &amp; b', 'R-1']],
+  ]
+  for (const [m, text, blocks] of cases) {
+    assert.equal(m.text, text)
+    assert.deepEqual(mrkdwnOf(m), blocks)
+  }
+})
+
+const CALL_REPLY = { kind: 'call', tool: 'Bash', user: 'U1', escalation: 'E-1' }
+
+test('a reply to a call is confirmed as allowed, not allowed, or still waiting', () => {
+  assert.equal(mrkdwnOf(escalationReplyMessage({ ...CALL_REPLY, isGranted: true, words: 'yes' }))[0], ':white_check_mark: *Allowed one time:* `Bash` by <@U1>')
+  for (const words of ['no', 'No, I push myself', 'nope', 'denied.', "don't", 'do not push'])
+    assert.equal(mrkdwnOf(escalationReplyMessage({ ...CALL_REPLY, words }))[0], ':no_entry: *Not allowed:* `Bash`. Your words go to the agent.', words)
+  for (const words of ['why do you need this?', 'not sure, show the diff', 'now is bad', 'yes but only on next'])
+    assert.equal(mrkdwnOf(escalationReplyMessage({ ...CALL_REPLY, words }))[0], ':speech_balloon: *Received.* Your words go to the agent. The call still waits for *yes*.', words)
+  assert.equal(mrkdwnOf(escalationReplyMessage({ ...CALL_REPLY, words: 'no' })).at(-1), 'E-1')
+})
+
+test('a reply to a question is confirmed with the words of the owner, escaped and cut', () => {
+  const m = escalationReplyMessage({ ...CALL_REPLY, kind: 'question', words: 'no, take "yes" &amp; &lt;b&gt; <@U9>' })
+  const shown = 'no, take "yes" &amp; &lt;b&gt; &lt;@U9&gt;'
+  assert.equal(mrkdwnOf(m)[0], `:speech_balloon: *Answer received:* ${shown}`, 'Slack sends < as &lt;, and a mention must not ping again')
+  assert.equal(m.text, `Answer received: ${shown}`)
+  const long = mrkdwnOf(escalationReplyMessage({ ...CALL_REPLY, kind: 'question', words: 'x'.repeat(5000) }))[0]
+  assert.ok(long.length < 400, `${long.length}`)
+})
+
+test('a triage with no estimate and no reason, which its tool allows, still gives a message', () => {
+  const asked = requestMessage.triaged({ request: 'R-1', kind: 'bug', approvers: ['U1'] })
+  assert.equal(mrkdwnOf(asked)[0], ':inbox_tray: *New request triaged*  ·  bug, estimate *?*')
+  assert.deepEqual(mrkdwnOf(requestMessage.denied({ denial: 'not safe' })), [':no_entry: *Denied:* not safe.'])
 })

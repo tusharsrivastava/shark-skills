@@ -6,7 +6,9 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { codeWatch } from './code-watch.mjs'
-import { awayReportMessage, escalationMessage, periodRootMessage } from './format.mjs'
+import { awayReportMessage, escalationMessage, escalationReplyMessage, periodRootMessage, requestMessage } from './format.mjs'
+
+export { NO_WORKER_NOTICE } from './format.mjs'
 
 export const PROTOCOL = 1
 export const HEARTBEAT_DEAD_MS = 90_000
@@ -14,7 +16,6 @@ export const IDLE_EXIT_MS = 12 * 60 * 60 * 1000
 export const TEXT_MAX = 3500
 export const LOG_TEXT_MAX = 80
 export const ALERT_INTERVAL_MS = 3_600_000
-export const NO_WORKER_NOTICE = 'No active worker is available to pick it up right away; it will be picked up soon.'
 const SLACK_API = 'https://slack.com/api'
 const APPROVAL_OPS = new Set(['approve', 'approved', 'yes', 'grant-yes', 'allow', 'reply-as'])
 
@@ -274,11 +275,11 @@ export async function startDaemon(options = {}) {
   const deliver = (channel, thread, text, label, attachment) =>
     attachment ? postWithAttachment(channel, thread, { text }, label ?? 'thread', attachment) : postMessage(channel, thread, text)
 
-  /** @param {string | undefined} channel @param {string | undefined} thread @param {string} text @param {unknown[]} [blocks] */
-  async function postQuietly(channel, thread, text, blocks) {
+  /** @param {string | undefined} channel @param {string | undefined} thread @param {{ text: string, blocks?: unknown[] }} message */
+  async function postQuietly(channel, thread, message) {
     if (!channel) return
     try {
-      await postMessage(channel, thread, text, blocks)
+      await postMessage(channel, thread, message.text, message.blocks)
     } catch (err) {
       log('slack.post_failed', { channel, error: String(err) })
     }
@@ -390,13 +391,13 @@ export async function startDaemon(options = {}) {
   /** @typedef {{ event: any, reply: any, result: any, holder: any }} ReplyCase */
 
   /** @param {ReplyCase} c */
-  function replyNotApprover({ event }) {
-    return postQuietly(event.channel, event.thread_ts, 'Only an approver can approve.')
+  async function replyNotApprover({ event }) {
+    return postQuietly(event.channel, event.thread_ts, requestMessage.notApprover(await getRouting()))
   }
 
   /** @param {ReplyCase} c */
   async function replyApproved({ event, result, holder }) {
-    await postQuietly(event.channel, event.thread_ts, `Approved by <@${event.user}>. Working.`)
+    await postQuietly(event.channel, event.thread_ts, requestMessage.approved(event))
     const target = sessionOfRepo(holder?.repo)
     const limit = (await getRouting()).parallel
     if (!target || !threads.claim(store, { target: holder.id, session: target, limit }).claimed) return false
@@ -411,8 +412,12 @@ export async function startDaemon(options = {}) {
 
   /** @param {ReplyCase} c */
   function replyForward({ event, reply, result, holder }) {
-    if (result.sessionGone) return postQuietly(event.channel, event.thread_ts, NO_WORKER_NOTICE)
+    if (result.sessionGone) return postQuietly(event.channel, event.thread_ts, requestMessage.noWorker())
     if (holder?.claimedBy) pushTo(holder.claimedBy, { ...result, ...reply, push: 'reply' })
+    const isGranted = result.kind === 'granted'
+    if (!isGranted && result.target !== 'escalation') return
+    const { kind, tool, id: escalation } = holder
+    return postQuietly(event.channel, event.thread_ts, escalationReplyMessage({ kind, tool, escalation, user: event.user, words: reply.text, isGranted }))
   }
 
   const replyHandlers = {
@@ -551,7 +556,7 @@ export async function startDaemon(options = {}) {
     const result = threads.escalate(store, call)
     if (!result.reused) {
       const message = escalationMessage({ ...m, escalation: result.escalation })
-      await postQuietly(result.channel, result.thread, message.text, message.blocks)
+      await postQuietly(result.channel, result.thread, message)
     }
     return { escalation: result.escalation }
   }
@@ -562,10 +567,10 @@ export async function startDaemon(options = {}) {
     const req = requestOf(m.request)
     const result = threads.onTriage(store, triage)
     if (result.verdict === 'ask') {
-      const approvers = (await getRouting()).approvers.map((u) => `<@${u}>`).join(', ')
-      await postQuietly(req.channel, req.thread, `${m.kind}, estimate ${m.estimate}. ${m.reason}\nReply "approved" (approvers: ${approvers}).`)
+      const { approvers } = await getRouting()
+      await postQuietly(req.channel, req.thread, requestMessage.triaged({ ...m, approvers }))
     } else if (result.verdict === 'deny') {
-      await postQuietly(req.channel, req.thread, `Denied: ${result.denial}. ${m.reason}`)
+      await postQuietly(req.channel, req.thread, requestMessage.denied({ denial: result.denial, reason: m.reason }))
     }
     return {}
   }
@@ -651,7 +656,7 @@ export async function startDaemon(options = {}) {
       liveSession(m.session)
       threads.finish(store, { session: m.session, request: m.request, summary: m.summary, outcome: m.outcome, waitsFor: m.waitsFor })
       const req = requestOf(m.request)
-      await postQuietly(req?.channel, req?.thread, m.outcome === 'deferred' ? threads.waitNote(requestOf(m.waitsFor), m.waitsFor) : `Done: ${m.summary}`)
+      await postQuietly(req?.channel, req?.thread, m.outcome === 'deferred' ? { text: threads.waitNote(requestOf(m.waitsFor), m.waitsFor) } : requestMessage.done(m))
       return {}
     },
   }
@@ -709,7 +714,7 @@ export async function startDaemon(options = {}) {
     }
     for (const r of threads.expire(store, now()).expired) {
       log('request.expired', { request: r.request })
-      void postQuietly(r.channel, r.thread, 'Expired: no approval in 24 h.')
+      void postQuietly(r.channel, r.thread, requestMessage.expired())
     }
     if (idleSince !== null && now() - idleSince >= idleExitMs) {
       log('daemon.idle_exit')
@@ -746,7 +751,7 @@ export async function startDaemon(options = {}) {
   chmodSync(sockPath, 0o600)
   const sweepTimer = setInterval(sweep, sweepMs)
   log('daemon.start', { sock: sockPath, version: code.version })
-  for (const r of recovered.reverted) void postQuietly(r.channel, r.thread, 'Session restarted; approve again to continue.')
+  for (const r of recovered.reverted) void postQuietly(r.channel, r.thread, requestMessage.restarted())
   void connectSlack()
 
   return { sock: sockPath, ready, stop, sweep, sessions, home, store }
