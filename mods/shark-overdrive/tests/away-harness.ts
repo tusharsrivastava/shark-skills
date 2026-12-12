@@ -6,6 +6,8 @@ type Use = Parameters<typeof mock.clock>[0]
 export const AWAY_SCRIPT = '/kit/skills/operator/scripts/away.mjs'
 export const SINCE = '2026-12-10T20:00:00.000Z'
 export const COUNTS = { allow: 2, deny: 1, reconsider: 0, 'hard-deny': 3, queued: 1 }
+/** What `away.mjs off --json` gives in the fake kit, without its digest. */
+export const OFF_REPORT = { since: SINCE, endedAt: '2026-12-10T22:00:00.000Z', counts: { ...COUNTS, escalate: 0 }, queued: [{ at: SINCE, tool: 'Bash', input: 'git push', reason: 'Away mode is on: push waits.' }], escalated: [] }
 export const CONTEXT = { ownerRules: 'OWNER-RULES-TEXT', invariants: 'INVARIANTS-TEXT', places: ['/w', '/tmp/scratch'], allow: ['git push origin scratch-*'] }
 export const SCRATCH_RM = { tool: 'Bash', command: 'rm -rf /tmp/scratch/x' } as const
 
@@ -21,7 +23,7 @@ export type Fake = ReturnType<typeof away>
  * `judge` answers each model call in turn; `isOn` is the away state the kit reports; `core` is the verdict beneath the mod.
  */
 export function away(on: Use, judge: (n: number) => Reply, isOn = true, core: 'ask' | 'allow' | 'deny' = 'ask') {
-  const state = { isOn }
+  const state = { isOn, isOldKit: false }
   const runs: { args: string[]; session?: string; stdin?: string }[] = []
   const entries: Record<string, unknown>[] = []
   const prompts: string[] = []
@@ -46,12 +48,12 @@ export function away(on: Use, judge: (n: number) => Reply, isOn = true, core: 'a
   on('command.register', (_, e) => ({ value: { command: e.name } }) as never)
   on('ui.log', (_, e) => { notices.push(e.text); return { value: undefined } })
   on('process.hookEnv', () => ({ value: {} }))
-  const awayReplies: Record<string, (stdin?: string) => string> = {
+  const awayReplies: Record<string, (stdin?: string, args?: string[]) => string> = {
     status: () => JSON.stringify(state.isOn ? { on: true, since: SINCE, counts: COUNTS } : { on: false, counts: COUNTS }),
     context: () => JSON.stringify(CONTEXT),
     log: stdin => (entries.push(JSON.parse(stdin ?? '{}') as Record<string, unknown>), ''),
     on: () => ((state.isOn = true), JSON.stringify({ on: true, since: SINCE })),
-    off: () => ((state.isOn = false), '# Away mode digest\n\nallow 2'),
+    off: (_stdin, args = []) => ((state.isOn = false), args.includes('--json') && !state.isOldKit ? JSON.stringify({ ...OFF_REPORT, digest: '# Away mode digest\n\nallow 2' }) : '# Away mode digest\n\nallow 2'),
   }
   on('process.run', (_, e) => {
     if (e.argv[1] !== AWAY_SCRIPT) return { value: { exitCode: 1, stdout: '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
@@ -60,7 +62,7 @@ export function away(on: Use, judge: (n: number) => Reply, isOn = true, core: 'a
     const args = at === -1 ? all : all.slice(0, at)
     runs.push({ args, session: at === -1 ? undefined : all[at + 1], stdin: e.init?.stdin })
     const reply = awayReplies[args[0] ?? '']
-    return ok(reply ? reply(e.init?.stdin) : '')
+    return ok(reply ? reply(e.init?.stdin, args) : '')
   })
   on('session.messages', (_, e) => {
     const agentId = (e as { agentId?: string }).agentId

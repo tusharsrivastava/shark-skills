@@ -773,3 +773,27 @@ test('B20 daemon a dm post with since and no period keeps the away root text', a
   await a.call('post', { session: 'a', to: 'dm', since: 'T2', text: 'x' })
   assert.equal(h.slack.posts[0].text, 'Away mode since T2: escalations')
 })
+
+// Owner review of the Slack samples, 2026-12-12: the period root and the away report are Block Kit messages.
+test('the away period root is posted with blocks that name the repository of the session', async () => {
+  const h = await harness()
+  const a = await session(h, 'a', '/repo/shark-skills')
+  await a.call('post', { session: 'a', to: 'dm', since: 'T0', text: 'x' })
+  const root = h.slack.posts[0]
+  assert.equal(root.text, 'Away mode since T0: escalations')
+  assert.equal(root.blocks[0].text.text, ':crescent_moon: Away mode is on')
+  assert.equal(root.blocks[1].fields[0].text, '*Repository*\nshark-skills')
+})
+
+test('a dm post with a report posts the report blocks in the period thread, then the digest as a file', async () => {
+  const h = await harness()
+  const a = await session(h, 'a')
+  const report = { since: 'T0', endedAt: '2026-12-12T10:00:00.000Z', counts: { allow: 1, deny: 0, reconsider: 0, escalate: 0, 'hard-deny': 0, queued: 0 }, queued: [], escalated: [], digest: '# Away mode: T0\n\n- allow: 1\n' }
+  assert.equal((await a.call('post', { session: 'a', to: 'dm', since: 'T0', text: report.digest, report })).ok, true)
+  const post = h.slack.posts[1]
+  assert.equal(post.thread_ts, '1800000000.000001')
+  assert.equal(post.blocks[0].text.text, ':sunrise: Away mode ended')
+  assert.equal(h.slack.completes.length, 1)
+  assert.equal(h.slack.completes[0].thread_ts, '1800000000.000001')
+  assert.equal(h.slack.uploads[0].bytes, report.digest)
+})

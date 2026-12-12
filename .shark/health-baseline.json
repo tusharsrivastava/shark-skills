@@ -31,6 +31,11 @@
       "id": "09ea99e8e636",
       "reason": "interceptor merge 2026-12-12: startDaemon +3 nloc from the upload plumbing; split is task T-20261210-013e (taken by default, owner to confirm)",
       "at": "2026-12-12T08:57:05.982Z"
+    },
+    {
+      "id": "f242f3bbb33e",
+      "reason": "away report Block Kit 2026-12-12: +1 line in the post op inside startDaemon; split is task T-20261210-013e (taken by default, owner to confirm)",
+      "at": "2026-12-12T09:10:54.097Z"
     }
   ]
 }

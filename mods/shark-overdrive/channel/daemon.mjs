@@ -5,7 +5,7 @@ import { connect, createServer } from 'node:net'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
-import { escalationMessage } from './format.mjs'
+import { awayReportMessage, escalationMessage, periodRootMessage } from './format.mjs'
 
 export const PROTOCOL = 1
 export const VERSION = '0.1.0'
@@ -474,11 +474,20 @@ export async function startDaemon(options = {}) {
   }
 
   /** @param {string | undefined} since @param {string | undefined} channel @param {'standby' | undefined} [period] */
-  async function ensurePeriodThread(since, channel, period) {
+  async function ensurePeriodThread(since, channel, period, repo) {
     if (!since || !channel) throw new OpError('no-owner', 'no owner DM: routing.owner is empty')
     if (threads.periodThread(store, { since })) return
-    const root = await postMessage(channel, undefined, period === 'standby' ? `Standby since ${since}: messages` : `Away mode since ${since}: escalations`)
+    const message = periodRootMessage({ since, period, repo })
+    const root = await postMessage(channel, undefined, message.text, message.blocks)
     threads.periodThread(store, { since, channel: root.channel, thread: root.ts })
+  }
+
+  /** Posts the away report blocks in the period thread, then its Markdown digest as a file. @param {{ channel: string, thread: string }} period @param {any} report */
+  async function postReport(period, report) {
+    const message = awayReportMessage(report)
+    const posted = await postMessage(period.channel, period.thread, message.text, message.blocks)
+    if (typeof report.digest === 'string' && report.digest !== '') await postWithAttachment(period.channel, period.thread, 'The full away report', 'away-report', report.digest)
+    return posted
   }
 
   /** @param {any} m */
@@ -486,7 +495,7 @@ export async function startDaemon(options = {}) {
     liveSession(m.session)
     if (!m.request) {
       if (!m.since) throw new OpError('bad-args', 'escalate without a request needs `since`')
-      await ensurePeriodThread(m.since, await ownerDm())
+      await ensurePeriodThread(m.since, await ownerDm(), undefined, sessions.get(m.session)?.repo)
     }
     const { op: _op, id: _id, ...call } = m
     const result = threads.escalate(store, call)
@@ -574,8 +583,9 @@ export async function startDaemon(options = {}) {
       const channel = m.to === 'dm' ? await ownerDm() : m.to
       if (!channel) throw new OpError('no-owner', 'no owner DM: routing.owner is empty')
       if (m.to === 'dm' && m.since) {
-        await ensurePeriodThread(m.since, channel, m.period === 'standby' ? 'standby' : undefined)
+        await ensurePeriodThread(m.since, channel, m.period === 'standby' ? 'standby' : undefined, sessions.get(m.session)?.repo)
         const period = threads.periodThread(store, { since: m.since })
+        if (m.report) return postReport(period, m.report)
         return deliver(period.channel, period.thread, m.text, m.since, m.attachment)
       }
       return deliver(channel, undefined, m.text, 'post', m.attachment)

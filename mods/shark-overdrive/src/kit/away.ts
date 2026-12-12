@@ -59,3 +59,43 @@ export async function awayRun($: Engine, args: string[]): Promise<string | null>
     return null
   }
 }
+
+/** One call in the away report: when, the tool, its input text and the reason of the verdict. */
+export type AwayCall = { at: string; tool: string; input: string; reason: string }
+
+/** The report of `away.mjs off --json`: the period, the counts, the queued and escalated calls, and the Markdown digest. */
+export type AwayReport = { since?: string; endedAt: string; counts: Record<string, number>; queued: AwayCall[]; escalated: AwayCall[]; digest: string }
+
+let lastReport: AwayReport | null = null
+
+const reportOf = (out: string): AwayReport | null => {
+  try {
+    const value = JSON.parse(out) as Partial<AwayReport>
+    return typeof value.digest === 'string' && Array.isArray(value.queued) && Array.isArray(value.escalated) ? (value as AwayReport) : null
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Turns away mode off and gives the digest text. A kit with `off --json` also leaves its report for `takeAwayReport`.
+ *
+ * @returns The Markdown digest, or null when the kit failed.
+ * @example const digest = await awayOff($) // '# Away mode: …'
+ */
+export async function awayOff($: Engine): Promise<string | null> {
+  const out = await awayRun($, ['off', '--json'])
+  lastReport = out === null ? null : reportOf(out)
+  return out === null ? null : (lastReport?.digest.trim() ?? out)
+}
+
+/**
+ * Gives the report of the last `awayOff` one time, then forgets it.
+ *
+ * @returns The report, or null when the kit gave only the digest text.
+ */
+export function takeAwayReport(): AwayReport | null {
+  const report = lastReport
+  lastReport = null
+  return report
+}

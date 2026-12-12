@@ -40,7 +40,7 @@ describe('presence command and status badge', () => {
     const verbs = fake.runs.map(run => run.args.join(' '))
     expect(verbs).toContain('on')
     expect(verbs).toContain('status --json')
-    expect(verbs).toContain('off')
+    expect(verbs).toContain('off --json')
   })
 
   test('away-command: /shark-presence away turns on this session only', async ($, on) => {

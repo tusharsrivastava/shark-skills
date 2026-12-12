@@ -6,7 +6,7 @@ import { isSlackOrigin, planAsContext, POST_CHARS, QUESTION_DENIED, questionRout
 import { triagePost } from '../src/features/slack/triage'
 import { away as presence } from '../src/features/session-facts'
 import { presenceBadge } from '../src/features/status/register'
-import { say, SCRATCH_RM } from './away-harness'
+import { OFF_REPORT, say, SCRATCH_RM } from './away-harness'
 import { fakeEngine, OPTIONS, postTag, REQUEST, safe, slackWorld, START, triaged } from './slack-harness'
 
 /** The tests of the prompt plans use a stand-in `$`: the test's own `$` has no `$.mcp`, and a channel origin cannot be raised from a test. */
@@ -378,6 +378,17 @@ describe('B11 to B16 escalation, grant and questions', () => {
 describe('B19 G10 B24 B21 G6 the owner channel and slack off', () => {
   slackTest('B19 /shark-presence off posts the digest to the owner DM', async ($, on) => {
     const world = slackWorld(on, () => triaged('bug'), true)
+    await $.session.start(START)
+    const off = await $.command.run({ ...TYPED, args: 'off' })
+    expect(off.text).toBe('# Away mode digest\n\nallow 2')
+    const digest = '# Away mode digest\n\nallow 2'
+    expect(world.calls.find(call => call.tool === 'post')?.args).toEqual({ to: 'dm', since: '2026-12-10T20:00:00.000Z', text: digest, report: { ...OFF_REPORT, digest } })
+  })
+
+  // Owner review 2026-12-12: the away report goes to Slack as blocks; a kit without off --json still sends its digest text.
+  slackTest('B19 an older kit without off --json: /shark-presence off posts the digest text with no report', async ($, on) => {
+    const world = slackWorld(on, () => triaged('bug'), true)
+    world.state.isOldKit = true
     await $.session.start(START)
     const off = await $.command.run({ ...TYPED, args: 'off' })
     expect(off.text).toBe('# Away mode digest\n\nallow 2')

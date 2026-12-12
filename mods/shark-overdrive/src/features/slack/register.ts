@@ -2,7 +2,7 @@
  * The Slack feature: it holds the raw posts of the channel server, triages them in two steps (a safety check, then a read-only agent), starts approved work,
  * and sends the owner's escalations, questions, digest and login alerts to Slack. With the setting off, it registers nothing.
  */
-import { awayStatus } from '../../kit/away'
+import { awayStatus, takeAwayReport } from '../../kit/away'
 import { PRESENCE_COMMAND } from '../../kit/presence'
 import { slackLink, tell, writeRouting } from '../../kit/slack'
 import { askOwner } from '../../kit/slack-owner'
@@ -77,7 +77,8 @@ export const registerSlack = (on: On, config: SlackConfig) => {
   on('command.run', { command: PRESENCE_COMMAND }, async ($, e, next) => {
     const since = e.args.trim() === 'off' ? (await awayStatus($))?.since : undefined
     const done = await next(e)
-    if (since !== undefined) await tell($, 'post', { to: 'dm', since, text: done.text })
+    const report = takeAwayReport()
+    if (since !== undefined) await tell($, 'post', { to: 'dm', since, text: done.text, ...(report === null ? {} : { report }) })
     return done
   }).catch(($, e, next) => next(e))
 

@@ -1,5 +1,5 @@
 /** One exclusive presence state for this session, chosen with `/shark-presence` or the `p` key of the board. */
-import { awayRun, awayStatus } from '../../kit/away'
+import { awayOff, awayRun, awayStatus } from '../../kit/away'
 import { PRESENCE_COMMAND, readPresence } from '../../kit/presence'
 import { tell } from '../../kit/slack'
 import { away, currentState, emptyCounts, facts } from '../session-facts'
@@ -39,7 +39,7 @@ async function goAway($: Engine, kitArgs: string[]): Promise<PresenceChange> {
 
 async function goHere($: Engine): Promise<PresenceChange> {
   const wasOn = (await awayStatus($))?.on === true || away.on
-  const out = wasOn ? await awayRun($, ['off']) : ''
+  const out = wasOn ? await awayOff($) : ''
   if (out === null) return { isOk: false, text: `/${PRESENCE_COMMAND} off failed; see the debug log.` }
   await leaveStandby($)
   away.on = false
