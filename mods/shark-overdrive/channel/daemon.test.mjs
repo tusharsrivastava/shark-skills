@@ -31,7 +31,7 @@ async function until(check, what) {
 async function harness(extra = {}) {
   const home = mkdtempSync(join(tmpdir(), 'slack-daemon-'))
   const slack = await startFakeSlack()
-  const clock = { t: 1_000_000 }
+  const clock = { t: 1_000_000, slept: 0 }
   const exits = { exit: 0, restart: 0 }
   const daemon = await startDaemon({
     home,
@@ -41,6 +41,7 @@ async function harness(extra = {}) {
     WebSocketImpl: slack.WebSocket,
     threads,
     now: () => clock.t,
+    monotonic: () => clock.t - clock.slept,
     sweepMs: 3_600_000,
     reconnectMs: 5,
     onExit: () => void exits.exit++,
@@ -821,4 +822,17 @@ test('a dm post with start posts only the period root, one time', async () => {
   assert.equal(h.slack.posts[0].blocks[0].text.text, ':crescent_moon: Away mode is on')
   await a.call('post', { session: 'a', to: 'dm', since: 'T5', text: 'start', start: true })
   assert.equal(h.slack.posts.length, 1)
+})
+
+// Review of the interceptor, item 2 (2026-12-12): after the Mac slept, the sweep marked a live session dead.
+test('a sweep after the machine slept keeps each session and gives it a fresh grace period', async () => {
+  const h = await harness()
+  const a = await session(h, 'a')
+  h.clock.t += 2 * 60 * 60 * 1000
+  h.clock.slept += 2 * 60 * 60 * 1000
+  h.daemon.sweep()
+  assert.equal((await a.call('heartbeat', { session: 'a' })).ok, true)
+  h.clock.t += HEARTBEAT_DEAD_MS + 1
+  h.daemon.sweep()
+  assert.equal((await a.call('heartbeat', { session: 'a' })).error, 'unknown-session')
 })

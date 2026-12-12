@@ -61,6 +61,37 @@ export function readKeychainToken(kind) {
 /** @param {string} a @param {string} b */
 const tsAfter = (a, b) => BigInt(a.replace('.', '')) > BigInt(b.replace('.', ''))
 
+/** The least gap between the wall clock and the monotonic clock, in ms, that counts as a sleep of the machine. */
+const SLEEP_GAP_MS = 30_000
+
+/**
+ * Makes a sleep detector: the monotonic clock stops while the machine sleeps, and the wall clock does not.
+ *
+ * @param {() => number} [now] - The wall clock in ms. Default `Date.now`. @param {() => number} [monotonic] - The monotonic clock in ms. Default `performance.now`.
+ * @returns A function that gives the ms slept since its last call, or 0.
+ * @example const slept = sleepDetector(Date.now, () => performance.now()) // slept() === 0 while awake
+ */
+function sleepDetector(now = Date.now, monotonic = () => performance.now()) {
+  let last = { wall: now(), mono: monotonic() }
+  return () => {
+    const next = { wall: now(), mono: monotonic() }
+    const gap = next.wall - last.wall - (next.mono - last.mono)
+    last = next
+    return gap >= SLEEP_GAP_MS ? gap : 0
+  }
+}
+
+/**
+ * Moves the last heartbeat of each session forward by the time slept, so that a sleep does not kill a live session.
+ *
+ * @param {Map<string, { lastSeen: number }>} sessions - The registered sessions. @param {number} slept - The ms slept.
+ * @returns True when the machine slept.
+ */
+function graceAfterSleep(sessions, slept) {
+  for (const s of sessions.values()) s.lastSeen += slept
+  return slept > 0
+}
+
 /**
  * @param {NonNullable<Parameters<typeof startDaemon>[0]>} options - The options of `startDaemon`.
  * @returns The settings of `startDaemon` with each unset option at its default.
@@ -72,6 +103,7 @@ async function withDefaults(options) {
     readToken: options.readToken ?? readKeychainToken,
     WebSocketImpl: options.WebSocketImpl ?? WebSocket,
     now: options.now ?? Date.now,
+    slept: sleepDetector(options.now, options.monotonic),
     sweepMs: options.sweepMs ?? 5_000,
     idleExitMs: options.idleExitMs ?? IDLE_EXIT_MS,
     onExit: options.onExit ?? (() => process.exit(0)),
@@ -120,6 +152,7 @@ function listenOn(server, sockPath) {
  * @param {typeof WebSocket} [options.WebSocketImpl] - The WebSocket class.
  * @param {any} [options.threads] - The thread service module (contract section 3).
  * @param {() => number} [options.now] - The clock in milliseconds.
+ * @param {() => number} [options.monotonic] - The monotonic clock in ms, which stops while the machine sleeps. Default `performance.now`.
  * @param {number} [options.sweepMs] - The interval of the dead-session and idle check.
  * @param {number} [options.idleExitMs] - The idle time without a session before the daemon exits.
  * @param {number} [options.reconnectMs] - The first reconnect delay. It doubles up to 30 s.
@@ -129,7 +162,7 @@ function listenOn(server, sockPath) {
  * @throws An `already-running` error when a live daemon holds the socket.
  */
 export async function startDaemon(options = {}) {
-  const { home, slackBase, readToken, WebSocketImpl, now, sweepMs, idleExitMs, onExit, threads } = await withDefaults(options)
+  const { home, slackBase, readToken, WebSocketImpl, now, slept, sweepMs, idleExitMs, onExit, threads } = await withDefaults(options)
   /** @type {Routing} */
   let helloRouting = { channels: {}, owner: '', allow: [], approvers: [] }
   const getRouting = options.getRouting ?? (() => helloRouting)
@@ -650,6 +683,7 @@ export async function startDaemon(options = {}) {
   // ---- Lifecycle ---------------------------------------------------------
 
   function sweep() {
+    if (graceAfterSleep(sessions, slept())) log('daemon.woke')
     for (const [id, s] of sessions) {
       if (now() - s.lastSeen <= HEARTBEAT_DEAD_MS) continue
       threads.markDead(store, { session: id })

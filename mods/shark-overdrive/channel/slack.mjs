@@ -236,6 +236,13 @@ export function serveChannel({ input, output, env = process.env, cwd = process.c
     if (answer.ok) pushAll(workNotifications(answer.work))
   }
 
+  /** Drops the link when the daemon no longer knows this session, so that the next beat registers it again. */
+  function dropForgottenLink(answer) {
+    if (answer.ok || answer.error !== 'unknown-session' || !link) return
+    link.conn.destroy()
+    link = null
+  }
+
   function ensureLink() {
     if (link || stopped) return Promise.resolve()
     connecting ??= register().finally(() => (connecting = null))
@@ -243,7 +250,7 @@ export function serveChannel({ input, output, env = process.env, cwd = process.c
   }
 
   const heartbeat = setInterval(() => {
-    if (link) void ask('heartbeat', { session: sessionId })
+    if (link) void ask('heartbeat', { session: sessionId }).then(dropForgottenLink)
     else void ensureLink()
   }, heartbeatMs)
   heartbeat.unref?.()

@@ -81,6 +81,17 @@ describe('slack channel server', () => {
     assert.ok(props('post').includes('since'))
   })
 
+  // Review of the interceptor, item 2 (2026-12-12): a session that the daemon forgot got unknown-session for 57 min.
+  test('a heartbeat that answers unknown-session makes the server register again', async () => {
+    const home = freshHome()
+    let refused = 0
+    const daemon = await fakeDaemon(home, { answer: (m) => (m.op === 'heartbeat' && refused++ === 0 ? { ok: false, error: 'unknown-session' } : {}) })
+    const s = startServer({ SHARK_SLACK_HOME: home, ...ON })
+    await s.server.ready()
+    for (let i = 0; i < 200 && daemon.got.filter((m) => m.op === 'hello').length < 2; i++) await new Promise((r) => setTimeout(r, 25))
+    assert.equal(daemon.got.filter((m) => m.op === 'hello').length, 2)
+  })
+
   test('it registers with the routing of the settings, beats, and says bye at stdin close', async () => {
     const home = freshHome()
     const daemon = await fakeDaemon(home)
