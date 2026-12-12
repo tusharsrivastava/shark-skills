@@ -7,7 +7,7 @@ export type Field = {
   key: string
   label: string
   group: GroupName
-  kind: 'pick' | 'toggle' | 'number'
+  kind: 'pick' | 'toggle' | 'number' | 'text'
   choices: readonly string[]
   fallback: Value
   /** `true`: any string is a valid value, and `choices` only lists the ones that the pane offers. */
@@ -33,12 +33,12 @@ export const FIELDS: readonly Field[] = [
   { key: 'musicView', label: 'View', group: 'music', kind: 'pick', choices: ['full', 'compact'], fallback: 'full' },
   { key: 'awayJudgeModel', label: 'Away judge model', group: 'work', kind: 'pick', choices: ['opus', 'sonnet', 'haiku'], fallback: 'opus', anyText: true },
   { key: 'slack', label: 'Slack channel', group: 'work', kind: 'toggle', choices: ['on', 'off'], fallback: false },
-  { key: 'slackOwner', label: 'Slack owner', group: 'work', kind: 'pick', choices: [''], fallback: '', anyText: true },
-  { key: 'slackChannels', label: 'Slack channels', group: 'work', kind: 'pick', choices: [''], fallback: '', anyText: true },
-  { key: 'slackAllow', label: 'Slack allow list', group: 'work', kind: 'pick', choices: [''], fallback: '', anyText: true },
-  { key: 'slackApprovers', label: 'Slack approvers', group: 'work', kind: 'pick', choices: [''], fallback: '', anyText: true },
+  { key: 'slackOwner', label: 'Slack owner', group: 'work', kind: 'text', choices: [], fallback: '' },
+  { key: 'slackChannels', label: 'Slack channels', group: 'work', kind: 'text', choices: [], fallback: '' },
+  { key: 'slackAllow', label: 'Slack allow list', group: 'work', kind: 'text', choices: [], fallback: '' },
+  { key: 'slackApprovers', label: 'Slack approvers', group: 'work', kind: 'text', choices: [], fallback: '' },
   { key: 'slackParallel', label: 'Slack requests at once', group: 'work', kind: 'number', choices: ['1', '2', '3', '4'], fallback: 2 },
-  { key: 'slackTriageSkills', label: 'Slack triage skills', group: 'work', kind: 'pick', choices: [''], fallback: '', anyText: true },
+  { key: 'slackTriageSkills', label: 'Slack triage skills', group: 'work', kind: 'text', choices: [], fallback: '' },
 ]
 
 export const asChoice = (field: Field, value: Value) => (field.kind === 'toggle' ? (value ? 'on' : 'off') : String(value))
@@ -74,5 +74,5 @@ export const valueOf = (field: Field, raw: unknown): Value => {
   if (field.kind === 'toggle') return typeof raw === 'boolean' ? raw : field.fallback
   if (field.kind === 'number') return typeof raw === 'number' ? raw : field.fallback
   if (typeof raw !== 'string') return field.fallback
-  return field.anyText === true || field.choices.includes(raw) ? raw : field.fallback
+  return field.kind === 'text' || field.anyText === true || field.choices.includes(raw) ? raw : field.fallback
 }

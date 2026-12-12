@@ -36,8 +36,46 @@ describe('Slack work settings', () => {
   test('slackParallel and slackTriageSkills are WORK fields next to the Slack rows', () => {
     const keys = FIELDS.map(f => f.key)
     expect(FIELDS[keys.indexOf('slackParallel')]).toMatchObject({ group: 'work', kind: 'number', fallback: 2 })
-    expect(FIELDS[keys.indexOf('slackTriageSkills')]).toMatchObject({ group: 'work', kind: 'pick', fallback: '', anyText: true })
+    expect(FIELDS[keys.indexOf('slackTriageSkills')]).toMatchObject({ group: 'work', kind: 'text', fallback: '' })
     expect(keys.indexOf('slackParallel')).toBe(keys.indexOf('slackApprovers') + 1)
+  })
+})
+
+// Task T-20261211-420f: the Slack fields took no text in the pane, and /shark-settings refused a typed value.
+const SLACK_TEXT = ['slackOwner', 'slackChannels', 'slackAllow', 'slackApprovers', 'slackTriageSkills']
+
+describe('Slack text fields', () => {
+  test('each Slack text field is a text field', () => {
+    for (const key of SLACK_TEXT) expect(FIELDS.find(f => f.key === key)?.kind).toBe('text')
+  })
+
+  test('the pane draws an Input for a text field, and Save writes the typed text', async ($, on) => {
+    const set: unknown[] = []
+    on('config.list', () => ({ value: [] }))
+    on('config.set', (_, e) => { set.push([e.key, e.value]); return { value: e.value } })
+    on('ui.close', () => ({ value: undefined }))
+    const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+    await ui.input({ key: 'text-slackOwner', text: 'U08BF3UBSGK' })
+    await ui.press({ key: 'save' })
+    expect(set).toEqual([['shark-overdrive.slackOwner', 'U08BF3UBSGK']])
+    await ui.unmount()
+  })
+
+  test('/shark-settings saves a typed text value, spaces kept', async ($, on) => {
+    const set: unknown[] = []
+    on('config.list', () => ({ value: [] }))
+    on('config.set', (_, e) => { set.push([e.key, e.value]); return { value: e.value } })
+    const done = await $.command.run({ ...TYPED, args: 'slackChannels C0CRNUURLN9=/Users/me/my repo' })
+    expect(done.text).toContain('Saved slackChannels')
+    expect(set).toEqual([['shark-overdrive.slackChannels', 'C0CRNUURLN9=/Users/me/my repo']])
+  })
+
+  test('/shark-settings with a text field and no value shows the usage', async ($, on) => {
+    const set: unknown[] = []
+    on('config.set', (_, e) => { set.push(e.key); return { value: e.value } })
+    const done = await $.command.run({ ...TYPED, args: 'slackOwner' })
+    expect(done.text).toContain('Usage')
+    expect(set).toEqual([])
   })
 })
 
