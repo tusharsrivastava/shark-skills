@@ -687,3 +687,76 @@ test('A10 a question escalation asks for an answer, has no yes line, and yes gra
   assert.equal(a.pushes[0].kind, 'direction')
   assert.equal((await a.call('grant', { session: 'a', tool: 'AskUserQuestion', input: { q: 1 } })).granted, false)
 })
+
+const ANSWER = '# Report\n\n**Summary:** all done\n'
+
+test('B14 daemon reply with an attachment uploads one file into the thread', async () => {
+  const h = await harness()
+  const a = await session(h, 'a')
+  const done = await a.call('reply', { session: 'a', channel: 'C1', thread: '1.1', text: '**Summary:** all done', attachment: ANSWER })
+  assert.equal(done.ok, true)
+  const target = h.slack.calls.find((x) => x.method === 'files.getUploadURLExternal')
+  assert.ok(target)
+  assert.match(target.query, /^$/)
+  assert.deepEqual(h.slack.uploads.map((u) => u.bytes), [ANSWER])
+  assert.equal(h.slack.completes.length, 1)
+  const [complete] = h.slack.completes
+  assert.deepEqual([complete.channel_id, complete.thread_ts, complete.initial_comment], ['C1', '1.1', '**Summary:** all done'])
+  assert.match(complete.files[0].title, /^answer-.*\.md$/)
+  assert.equal(h.slack.posts.length, 0)
+})
+
+test('B15 daemon a dm post with an attachment uploads into the period thread', async () => {
+  const h = await harness()
+  const a = await session(h, 'a')
+  assert.equal((await a.call('post', { session: 'a', to: 'dm', since: 'T0', text: 'the summary', attachment: ANSWER })).ok, true)
+  assert.equal(h.slack.posts[0].text, 'Away mode since T0: escalations')
+  const [complete] = h.slack.completes
+  assert.deepEqual([complete.channel_id, complete.thread_ts, complete.initial_comment], ['DUOWNER', '1800000000.000001', 'the summary'])
+  assert.deepEqual(h.slack.uploads.map((u) => u.bytes), [ANSWER])
+})
+
+test('B16 daemon a standby period thread has its own root text', async () => {
+  const h = await harness()
+  const a = await session(h, 'a')
+  assert.equal((await a.call('post', { session: 'a', to: 'dm', since: 'T1', period: 'standby', text: 'first' })).ok, true)
+  assert.equal(h.slack.posts[0].text, 'Standby since T1: messages')
+  assert.equal(h.slack.posts[1].text, 'first')
+  assert.equal(h.slack.posts[1].thread_ts, '1800000000.000001')
+})
+
+test('G10 daemon a failed upload posts the message with the local path', async () => {
+  const h = await harness()
+  const a = await session(h, 'a')
+  h.slack.refused.add('files.getUploadURLExternal')
+  const done = await a.call('reply', { session: 'a', channel: 'C1', thread: '1.1', text: 'the summary', attachment: ANSWER })
+  assert.equal(done.ok, true)
+  assert.equal(h.slack.completes.length, 0)
+  const post = h.slack.posts[0]
+  const path = /\(full text: (.+)\)$/.exec(post.text)?.[1]
+  assert.ok(path, post.text)
+  assert.equal(post.thread_ts, '1.1')
+  assert.equal(readFileSync(path, 'utf8'), ANSWER)
+})
+
+test('G10 daemon a refused completion also posts the message with the local path', async () => {
+  const h = await harness()
+  const a = await session(h, 'a')
+  h.slack.refused.add('files.completeUploadExternal')
+  await a.call('reply', { session: 'a', channel: 'C1', thread: '1.1', text: 'the summary', attachment: ANSWER })
+  assert.match(h.slack.posts[0].text, /^the summary\n\(full text: .+\)$/)
+})
+
+test('B19 daemon reply without an attachment posts text as before', async () => {
+  const h = await harness()
+  const a = await session(h, 'a')
+  assert.equal((await a.call('reply', { session: 'a', channel: 'C1', thread: '1.1', text: 'plain' })).ts, '1800000000.000001')
+  assert.deepEqual(h.slack.calls.filter((x) => x.method.startsWith('files.')), [])
+})
+
+test('B20 daemon a dm post with since and no period keeps the away root text', async () => {
+  const h = await harness()
+  const a = await session(h, 'a')
+  await a.call('post', { session: 'a', to: 'dm', since: 'T2', text: 'x' })
+  assert.equal(h.slack.posts[0].text, 'Away mode since T2: escalations')
+})

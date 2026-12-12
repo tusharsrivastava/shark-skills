@@ -152,18 +152,19 @@ export async function startDaemon(options = {}) {
   let idleSince = /** @type {number | null} */ (now())
   let stopped = false
 
-  /** @param {string} method @param {'bot' | 'app'} kind @param {Record<string, unknown>} [args] @param {'GET' | 'POST'} [verb] */
+  /** @param {string} method @param {'bot' | 'app'} kind @param {Record<string, unknown>} [args] @param {'GET' | 'POST' | 'FORM'} [verb] */
   async function api(method, kind, args = {}, verb = 'POST') {
     const token = await readToken(kind)
     if (!secrets.includes(token)) secrets.push(token)
     const headers = { Authorization: `Bearer ${token}` }
+    const form = new URLSearchParams(/** @type {any} */ (args))
     const res =
       verb === 'GET'
-        ? await fetch(`${slackBase}/${method}?${new URLSearchParams(/** @type {any} */ (args))}`, { headers })
+        ? await fetch(`${slackBase}/${method}?${form}`, { headers })
         : await fetch(`${slackBase}/${method}`, {
             method: 'POST',
-            headers: { ...headers, 'Content-Type': 'application/json; charset=utf-8' },
-            body: JSON.stringify(args),
+            headers: { ...headers, 'Content-Type': verb === 'FORM' ? 'application/x-www-form-urlencoded' : 'application/json; charset=utf-8' },
+            body: verb === 'FORM' ? form : JSON.stringify(args),
           })
     const body = /** @type {any} */ (await res.json())
     if (!body.ok) throw new OpError('slack', `${method}: ${body.error ?? res.status}`)
@@ -185,6 +186,42 @@ export async function startDaemon(options = {}) {
     log('slack.post', { channel, thread, ts: body.ts, text })
     return { channel: /** @type {string} */ (body.channel ?? channel), ts: /** @type {string} */ (body.ts) }
   }
+
+  /**
+   * Uploads `content` as a file into a thread, with `text` as its comment. The bot token goes only to Slack's API, never to the upload URL.
+   * @param {string} channel @param {string} thread @param {string} text @param {string} name @param {string} content
+   */
+  async function uploadFile(channel, thread, text, name, content) {
+    const bytes = Buffer.from(content, 'utf8')
+    const target = await api('files.getUploadURLExternal', 'bot', { filename: name, length: bytes.length }, 'FORM')
+    const sent = await fetch(target.upload_url, { method: 'POST', body: bytes })
+    if (!sent.ok) throw new OpError('slack', `upload: ${sent.status}`)
+    await api('files.completeUploadExternal', 'bot', { files: [{ id: target.file_id, title: name }], channel_id: channel, thread_ts: thread, initial_comment: text.slice(0, TEXT_MAX) })
+    return /** @type {string} */ (target.file_id)
+  }
+
+  /**
+   * Posts `text` with the full answer as a file. The answer is kept in the home folder first; when the upload fails, the message goes out with that path.
+   * @param {string} channel @param {string | undefined} thread @param {string} text @param {string} label @param {string} content
+   */
+  async function postWithAttachment(channel, thread, text, label, content) {
+    const name = `answer-${label.replace(/[^\w.-]/g, '_')}-${now()}.md`
+    const path = join(home, name)
+    writeFileSync(path, content, { mode: 0o600 })
+    try {
+      if (!thread) throw new OpError('bad-args', 'an attachment needs a thread')
+      const file = await uploadFile(channel, thread, text, name, content)
+      log('slack.upload', { channel, thread, file, name })
+      return { channel, file }
+    } catch (err) {
+      log('slack.upload_failed', { channel, thread, error: String(err), path })
+      return postMessage(channel, thread, `${text}\n(full text: ${path})`)
+    }
+  }
+
+  /** @param {string} channel @param {string | undefined} thread @param {string} text @param {string | undefined} label @param {string | undefined} attachment */
+  const deliver = (channel, thread, text, label, attachment) =>
+    attachment ? postWithAttachment(channel, thread, text, label ?? 'thread', attachment) : postMessage(channel, thread, text)
 
   /** @param {string | undefined} channel @param {string | undefined} thread @param {string} text @param {unknown[]} [blocks] */
   async function postQuietly(channel, thread, text, blocks) {
@@ -436,11 +473,11 @@ export async function startDaemon(options = {}) {
     if (!sessions.size) idleSince = now()
   }
 
-  /** @param {string | undefined} since @param {string | undefined} channel */
-  async function ensurePeriodThread(since, channel) {
+  /** @param {string | undefined} since @param {string | undefined} channel @param {'standby' | undefined} [period] */
+  async function ensurePeriodThread(since, channel, period) {
     if (!since || !channel) throw new OpError('no-owner', 'no owner DM: routing.owner is empty')
     if (threads.periodThread(store, { since })) return
-    const root = await postMessage(channel, undefined, `Away mode since ${since}: escalations`)
+    const root = await postMessage(channel, undefined, period === 'standby' ? `Standby since ${since}: messages` : `Away mode since ${since}: escalations`)
     threads.periodThread(store, { since, channel: root.channel, thread: root.ts })
   }
 
@@ -530,15 +567,16 @@ export async function startDaemon(options = {}) {
     request: (m) => ({ request: requestOf(m.id) ?? null }),
     triaged,
     async reply(m) {
-      return { ts: (await postMessage(m.channel, m.thread, m.text)).ts }
+      const posted = await deliver(m.channel, m.thread, m.text, m.thread, m.attachment)
+      return 'ts' in posted ? { ts: posted.ts } : { file: posted.file }
     },
     async post(m) {
       const channel = m.to === 'dm' ? await ownerDm() : m.to
       if (!channel) throw new OpError('no-owner', 'no owner DM: routing.owner is empty')
       if (m.to === 'dm' && m.since) {
-        await ensurePeriodThread(m.since, channel)
+        await ensurePeriodThread(m.since, channel, m.period === 'standby' ? 'standby' : undefined)
         const period = threads.periodThread(store, { since: m.since })
-        return postMessage(period.channel, period.thread, m.text)
+        return deliver(period.channel, period.thread, m.text, m.since, m.attachment)
       }
       return postMessage(channel, undefined, m.text)
     },

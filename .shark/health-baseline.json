@@ -26,6 +26,11 @@
       "id": "88b1c0e94e0c",
       "reason": "startDaemon is the pre-existing closure factory that holds the daemon state (95 lines before); the push of waiting posts on standby (D-20261211-48ae) adds one line; moving it out needs five more parameters",
       "at": "2026-12-11T19:59:19.982Z"
+    },
+    {
+      "id": "09ea99e8e636",
+      "reason": "interceptor merge 2026-12-12: startDaemon +3 nloc from the upload plumbing; split is task T-20261210-013e (taken by default, owner to confirm)",
+      "at": "2026-12-12T08:57:05.982Z"
     }
   ]
 }

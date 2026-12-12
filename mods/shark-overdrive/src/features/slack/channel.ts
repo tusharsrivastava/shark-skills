@@ -3,18 +3,18 @@ import { awayRun, awayStatus } from '../../kit/away'
 import { recordDecision, tell } from '../../kit/slack'
 import { slackConfig } from '../../kit/slack-state'
 import { away } from '../session-facts'
-import { decisionText, directionOnEscalation, directionOnRequest, readChannelTag, SERVER, workPrompt, type ChannelTag, type InProgress } from '../../model/slack'
+import { decisionText, directionOnEscalation, directionOnRequest, readChannelTag, SERVER, titleOf, workPrompt, type ChannelTag, type InProgress } from '../../model/slack'
 import { triagePost } from './triage'
 import type { EngineInterface as Engine } from 'claude-code'
 
 /** What a channel prompt becomes: `drop` (held), or `text` for the session, with the request that the text starts. */
 export type Plan = { drop: string } | { text: string; request?: string }
 
-type Held = { id: string; text: string; state?: string; channel?: string; thread?: string; triage?: { reason?: string } | null; approver?: string | null; notes?: string | null }
+export type Held = { id: string; text: string; state?: string; channel?: string; thread?: string; triage?: { reason?: string } | null; approver?: string | null; notes?: string | null }
 
 const judgeModel = () => slackConfig.value?.judgeModel ?? 'opus'
 
-async function requestOf($: Engine, id: string): Promise<Held | null> {
+export async function requestOf($: Engine, id: string): Promise<Held | null> {
   const answer = await tell($, 'request', { id })
   return answer.ok ? ((answer.value.request as Held | null) ?? null) : null
 }
@@ -26,9 +26,7 @@ async function ensureAway($: Engine): Promise<void> {
   $.ui.invalidate('ui.render')
 }
 
-const titleOf = (text: string) => (text.split('\n')[0] ?? '').slice(0, 60)
-
-async function inProgress($: Engine, others: string[]): Promise<InProgress[]> {
+export async function inProgress($: Engine, others: string[]): Promise<InProgress[]> {
   const held = await Promise.all(others.map(other => requestOf($, other)))
   return held.flatMap(request => (request === null ? [] : [{ id: request.id, title: titleOf(request.text) }]))
 }
