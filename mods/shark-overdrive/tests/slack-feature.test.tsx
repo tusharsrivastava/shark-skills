@@ -385,6 +385,14 @@ describe('B19 G10 B24 B21 G6 the owner channel and slack off', () => {
     expect(world.calls.find(call => call.tool === 'post')?.args).toEqual({ to: 'dm', since: '2026-12-10T20:00:00.000Z', text: digest, report: { ...OFF_REPORT, digest } })
   })
 
+  // Owner report 2026-12-12: turning away mode on posted nothing in Slack.
+  slackTest('/shark-presence away opens the period thread in the owner DM', async ($, on) => {
+    const world = slackWorld(on, () => triaged('bug'))
+    await $.session.start(START)
+    await $.command.run({ ...TYPED, args: 'away' })
+    expect(world.calls.find(call => call.tool === 'post')?.args).toEqual({ to: 'dm', since: '2026-12-10T20:00:00.000Z', text: 'Away mode is on.', start: true })
+  })
+
   // Owner review 2026-12-12: the away report goes to Slack as blocks; a kit without off --json still sends its digest text.
   slackTest('B19 an older kit without off --json: /shark-presence off posts the digest text with no report', async ($, on) => {
     const world = slackWorld(on, () => triaged('bug'), true)

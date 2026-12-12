@@ -782,18 +782,43 @@ test('the away period root is posted with blocks that name the repository of the
   const root = h.slack.posts[0]
   assert.equal(root.text, 'Away mode since T0: escalations')
   assert.equal(root.blocks[0].text.text, ':crescent_moon: Away mode is on')
-  assert.equal(root.blocks[1].fields[0].text, '*Repository*\nshark-skills')
+  assert.match(root.blocks[1].text.text, /^\*shark-skills\*/)
 })
 
-test('a dm post with a report posts the report blocks in the period thread, then the digest as a file', async () => {
+test('a dm post with a report uploads the digest as a file whose message is the report blocks: one message', async () => {
   const h = await harness()
   const a = await session(h, 'a')
   const report = { since: 'T0', endedAt: '2026-12-12T10:00:00.000Z', counts: { allow: 1, deny: 0, reconsider: 0, escalate: 0, 'hard-deny': 0, queued: 0 }, queued: [], escalated: [], digest: '# Away mode: T0\n\n- allow: 1\n' }
   assert.equal((await a.call('post', { session: 'a', to: 'dm', since: 'T0', text: report.digest, report })).ok, true)
-  const post = h.slack.posts[1]
-  assert.equal(post.thread_ts, '1800000000.000001')
-  assert.equal(post.blocks[0].text.text, ':sunrise: Away mode ended')
-  assert.equal(h.slack.completes.length, 1)
-  assert.equal(h.slack.completes[0].thread_ts, '1800000000.000001')
+  assert.equal(h.slack.posts.length, 1, 'only the root is a chat message')
+  const complete = h.slack.completes[0]
+  assert.equal(complete.thread_ts, '1800000000.000001')
+  assert.equal(complete.initial_comment, undefined)
+  assert.equal(JSON.parse(complete.blocks)[0].text.text, ':sunrise: Away mode ended')
   assert.equal(h.slack.uploads[0].bytes, report.digest)
+})
+
+test('a report whose upload fails posts the report blocks with the local path of the digest', async () => {
+  const h = await harness()
+  const a = await session(h, 'a')
+  h.slack.refused.add('files.completeUploadExternal')
+  const report = { since: 'T0', endedAt: '2026-12-12T10:00:00.000Z', counts: { allow: 0, deny: 0, reconsider: 0, escalate: 0, 'hard-deny': 0, queued: 0 }, queued: [], escalated: [], digest: '# Away mode: T0\n' }
+  await a.call('post', { session: 'a', to: 'dm', since: 'T0', text: report.digest, report })
+  const post = h.slack.posts[1]
+  assert.equal(post.blocks[0].text.text, ':sunrise: Away mode ended')
+  const path = /full report: `(.+)`/.exec(post.blocks.at(-1).elements[0].text)?.[1]
+  assert.ok(path, JSON.stringify(post.blocks.at(-1)))
+  assert.equal(readFileSync(path, 'utf8'), report.digest)
+})
+
+// Owner report 2026-12-12: turning away mode on posted nothing; the root came only with the first message.
+test('a dm post with start posts only the period root, one time', async () => {
+  const h = await harness()
+  const a = await session(h, 'a', '/repo/shark-skills')
+  const started = await a.call('post', { session: 'a', to: 'dm', since: 'T5', text: 'start', start: true })
+  assert.deepEqual([started.ok, started.channel, started.thread], [true, 'DUOWNER', '1800000000.000001'])
+  assert.equal(h.slack.posts.length, 1)
+  assert.equal(h.slack.posts[0].blocks[0].text.text, ':crescent_moon: Away mode is on')
+  await a.call('post', { session: 'a', to: 'dm', since: 'T5', text: 'start', start: true })
+  assert.equal(h.slack.posts.length, 1)
 })

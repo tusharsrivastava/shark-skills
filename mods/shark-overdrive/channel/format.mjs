@@ -76,9 +76,6 @@ const when = (iso) => {
   return Number.isNaN(ms) ? escape(iso) : `<!date^${Math.floor(ms / 1000)}^{date_short_pretty} at {time}|${iso}>`
 }
 
-/** @param {string[]} texts */
-const fields = (texts) => ({ type: 'section', fields: texts.map((text) => ({ type: 'mrkdwn', text })) })
-
 /** @param {string} since @param {string} ended */
 const lengthOf = (since, ended) => {
   const minutes = Math.round((Date.parse(ended) - Date.parse(since)) / 60_000)
@@ -96,27 +93,27 @@ const lengthOf = (since, ended) => {
  */
 export function periodRootMessage(p) {
   const isStandby = p.period === 'standby'
-  const repo = p.repo ? [`*Repository*\n${escape(p.repo.split('/').filter(Boolean).at(-1) ?? p.repo)}`] : []
+  const repo = p.repo ? [`*${escape(p.repo.split('/').filter(Boolean).at(-1) ?? p.repo)}*`] : []
   return {
     text: isStandby ? `Standby since ${p.since}: messages` : `Away mode since ${p.since}: escalations`,
     blocks: [
       header(isStandby ? ':large_blue_circle: Standby is on' : ':crescent_moon: Away mode is on'),
-      fields([...repo, `*Since*\n${when(p.since)}`]),
+      section([...repo, `since ${when(p.since)}`].join('  ·  ')),
       section('Questions and calls that need you come as replies in *this thread*.'),
       context('Reply *yes* to allow a call one time  ·  write your answer to a question  ·  run `/shark-presence off` at the terminal to end'),
     ],
   }
 }
 
-const COUNT_NAMES = { allow: 'Allowed', deny: 'Denied', reconsider: 'Reconsidered', escalate: 'Escalated', 'hard-deny': 'Hard denied', queued: 'Queued' }
+const COUNT_NAMES = { allow: ':white_check_mark: # allowed', deny: ':no_entry: # denied', reconsider: ':repeat: # reconsidered', escalate: ':mega: # escalated', 'hard-deny': ':no_entry_sign: # hard denied', queued: ':hourglass: # queued' }
 
 /**
  * @typedef {{ at: string, tool: string, input: string, reason: string }} AwayCall
  * @param {string} title @param {AwayCall[]} calls
  */
 const callList = (title, calls) => {
+  if (calls.length === 0) return `*${title}:* N/A`
   const head = `*${title}*\n`
-  if (calls.length === 0) return `${head}N/A`
   const lines = calls.map((c) => cut(`• ${when(c.at)}  \`${escape(c.tool)}\`  \`${escape(c.input).replace(/`/g, "'")}\`\n    ${escape(c.reason.startsWith(PREFIX) ? c.reason.slice(PREFIX.length) : c.reason)}`, LIST_LINE_MAX))
   const kept = []
   let size = head.length
@@ -143,12 +140,11 @@ export function awayReportMessage(r) {
     text: `Away mode ended: ${r.counts.allow ?? 0} allowed, ${r.counts.queued ?? 0} queued, ${r.counts.escalate ?? 0} escalated.`,
     blocks: [
       header(':sunrise: Away mode ended'),
-      fields([`*Since*\n${since ? when(since) : 'not known'}`, `*Ended*\n${when(r.endedAt)}`, `*Length*\n${lengthOf(since, r.endedAt)}`]),
-      fields(Object.entries(COUNT_NAMES).map(([key, name]) => `*${name}*\n${r.counts[key] ?? 0}`)),
+      section(`${since ? when(since) : 'not known'} → ${when(r.endedAt)}  ·  ${lengthOf(since, r.endedAt)}`),
+      section(Object.entries(COUNT_NAMES).map(([key, name]) => name.replace('#', String(r.counts[key] ?? 0))).join('  ·  ')),
       { type: 'divider' },
       section(callList('Queued calls', r.queued)),
       section(callList('Escalated calls', r.escalated)),
-      context(':page_facing_up: The full report is attached as a Markdown file.'),
     ],
   }
 }

@@ -32,6 +32,14 @@ async function hostName($: Engine): Promise<string> {
 }
 
 /** Writes the routing file, probes the channel server, and sets the status word. Does nothing when the setting is off. */
+/** Opens the DM thread of the away period that just started, so that the owner sees its root at once. */
+async function openAwayThread($: Engine) {
+  const status = await awayStatus($)
+  if (status?.on !== true || status.since === undefined) return
+  const answer = await tell($, 'post', { to: 'dm', since: status.since, text: 'Away mode is on.', start: true })
+  if (!answer.ok) $.ui.log(`shark-overdrive: away thread not opened: ${answer.error}`, { to: 'debug' })
+}
+
 export async function startSlack($: Engine) {
   const config = slackConfig.value
   if (config === null || !config.slack) {
@@ -75,8 +83,10 @@ export const registerSlack = (on: On, config: SlackConfig) => {
   }).catch(($, e, next) => next(e))
 
   on('command.run', { command: PRESENCE_COMMAND }, async ($, e, next) => {
-    const since = e.args.trim() === 'off' ? (await awayStatus($))?.since : undefined
+    const word = e.args.trim().split(/\s+/)[0]
+    const since = word === 'off' ? (await awayStatus($))?.since : undefined
     const done = await next(e)
+    if (word === 'away') await openAwayThread($)
     const report = takeAwayReport()
     if (since !== undefined) await tell($, 'post', { to: 'dm', since, text: done.text, ...(report === null ? {} : { report }) })
     return done

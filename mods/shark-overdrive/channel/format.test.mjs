@@ -71,12 +71,11 @@ test('each text stays inside the Slack limits: 150 for a header, 3000 for a sect
 const SINCE = '2026-12-12T08:35:00.668Z'
 const at = (iso) => `<!date^${Math.floor(Date.parse(iso) / 1000)}^{date_short_pretty} at {time}|${iso}>`
 
-test('the away root keeps its text, and its blocks show the heading, the start time in the reader time zone, and the repository', () => {
+test('the away root keeps its text, and its blocks show the heading, then the repository and the start time in the reader time zone on one line', () => {
   const m = periodRootMessage({ since: SINCE, repo: '/Users/me/shark-skills' })
   assert.equal(m.text, `Away mode since ${SINCE}: escalations`)
   assert.equal(m.blocks[0].text.text, ':crescent_moon: Away mode is on')
-  const fields = m.blocks[1].fields.map((f) => f.text)
-  assert.deepEqual(fields, ['*Repository*\nshark-skills', `*Since*\n${at(SINCE)}`])
+  assert.equal(m.blocks[1].text.text, `*shark-skills*  ·  since ${at(SINCE)}`)
   assert.match(m.blocks.at(-1).elements[0].text, /Reply \*yes\* to allow a call one time/)
 })
 
@@ -84,7 +83,7 @@ test('the standby root keeps its text and says standby; a since that is not a da
   const m = periodRootMessage({ since: 'T1', period: 'standby' })
   assert.equal(m.text, 'Standby since T1: messages')
   assert.equal(m.blocks[0].text.text, ':large_blue_circle: Standby is on')
-  assert.deepEqual(m.blocks[1].fields.map((f) => f.text), ['*Since*\nT1'])
+  assert.equal(m.blocks[1].text.text, 'since T1')
 })
 
 const REPORT = {
@@ -96,20 +95,21 @@ const REPORT = {
   digest: '# Away mode: x\n',
 }
 
-test('the away report has a heading, the period with its length, and the six counts as fields', () => {
+// Owner review of the live report, 2026-12-12: the fields stacked into 18 lines in the narrow thread pane.
+test('the away report has a heading, the period with its length on one line, and the six counts on one line', () => {
   const m = awayReportMessage(REPORT)
   assert.equal(m.blocks[0].text.text, ':sunrise: Away mode ended')
-  assert.deepEqual(m.blocks[1].fields.map((f) => f.text), [`*Since*\n${at(SINCE)}`, `*Ended*\n${at(REPORT.endedAt)}`, '*Length*\n2 h 14 min'])
-  assert.deepEqual(m.blocks[2].fields.map((f) => f.text), ['*Allowed*\n3', '*Denied*\n1', '*Reconsidered*\n0', '*Escalated*\n1', '*Hard denied*\n1', '*Queued*\n2'])
+  assert.equal(m.blocks[1].text.text, `${at(SINCE)} → ${at(REPORT.endedAt)}  ·  2 h 14 min`)
+  assert.equal(m.blocks[2].text.text, ':white_check_mark: 3 allowed  ·  :no_entry: 1 denied  ·  :repeat: 0 reconsidered  ·  :mega: 1 escalated  ·  :no_entry_sign: 1 hard denied  ·  :hourglass: 2 queued')
+  assert.ok(m.blocks.every((b) => !b.fields), 'no field block')
   assert.match(m.text, /Away mode ended/)
 })
 
-test('the away report lists each call with its time, tool, input and reason; an empty list shows N/A', () => {
+test('the away report lists each call with its time, tool, input and reason; an empty list is one N/A line', () => {
   const m = awayReportMessage(REPORT)
   const sections = m.blocks.filter((b) => b.type === 'section' && b.text).map((b) => b.text.text)
   assert.ok(sections.includes(`*Queued calls*\n• ${at(REPORT.queued[0].at)}  \`Bash\`  \`git push origin next\`\n    push waits for the owner.`), sections.join('\n---\n'))
-  assert.ok(sections.includes('*Escalated calls*\nN/A'))
-  assert.match(m.blocks.at(-1).elements[0].text, /full report is attached/)
+  assert.ok(sections.includes('*Escalated calls:* N/A'))
 })
 
 test('the away report escapes the call text and keeps a long list inside the section limit', () => {

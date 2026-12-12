@@ -188,40 +188,43 @@ export async function startDaemon(options = {}) {
   }
 
   /**
-   * Uploads `content` as a file into a thread, with `text` as its comment. The bot token goes only to Slack's API, never to the upload URL.
-   * @param {string} channel @param {string} thread @param {string} text @param {string} name @param {string} content
+   * Uploads `content` as a file into a thread; the file's message is `message.blocks`, else `message.text`. The bot token goes only to Slack's API, never to the upload URL.
+   * @param {string} channel @param {string} thread @param {{ text: string, blocks?: unknown[] }} message @param {string} name @param {string} content
    */
-  async function uploadFile(channel, thread, text, name, content) {
+  async function uploadFile(channel, thread, message, name, content) {
     const bytes = Buffer.from(content, 'utf8')
     const target = await api('files.getUploadURLExternal', 'bot', { filename: name, length: bytes.length }, 'FORM')
     const sent = await fetch(target.upload_url, { method: 'POST', body: bytes })
     if (!sent.ok) throw new OpError('slack', `upload: ${sent.status}`)
-    await api('files.completeUploadExternal', 'bot', { files: [{ id: target.file_id, title: name }], channel_id: channel, thread_ts: thread, initial_comment: text.slice(0, TEXT_MAX) })
+    await api('files.completeUploadExternal', 'bot', { files: [{ id: target.file_id, title: name }], channel_id: channel, thread_ts: thread, ...(message.blocks ? { blocks: JSON.stringify(message.blocks) } : { initial_comment: message.text.slice(0, TEXT_MAX) }) })
     return /** @type {string} */ (target.file_id)
   }
 
   /**
-   * Posts `text` with the full answer as a file. The answer is kept in the home folder first; when the upload fails, the message goes out with that path.
-   * @param {string} channel @param {string | undefined} thread @param {string} text @param {string} label @param {string} content
+   * Posts a message with the full answer as a file. The answer is kept in the home folder first; when the upload fails, the message goes out with that path.
+   * @param {string} channel @param {string | undefined} thread @param {{ text: string, blocks?: unknown[] }} message The text, and the Block Kit blocks that replace it when given.
+   * @param {string} label @param {string} content
    */
-  async function postWithAttachment(channel, thread, text, label, content) {
+  async function postWithAttachment(channel, thread, message, label, content) {
     const name = `answer-${label.replace(/[^\w.-]/g, '_')}-${now()}.md`
     const path = join(home, name)
     writeFileSync(path, content, { mode: 0o600 })
     try {
       if (!thread) throw new OpError('bad-args', 'an attachment needs a thread')
-      const file = await uploadFile(channel, thread, text, name, content)
+      const file = await uploadFile(channel, thread, message, name, content)
       log('slack.upload', { channel, thread, file, name })
       return { channel, file }
     } catch (err) {
       log('slack.upload_failed', { channel, thread, error: String(err), path })
+      const { text, blocks } = message
+      if (blocks) return postMessage(channel, thread, text, [...blocks, { type: 'context', elements: [{ type: 'mrkdwn', text: `:page_facing_up: The upload failed; full report: \`${path}\`` }] }])
       return postMessage(channel, thread, `${text}\n(full text: ${path})`)
     }
   }
 
   /** @param {string} channel @param {string | undefined} thread @param {string} text @param {string | undefined} label @param {string | undefined} attachment */
   const deliver = (channel, thread, text, label, attachment) =>
-    attachment ? postWithAttachment(channel, thread, text, label ?? 'thread', attachment) : postMessage(channel, thread, text)
+    attachment ? postWithAttachment(channel, thread, { text }, label ?? 'thread', attachment) : postMessage(channel, thread, text)
 
   /** @param {string | undefined} channel @param {string | undefined} thread @param {string} text @param {unknown[]} [blocks] */
   async function postQuietly(channel, thread, text, blocks) {
@@ -482,12 +485,11 @@ export async function startDaemon(options = {}) {
     threads.periodThread(store, { since, channel: root.channel, thread: root.ts })
   }
 
-  /** Posts the away report blocks in the period thread, then its Markdown digest as a file. @param {{ channel: string, thread: string }} period @param {any} report */
+  /** Uploads the Markdown digest into the period thread as one message whose body is the away report blocks. @param {{ channel: string, thread: string }} period @param {any} report */
   async function postReport(period, report) {
     const message = awayReportMessage(report)
-    const posted = await postMessage(period.channel, period.thread, message.text, message.blocks)
-    if (typeof report.digest === 'string' && report.digest !== '') await postWithAttachment(period.channel, period.thread, 'The full away report', 'away-report', report.digest)
-    return posted
+    if (typeof report.digest !== 'string' || report.digest === '') return postMessage(period.channel, period.thread, message.text, message.blocks)
+    return postWithAttachment(period.channel, period.thread, message, 'away-report', report.digest)
   }
 
   /** @param {any} m */
@@ -585,6 +587,7 @@ export async function startDaemon(options = {}) {
       if (m.to === 'dm' && m.since) {
         await ensurePeriodThread(m.since, channel, m.period === 'standby' ? 'standby' : undefined, sessions.get(m.session)?.repo)
         const period = threads.periodThread(store, { since: m.since })
+        if (m.start) return { channel: period.channel, thread: period.thread }
         if (m.report) return postReport(period, m.report)
         return deliver(period.channel, period.thread, m.text, m.since, m.attachment)
       }
