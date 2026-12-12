@@ -747,6 +747,19 @@ test('G10 daemon a refused completion also posts the message with the local path
   assert.match(h.slack.posts[0].text, /^the summary\n\(full text: .+\)$/)
 })
 
+// Review N1 (2026-12-12): a post with an attachment and no period thread dropped the attachment and answered ok.
+for (const [name, args] of [['a channel', { to: 'C1' }], ['the dm without since', { to: 'dm' }]]) {
+  test(`N1 daemon a post to ${name} with an attachment keeps the answer and posts its local path`, async () => {
+    const h = await harness()
+    const a = await session(h, 'a')
+    assert.equal((await a.call('post', { session: 'a', ...args, text: 'the summary', attachment: ANSWER })).ok, true)
+    const post = h.slack.posts.at(-1)
+    const path = /\(full text: (.+)\)$/.exec(post.text)?.[1]
+    assert.ok(path, post.text)
+    assert.equal(readFileSync(path, 'utf8'), ANSWER)
+  })
+}
+
 test('B19 daemon reply without an attachment posts text as before', async () => {
   const h = await harness()
   const a = await session(h, 'a')

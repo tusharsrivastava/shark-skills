@@ -578,7 +578,7 @@ export async function startDaemon(options = {}) {
         const period = threads.periodThread(store, { since: m.since })
         return deliver(period.channel, period.thread, m.text, m.since, m.attachment)
       }
-      return postMessage(channel, undefined, m.text)
+      return deliver(channel, undefined, m.text, 'post', m.attachment)
     },
     escalate,
     grant(m) {
