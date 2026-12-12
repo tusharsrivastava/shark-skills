@@ -6,7 +6,7 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { codeWatch } from './code-watch.mjs'
-import { awayReportMessage, escalationMessage, escalationReplyMessage, periodRootMessage, requestMessage } from './format.mjs'
+import { attachmentName, awayReportMessage, escalationMessage, escalationReplyMessage, periodRootMessage, requestMessage } from './format.mjs'
 
 export { NO_WORKER_NOTICE } from './format.mjs'
 
@@ -252,11 +252,12 @@ export async function startDaemon(options = {}) {
   /**
    * Posts a message with the full answer as a file. The answer is kept in the home folder first; when the upload fails, the message goes out with that path.
    * @param {string} channel @param {string | undefined} thread @param {{ text: string, blocks?: unknown[] }} message The text, and the Block Kit blocks that replace it when given.
-   * @param {string} label @param {string} content
+   * @param {string} content @param {string} [label] The first word of the file name. Default `answer`.
    */
-  async function postWithAttachment(channel, thread, message, label, content) {
-    const name = `answer-${label.replace(/[^\w.-]/g, '_')}-${now()}.md`
-    const path = join(home, name)
+  async function postWithAttachment(channel, thread, message, content, label) {
+    const request = Object.values(threads.fold(store).requests).find((r) => r.channel === channel && r.thread === thread)?.id
+    const name = attachmentName({ request, label, at: now() })
+    const path = join(home, `${now()}-${name}`)
     writeFileSync(path, content, { mode: 0o600 })
     try {
       if (!thread) throw new OpError('bad-args', 'an attachment needs a thread')
@@ -271,9 +272,9 @@ export async function startDaemon(options = {}) {
     }
   }
 
-  /** @param {string} channel @param {string | undefined} thread @param {string} text @param {string | undefined} label @param {string | undefined} attachment */
-  const deliver = (channel, thread, text, label, attachment) =>
-    attachment ? postWithAttachment(channel, thread, { text }, label ?? 'thread', attachment) : postMessage(channel, thread, text)
+  /** @param {string} channel @param {string | undefined} thread @param {string} text @param {string | undefined} attachment */
+  const deliver = (channel, thread, text, attachment) =>
+    attachment ? postWithAttachment(channel, thread, { text }, attachment) : postMessage(channel, thread, text)
 
   /** @param {string | undefined} channel @param {string | undefined} thread @param {{ text: string, blocks?: unknown[] }} message */
   async function postQuietly(channel, thread, message) {
@@ -542,7 +543,7 @@ export async function startDaemon(options = {}) {
   async function postReport(period, report) {
     const message = awayReportMessage(report)
     if (typeof report.digest !== 'string' || report.digest === '') return postMessage(period.channel, period.thread, message.text, message.blocks)
-    return postWithAttachment(period.channel, period.thread, message, 'away-report', report.digest)
+    return postWithAttachment(period.channel, period.thread, message, report.digest, 'away-report')
   }
 
   /** @param {any} m */
@@ -631,7 +632,7 @@ export async function startDaemon(options = {}) {
     request: (m) => ({ request: requestOf(m.id) ?? null }),
     triaged,
     async reply(m) {
-      const posted = await deliver(m.channel, m.thread, m.text, m.thread, m.attachment)
+      const posted = await deliver(m.channel, m.thread, m.text, m.attachment)
       return 'ts' in posted ? { ts: posted.ts } : { file: posted.file }
     },
     async post(m) {
@@ -642,9 +643,9 @@ export async function startDaemon(options = {}) {
         const period = threads.periodThread(store, { since: m.since })
         if (m.start) return { channel: period.channel, thread: period.thread }
         if (m.report) return postReport(period, m.report)
-        return deliver(period.channel, period.thread, m.text, m.since, m.attachment)
+        return deliver(period.channel, period.thread, m.text, m.attachment)
       }
-      return deliver(channel, undefined, m.text, 'post', m.attachment)
+      return deliver(channel, undefined, m.text, m.attachment)
     },
     escalate,
     grant(m) {

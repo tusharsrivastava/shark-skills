@@ -67,6 +67,20 @@ export function escalationMessage(e) {
   }
 }
 
+/**
+ * Gives the name of an attached file, as its Slack card shows it.
+ *
+ * @param {{ request?: string, label?: string, at: number }} f - The request of the thread, the first word of the name, and the time in ms.
+ * @returns The name with the request and the local time, or with the local date and time when there is no request.
+ * @example attachmentName({ request: 'R-1', at }) // 'answer-R-1-0905.md'
+ */
+export function attachmentName({ request, label = 'answer', at }) {
+  const d = new Date(at)
+  const two = (/** @type {number} */ n) => String(n).padStart(2, '0')
+  const subject = request ?? `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`
+  return `${label}-${subject}-${two(d.getHours())}${two(d.getMinutes())}.md`
+}
+
 export const NO_WORKER_NOTICE = 'No active worker is available to pick it up right away; it will be picked up soon.'
 
 /** @param {string[]} users */

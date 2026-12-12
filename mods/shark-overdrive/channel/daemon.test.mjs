@@ -948,3 +948,27 @@ test('T-20261212-1332 an answer to a question is confirmed; a reply that belongs
   await new Promise((r) => setTimeout(r, 80))
   assert.equal(h.slack.posts.length, posted)
 })
+
+test('D-20261212-14dd a file in a request thread carries the request id, and a DM file the date', async () => {
+  const h = await harness()
+  const a = await session(h, 'a')
+  const request = await triagedPost(h, a, '1700000061.000001')
+  await a.call('reply', { session: 'a', channel: 'C1', thread: '1700000061.000001', text: 's', attachment: ANSWER })
+  await a.call('post', { session: 'a', to: 'dm', since: 'T0', text: 's', attachment: ANSWER })
+  const titles = h.slack.completes.map((c) => c.files[0].title)
+  assert.match(titles[0], new RegExp(`^answer-${request}-\\d{4}\\.md$`))
+  assert.match(titles[1], /^answer-\d{4}-\d{2}-\d{2}-\d{4}\.md$/)
+})
+
+test('two answers of one thread in the same minute keep both local copies', async () => {
+  const h = await harness()
+  const a = await session(h, 'a')
+  h.slack.refused.add('files.completeUploadExternal')
+  const paths = []
+  for (const attachment of ['first', 'second']) {
+    await a.call('reply', { session: 'a', channel: 'C1', thread: '1.1', text: 's', attachment })
+    paths.push(/\(full text: (.+)\)$/.exec(h.slack.posts.at(-1).text)?.[1])
+    h.clock.t += 1
+  }
+  assert.deepEqual(paths.map((p) => readFileSync(/** @type {string} */ (p), 'utf8')), ['first', 'second'])
+})

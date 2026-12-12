@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
-import { awayReportMessage, escalationMessage, escalationReplyMessage, periodRootMessage, requestMessage } from './format.mjs'
+import { attachmentName, awayReportMessage, escalationMessage, escalationReplyMessage, periodRootMessage, requestMessage } from './format.mjs'
 
 // Task T-20261211-1146: an escalation showed the raw JSON of the call (live, E-mxjh8kse in the thread of R-mxjeyi9y).
 const QUESTION = {
@@ -171,4 +171,12 @@ test('a triage with no estimate and no reason, which its tool allows, still give
   const asked = requestMessage.triaged({ request: 'R-1', kind: 'bug', approvers: ['U1'] })
   assert.equal(mrkdwnOf(asked)[0], ':inbox_tray: *New request triaged*  ·  bug, estimate *?*')
   assert.deepEqual(mrkdwnOf(requestMessage.denied({ denial: 'not safe' })), [':no_entry: *Denied:* not safe.'])
+})
+
+// Decision D-20261212-14dd: the file card showed answer-1797064196.763879-1797064469111.md.
+test('an attached file is named after its request and the local time, else after the local date and time', () => {
+  const at = new Date(2026, 11, 2, 9, 5, 59).getTime()
+  assert.equal(attachmentName({ request: 'R-mxjeyi9y', at }), 'answer-R-mxjeyi9y-0905.md')
+  assert.equal(attachmentName({ at }), 'answer-2026-12-02-0905.md')
+  assert.equal(attachmentName({ label: 'away-report', at }), 'away-report-2026-12-02-0905.md')
 })
