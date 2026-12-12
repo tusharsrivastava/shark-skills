@@ -301,6 +301,16 @@ describe("gate runner: logs, output and the summary", () => {
   });
 });
 
+/** Runs a gate whose step 2 sleeps, with a longer limit on each try until step 2 starts before the limit: a busy machine can use a short limit up in step 1. */
+function cutInStep2(files = {}) {
+  for (const minutes of ["0.05", "0.2", "0.8"]) {
+    const dir = repo({ "gate:fast": spans("node --test a.test.mjs", "node sleeper.mjs") }, files);
+    const r = gate(dir, ["fast", "--timeout", minutes]);
+    if (existsSync(join(dir, "pid"))) return { dir, r };
+  }
+  throw new Error("step 2 did not start in 48 s");
+}
+
 describe("gate runner: guards", () => {
   test("gate runner: a step that ran while the code changed is not recorded", () => {
     const dir = repo({ "gate:fast": "`node edit.mjs`" }, { "edit.mjs": 'import { writeFileSync } from "node:fs";\nwriteFileSync("x.mjs", "export const x = 1;\\n");\n' });
@@ -311,8 +321,7 @@ describe("gate runner: guards", () => {
   });
 
   test("gate runner: a timeout ends the group and records nothing for the step", () => {
-    const dir = repo({ "gate:fast": spans("node --test a.test.mjs", "node sleeper.mjs") });
-    const r = gate(dir, ["fast", "--timeout", "0.05"]);
+    const { dir, r } = cutInStep2();
     assert.equal(r.status, 124, r.stdout + r.stderr);
     assert.match(r.stdout, /owner's OK/);
     assert.match(r.stdout, /step 2: timed out after/);
