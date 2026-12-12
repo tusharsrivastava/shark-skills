@@ -836,3 +836,43 @@ test('a sweep after the machine slept keeps each session and gives it a fresh gr
   h.daemon.sweep()
   assert.equal((await a.call('heartbeat', { session: 'a' })).error, 'unknown-session')
 })
+
+// Task T-20261212-4821: the daemon kept the old code after a reload, while sessions were registered.
+test('T-20261212-4821 a daemon whose files changed restarts itself, also with a registered session', async () => {
+  let build = 'a'
+  const h = await harness({ readBuild: () => build })
+  await session(h, 's1')
+  build = 'b'
+  h.daemon.sweep()
+  assert.equal(h.exits.restart, 0)
+  h.daemon.sweep()
+  await until(() => h.exits.exit === 1, 'self restart')
+  assert.equal(h.exits.restart, 1)
+  assert.equal(existsSync(h.daemon.sock), false)
+})
+
+test('T-20261212-4821 a request in work holds the restart until it is done, so its approval is kept', async () => {
+  let build = 'a'
+  const h = await harness({ readBuild: () => build })
+  const a = await session(h, 'a')
+  const request = await triagedPost(h, a, '1700000031.000001')
+  h.slack.message({ channel: 'C1', user: 'U1', text: 'approved', thread_ts: '1700000031.000001', ts: nextTs() })
+  await until(() => threads.fold(h.daemon.store).requests[request].state === 'working', 'claimed')
+  build = 'b'
+  for (let i = 0; i < 3; i++) h.daemon.sweep()
+  await new Promise((r) => setTimeout(r, 50))
+  assert.deepEqual(h.exits, { exit: 0, restart: 0 })
+  assert.equal((await a.call('done', { session: 'a', request, summary: 'ok' })).ok, true)
+  h.daemon.sweep()
+  await until(() => h.exits.restart === 1, 'restart after the work')
+})
+
+test('T-20261212-4821 a client of a higher version makes the daemon leave without a new process of its own', async () => {
+  const h = await harness({ readBuild: () => 'a', version: '0.7.0' })
+  const c = await client(h.daemon.sock)
+  const hello = await c.call('hello', { protocol: PROTOCOL, session: 's1', repo: '/repo/one', pid: 1, version: '0.8.0' })
+  assert.deepEqual([hello.ok, hello.daemon], [true, '0.7.0'])
+  h.daemon.sweep()
+  await until(() => h.exits.exit === 1, 'exit')
+  assert.equal(h.exits.restart, 0)
+})

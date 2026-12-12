@@ -7,6 +7,7 @@ import { connect } from 'node:net'
 import { dirname, join, resolve } from 'node:path'
 import { createInterface } from 'node:readline'
 import { fileURLToPath } from 'node:url'
+import { pluginVersion } from './code-watch.mjs'
 import { PROTOCOL, TEXT_MAX, slackHome } from './daemon.mjs'
 
 export const HEARTBEAT_MS = 30_000
@@ -138,6 +139,7 @@ export function serveChannel({ input, output, env = process.env, cwd = process.c
   let connecting = null
   let lastError = 'not connected'
   let role = 'client'
+  let reconnectedAt = 0
 
   const send = (message) => output.write(`${JSON.stringify({ jsonrpc: '2.0', ...message })}\n`)
   const notify = (params) => send({ method: 'notifications/claude/channel', params })
@@ -190,7 +192,9 @@ export function serveChannel({ input, output, env = process.env, cwd = process.c
     })
     const lost = () => {
       for (const settle of state.pending.values()) settle({ ok: false, error: 'daemon-down', message: 'the daemon closed the socket' })
-      if (link === state) link = null
+      if (link !== state) return
+      link = null
+      reconnectOnce()
     }
     conn.on('close', lost)
     conn.on('error', lost)
@@ -221,7 +225,7 @@ export function serveChannel({ input, output, env = process.env, cwd = process.c
       return
     }
     link = attach(conn)
-    const hello = await ask('hello', { protocol: PROTOCOL, session: sessionId, repo: repoFor(cwd, routing.channels), pid: process.pid, role, routing: { owner: routing.owner, channels: routing.channels, allow: routing.allow, approvers: routing.approvers, parallel: routing.parallel } })
+    const hello = await ask('hello', { protocol: PROTOCOL, session: sessionId, repo: repoFor(cwd, routing.channels), pid: process.pid, role, version: env.SHARK_SLACK_DAEMON ? undefined : pluginVersion(), routing: { owner: routing.owner, channels: routing.channels, allow: routing.allow, approvers: routing.approvers, parallel: routing.parallel } })
     if (!hello.ok) {
       lastError = `hello refused: ${hello.error}`
       conn.destroy()
@@ -241,6 +245,13 @@ export function serveChannel({ input, output, env = process.env, cwd = process.c
     if (answer.ok || answer.error !== 'unknown-session' || !link) return
     link.conn.destroy()
     link = null
+  }
+
+  /** Registers again at once after a lost link, at most one time in each heartbeat period; the beats do the rest. */
+  function reconnectOnce() {
+    if (Date.now() - reconnectedAt < heartbeatMs) return
+    reconnectedAt = Date.now()
+    void ensureLink()
   }
 
   function ensureLink() {

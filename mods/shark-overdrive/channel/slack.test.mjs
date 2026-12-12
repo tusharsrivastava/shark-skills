@@ -92,6 +92,31 @@ describe('slack channel server', () => {
     assert.equal(daemon.got.filter((m) => m.op === 'hello').length, 2)
   })
 
+  // Task T-20261212-4821: after a daemon restart the server waited for its next beat, so a daemon of older code could come back first.
+  test('it names its plugin version in hello, and registers again at once when the daemon goes away', async () => {
+    const home = freshHome()
+    const daemon = await fakeDaemon(home)
+    const s = startServer({ SHARK_SLACK_HOME: home, ...ON }, { heartbeatMs: 60_000 })
+    await s.server.ready()
+    const hellos = () => daemon.got.filter((m) => m.op === 'hello')
+    assert.match(hellos()[0].version, /^\d+\.\d+\.\d+$/)
+    daemon.conns.forEach((c) => c.destroy())
+    for (let i = 0; i < 80 && hellos().length < 2; i++) await new Promise((r) => setTimeout(r, 25))
+    assert.equal(hellos().length, 2)
+  })
+
+  test('a daemon that drops each link gets one quick try in each heartbeat period', async () => {
+    const home = freshHome()
+    const daemon = await fakeDaemon(home)
+    const s = startServer({ SHARK_SLACK_HOME: home, ...ON }, { heartbeatMs: 60_000 })
+    await s.server.ready()
+    for (let i = 0; i < 20; i++) {
+      daemon.conns.forEach((c) => c.destroy())
+      await new Promise((r) => setTimeout(r, 25))
+    }
+    assert.equal(daemon.got.filter((m) => m.op === 'hello').length, 2)
+  })
+
   test('it registers with the routing of the settings, beats, and says bye at stdin close', async () => {
     const home = freshHome()
     const daemon = await fakeDaemon(home)

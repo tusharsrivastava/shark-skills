@@ -5,10 +5,10 @@ import { connect, createServer } from 'node:net'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
+import { codeWatch } from './code-watch.mjs'
 import { awayReportMessage, escalationMessage, periodRootMessage } from './format.mjs'
 
 export const PROTOCOL = 1
-export const VERSION = '0.1.0'
 export const HEARTBEAT_DEAD_MS = 90_000
 export const IDLE_EXIT_MS = 12 * 60 * 60 * 1000
 export const TEXT_MAX = 3500
@@ -104,6 +104,7 @@ async function withDefaults(options) {
     WebSocketImpl: options.WebSocketImpl ?? WebSocket,
     now: options.now ?? Date.now,
     slept: sleepDetector(options.now, options.monotonic),
+    code: codeWatch(options.readBuild, options.version),
     sweepMs: options.sweepMs ?? 5_000,
     idleExitMs: options.idleExitMs ?? IDLE_EXIT_MS,
     onExit: options.onExit ?? (() => process.exit(0)),
@@ -133,6 +134,18 @@ function createLogger(logPath, now, secrets) {
   }
 }
 
+/**
+ * Tells whether a request is in work: a restart sends such a request back to its approver.
+ *
+ * @param {{ requests: Record<string, { state: string }> }} state - The state from `threads.fold`.
+ */
+const hasWork = (state) => Object.values(state.requests).some((r) => r.state === 'working')
+
+/** Starts a fresh daemon process from this file. */
+function spawnSelf() {
+  spawn(process.execPath, [fileURLToPath(import.meta.url)], { detached: true, stdio: 'ignore', env: process.env }).unref()
+}
+
 /** @param {import('node:net').Server} server @param {string} sockPath */
 function listenOn(server, sockPath) {
   return new Promise((resolve, reject) => {
@@ -153,7 +166,9 @@ function listenOn(server, sockPath) {
  * @param {any} [options.threads] - The thread service module (contract section 3).
  * @param {() => number} [options.now] - The clock in milliseconds.
  * @param {() => number} [options.monotonic] - The monotonic clock in ms, which stops while the machine sleeps. Default `performance.now`.
- * @param {number} [options.sweepMs] - The interval of the dead-session and idle check.
+ * @param {() => string} [options.readBuild] - Gives the build of the daemon files on disk. Default: the build of this folder.
+ * @param {string} [options.version] - The plugin version of the daemon. Default: the version of `plugin.json`.
+ * @param {number} [options.sweepMs] - The interval of the dead-session, idle and old-code check.
  * @param {number} [options.idleExitMs] - The idle time without a session before the daemon exits.
  * @param {number} [options.reconnectMs] - The first reconnect delay. It doubles up to 30 s.
  * @param {() => void} [options.onExit] - Called after the daemon stopped by itself.
@@ -162,7 +177,7 @@ function listenOn(server, sockPath) {
  * @throws An `already-running` error when a live daemon holds the socket.
  */
 export async function startDaemon(options = {}) {
-  const { home, slackBase, readToken, WebSocketImpl, now, slept, sweepMs, idleExitMs, onExit, threads } = await withDefaults(options)
+  const { home, slackBase, readToken, WebSocketImpl, now, slept, code, sweepMs, idleExitMs, onExit, threads } = await withDefaults(options)
   /** @type {Routing} */
   let helloRouting = { channels: {}, owner: '', allow: [], approvers: [] }
   const getRouting = options.getRouting ?? (() => helloRouting)
@@ -482,7 +497,7 @@ export async function startDaemon(options = {}) {
       const socket = new WebSocketImpl(url)
       ws = socket
       socket.addEventListener('message', (e) => {
-        onEnvelope(String(e.data)).catch((err) => log('slack.envelope_failed', { error: String(err) }))
+        code.track(onEnvelope(String(e.data))).catch((err) => log('slack.envelope_failed', { error: String(err) }))
       })
       socket.addEventListener('close', () => {
         log('slack.closed')
@@ -566,7 +581,7 @@ export async function startDaemon(options = {}) {
     hello(m, conn) {
       if (m.protocol !== PROTOCOL) {
         log('session.version_refused', { session: m.session, protocol: m.protocol })
-        if (!sessions.size) setImmediate(() => void restartSelf())
+        if (!sessions.size) setImmediate(() => void (sessions.size || restartSelf('protocol')))
         throw new OpError('version', `daemon speaks protocol ${PROTOCOL}, client speaks ${m.protocol}`)
       }
       if (m.routing) helloRouting = { channels: m.routing.channels ?? {}, owner: m.routing.owner ?? '', allow: m.routing.allow ?? [], approvers: m.routing.approvers ?? [], parallel: m.routing.parallel }
@@ -575,7 +590,7 @@ export async function startDaemon(options = {}) {
       threads.register(store, { session: m.session, repo: m.repo, pid: m.pid })
       log('session.register', { session: m.session, repo: m.repo, pid: m.pid, role: sessions.get(m.session)?.role })
       setImmediate(() => pushWaitingPosts(m.session))
-      return { daemon: VERSION }
+      return { daemon: code.greet(m.version) }
     },
     role(m) {
       const role = roleOf(m.role)
@@ -673,7 +688,7 @@ export async function startDaemon(options = {}) {
         } catch {
           msg = { op: '<bad-json>' }
         }
-        void dispatch(conn, msg)
+        void code.track(dispatch(conn, msg))
       }
     })
     conn.on('close', () => conns.delete(conn))
@@ -683,6 +698,8 @@ export async function startDaemon(options = {}) {
   // ---- Lifecycle ---------------------------------------------------------
 
   function sweep() {
+    const why = code.due()
+    if (why && !hasWork(threads.fold(store))) return void restartSelf(why)
     if (graceAfterSleep(sessions, slept())) log('daemon.woke')
     for (const [id, s] of sessions) {
       if (now() - s.lastSeen <= HEARTBEAT_DEAD_MS) continue
@@ -715,12 +732,11 @@ export async function startDaemon(options = {}) {
     log('daemon.stop')
   }
 
-  async function restartSelf() {
-    if (sessions.size) return
-    log('daemon.restart')
+  /** @param {'protocol' | 'files' | 'client'} why `client`: the newer client starts the daemon of its own code. */
+  async function restartSelf(why) {
+    log('daemon.restart', { why })
     await stop()
-    if (options.restart) options.restart()
-    else spawn(process.execPath, [fileURLToPath(import.meta.url)], { detached: true, stdio: 'ignore', env: process.env }).unref()
+    if (why !== 'client') (options.restart ?? spawnSelf)()
     onExit()
   }
 
@@ -729,7 +745,7 @@ export async function startDaemon(options = {}) {
   await listenOn(server, sockPath)
   chmodSync(sockPath, 0o600)
   const sweepTimer = setInterval(sweep, sweepMs)
-  log('daemon.start', { sock: sockPath, version: VERSION })
+  log('daemon.start', { sock: sockPath, version: code.version })
   for (const r of recovered.reverted) void postQuietly(r.channel, r.thread, 'Session restarted; approve again to continue.')
   void connectSlack()
 
