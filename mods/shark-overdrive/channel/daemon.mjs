@@ -5,6 +5,7 @@ import { connect, createServer } from 'node:net'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
+import { escalationMessage } from './format.mjs'
 
 export const PROTOCOL = 1
 export const VERSION = '0.1.0'
@@ -178,18 +179,18 @@ export async function startDaemon(options = {}) {
     return text.slice(0, TEXT_MAX - tail.length) + tail
   }
 
-  /** @param {string} channel @param {string | undefined} thread @param {string} text */
-  async function postMessage(channel, thread, text) {
-    const body = await api('chat.postMessage', 'bot', { channel, text: cutText(text), ...(thread ? { thread_ts: thread } : {}) })
+  /** @param {string} channel @param {string | undefined} thread @param {string} text @param {unknown[]} [blocks] Block Kit blocks; `text` is then the notification text. */
+  async function postMessage(channel, thread, text, blocks) {
+    const body = await api('chat.postMessage', 'bot', { channel, text: cutText(text), ...(thread ? { thread_ts: thread } : {}), ...(blocks ? { blocks } : {}) })
     log('slack.post', { channel, thread, ts: body.ts, text })
     return { channel: /** @type {string} */ (body.channel ?? channel), ts: /** @type {string} */ (body.ts) }
   }
 
-  /** @param {string | undefined} channel @param {string | undefined} thread @param {string} text */
-  async function postQuietly(channel, thread, text) {
+  /** @param {string | undefined} channel @param {string | undefined} thread @param {string} text @param {unknown[]} [blocks] */
+  async function postQuietly(channel, thread, text, blocks) {
     if (!channel) return
     try {
-      await postMessage(channel, thread, text)
+      await postMessage(channel, thread, text, blocks)
     } catch (err) {
       log('slack.post_failed', { channel, error: String(err) })
     }
@@ -453,9 +454,8 @@ export async function startDaemon(options = {}) {
     const { op: _op, id: _id, ...call } = m
     const result = threads.escalate(store, call)
     if (!result.reused) {
-      const input = JSON.stringify(m.input).slice(0, 300)
-      const ending = m.kind === 'question' ? 'Reply with your answer.' : 'Reply "yes" to allow this call one time.'
-      await postQuietly(result.channel, result.thread, `Escalation ${result.escalation}: ${m.tool} ${input}\n${m.reason}\n${ending}`)
+      const message = escalationMessage({ ...m, escalation: result.escalation })
+      await postQuietly(result.channel, result.thread, message.text, message.blocks)
     }
     return { escalation: result.escalation }
   }

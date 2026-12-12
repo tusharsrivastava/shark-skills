@@ -430,6 +430,18 @@ test('away escalations share one DM thread and a request escalation uses the req
   assert.equal(h.slack.posts.at(-1)?.thread_ts, '1700000007.000001')
 })
 
+// Task T-20261211-1146: the escalation post carries Block Kit blocks, and its text has no raw JSON of the call.
+test('T-20261211-1146 an escalation is posted with blocks and no raw JSON', async () => {
+  const h = await harness()
+  const a = await session(h, 'a')
+  const input = { questions: [{ question: 'Which store?', options: [{ label: 'Postgres' }, { label: 'SQLite' }] }] }
+  await a.call('escalate', { session: 'a', kind: 'question', tool: 'AskUserQuestion', input, reason: 'The agent asks: Which store?', since: 'T0' })
+  const post = h.slack.posts.at(-1)
+  assert.equal(post.blocks[0].type, 'header')
+  assert.doesNotMatch(post.text, /\{"questions"/)
+  assert.match(post.text, /Which store\?/)
+})
+
 test('owner yes gives a one-time grant for the same call only', async () => {
   const h = await harness()
   const a = await session(h, 'a')
