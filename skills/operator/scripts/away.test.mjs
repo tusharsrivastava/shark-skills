@@ -329,6 +329,24 @@ describe("log and digest", () => {
     assert.ok(r.out.includes("curl escalated.example"));
   });
 
+  test("off --json gives the period, the counts, the queued and escalated calls, and the same digest", () => {
+    const dir = repo();
+    const on = json(dir, ["on"]);
+    away(dir, ["log"], entry({ verdict: "hard-deny", by: "rule", queued: true, tool: "Bash", input: "git push", reason: "Away mode is on: push waits for the owner" }));
+    away(dir, ["log"], entry({ verdict: "escalate", queued: true, input: "curl escalated.example", reason: "Away mode is on: escalated" }));
+    away(dir, ["log"], entry({ verdict: "allow", input: "ls" }));
+    const r = json(dir, ["off", "--json"]);
+    assert.equal(r.since, on.since);
+    assert.match(r.endedAt, /^\d{4}-\d{2}-\d{2}T/);
+    assert.deepEqual(r.counts, { allow: 1, deny: 0, reconsider: 0, escalate: 1, "hard-deny": 1, queued: 2 });
+    assert.deepEqual(r.queued.map((e) => [e.tool, e.input, e.reason]), [["Bash", "git push", "Away mode is on: push waits for the owner"], ["Bash", "curl escalated.example", "Away mode is on: escalated"]]);
+    assert.deepEqual(r.escalated.map((e) => e.input), ["curl escalated.example"]);
+    assert.ok(typeof r.queued[0].at === "string");
+    assert.match(r.digest, /^# Away mode: /);
+    assert.match(r.digest, /- hard-deny: 1/);
+    assert.equal(json(dir, ["status", "--json"]).on, false);
+  });
+
   test("a digest without escalations says None under Escalated calls", () => {
     const dir = repo();
     json(dir, ["on"]);

@@ -5,7 +5,8 @@
 // `.shark/local/away/<session>.log.jsonl` (append-only, gitignored). Another session of the same repository is not away.
 //
 //   away.mjs on [--until <ISO time>]   turn away mode on; print {"on":true,"since","until"?}
-//   away.mjs off                       turn it off; print the Markdown digest of the period
+//   away.mjs off [--json]              turn it off; print the Markdown digest of the period, or with --json
+//                                      {"since"?,"endedAt","counts","queued","escalated","digest"}
 //   away.mjs status [--json]           print {"on","since"?,"until"?,"counts":{allow,deny,reconsider,escalate,hard-deny,queued}}
 //   away.mjs check --json              stdin {"tool","input"}; print {"hard":true,"reason"} or {"hard":false}
 //   away.mjs log                       stdin: one log entry (JSON); append it to the log
@@ -278,10 +279,28 @@ function digestOf(since, entries) {
 
 /** Turns away mode off for one session and returns the Markdown digest of the period. */
 export function turnOff(root, session, now = new Date()) {
+  return turnOffReport(root, session, now).digest;
+}
+
+/**
+ * Turns away mode off and gives the report of the period.
+ *
+ * @returns `{ since?, endedAt, counts, queued, escalated, digest }`: each call is `{ at, tool, input, reason }`; `digest` is the Markdown that `off` prints.
+ */
+export function turnOffReport(root, session, now = new Date()) {
   const { since } = readState(root, session, now.getTime());
-  const digest = digestOf(since, since ? entriesOf(root, session, since) : []);
-  writeState(root, session, { on: false, ...(since ? { since } : {}), endedAt: now.toISOString() });
-  return digest;
+  const entries = since ? entriesOf(root, session, since) : [];
+  const endedAt = now.toISOString();
+  writeState(root, session, { on: false, ...(since ? { since } : {}), endedAt });
+  const call = (e) => ({ at: e.at, tool: e.tool, input: e.input, reason: e.reason });
+  return {
+    ...(since ? { since } : {}),
+    endedAt,
+    counts: countsOf(entries),
+    queued: entries.filter((e) => e.queued).map(call),
+    escalated: entries.filter((e) => e.verdict === "escalate").map(call),
+    digest: digestOf(since, entries),
+  };
 }
 
 function gitWorktrees(root) {
@@ -332,7 +351,7 @@ export function run(args, root, env = process.env) {
     case "on":
       return json(turnOn(root, session(), flag(rest, "--until")));
     case "off":
-      return turnOff(root, session());
+      return rest.includes("--json") ? json(turnOffReport(root, session())) : turnOff(root, session());
     case "status": {
       const status = statusOf(root, session());
       return rest.includes("--json") ? json(status) : `${Object.entries(status.counts).map(([k, n]) => `${k}: ${n}`).join(", ")}\naway mode is ${status.on ? "on" : "off"}\n`;
