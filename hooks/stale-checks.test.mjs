@@ -6,7 +6,7 @@ import { dirname, join } from "node:path";
 import { describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { main as health } from "../skills/code-health/scripts/health.mjs";
-import { AGENTS, SAFE, UNSAFE, branch, call, dirs, git, work, write } from "./stale-checks.fixture.mjs";
+import { AGENTS, SAFE, UNSAFE, branch, call, dirs, git, write } from "./stale-checks.fixture.mjs";
 import { decide, kindsOf } from "./stale-checks.mjs";
 
 // D-20261130-5803: the model may say later at a stop, but not at git commit, git push or gh pr create.
