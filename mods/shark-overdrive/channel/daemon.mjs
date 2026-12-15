@@ -1,40 +1,31 @@
 // @ts-check
 import { execFile, spawn } from 'node:child_process'
-import { appendFileSync, chmodSync, mkdirSync, unlinkSync, writeFileSync } from 'node:fs'
+import { appendFileSync, chmodSync, mkdirSync, unlinkSync } from 'node:fs'
 import { connect, createServer } from 'node:net'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { codeWatch } from './code-watch.mjs'
-import { attachmentName, awayReportMessage, escalationMessage, escalationReplyMessage, periodRootMessage, requestMessage } from './format.mjs'
+import { createOps, createSessions } from './daemon-ops.mjs'
+import { OpError } from './daemon-shared.mjs'
+import { requestMessage } from './format.mjs'
+import { createSlackEvents } from './slack-events.mjs'
+import { createSlackOut } from './slack-out.mjs'
 
 export { NO_WORKER_NOTICE } from './format.mjs'
+export { ALERT_INTERVAL_MS, PROTOCOL } from './daemon-ops.mjs'
+export { TEXT_MAX } from './daemon-shared.mjs'
 
-export const PROTOCOL = 1
 export const HEARTBEAT_DEAD_MS = 90_000
 export const IDLE_EXIT_MS = 12 * 60 * 60 * 1000
-export const TEXT_MAX = 3500
 export const LOG_TEXT_MAX = 80
-export const ALERT_INTERVAL_MS = 3_600_000
 const SLACK_API = 'https://slack.com/api'
 const APPROVAL_OPS = new Set(['approve', 'approved', 'yes', 'grant-yes', 'allow', 'reply-as'])
 
 /**
- * @typedef {{ channels: Record<string, string>, owner: string, allow: string[], approvers: string[], parallel?: number }} Routing
- * @typedef {'standby' | 'client'} Role
- * @typedef {{ repo: string, pid: number, lastSeen: number, role: Role, conn: import('node:net').Socket }} Session
+ * @typedef {import('./daemon-shared.mjs').Routing} Routing
+ * @typedef {import('./daemon-shared.mjs').Session} Session
  */
-
-/** @param {unknown} role @returns {Role | undefined} The role, or undefined when `role` is neither value. */
-const roleOf = (role) => (role === 'standby' || role === 'client' ? role : undefined)
-
-class OpError extends Error {
-  /** @param {string} code @param {string} message */
-  constructor(code, message) {
-    super(message)
-    this.code = code
-  }
-}
 
 /**
  * Returns the data folder of the daemon.
@@ -58,9 +49,6 @@ export function readKeychainToken(kind) {
     )
   })
 }
-
-/** @param {string} a @param {string} b */
-const tsAfter = (a, b) => BigInt(a.replace('.', '')) > BigInt(b.replace('.', ''))
 
 /** The least gap between the wall clock and the monotonic clock, in ms, that counts as a sleep of the machine. */
 const SLEEP_GAP_MS = 30_000
@@ -179,11 +167,10 @@ function listenOn(server, sockPath) {
  */
 export async function startDaemon(options = {}) {
   const { home, slackBase, readToken, WebSocketImpl, now, slept, code, sweepMs, idleExitMs, onExit, threads } = await withDefaults(options)
-  /** @type {Routing} */
-  let helloRouting = { channels: {}, owner: '', allow: [], approvers: [] }
-  const getRouting = options.getRouting ?? (() => helloRouting)
+  /** @type {import('./daemon-ops.mjs').DaemonState} */
+  const state = { routing: { channels: {}, owner: '', allow: [], approvers: [] }, idleSince: now() }
+  const getRouting = options.getRouting ?? (() => state.routing)
   const sockPath = join(home, 'daemon.sock')
-  const logPath = join(home, 'daemon.log')
 
   mkdirSync(home, { recursive: true, mode: 0o700 })
   chmodSync(home, 0o700)
@@ -192,273 +179,17 @@ export async function startDaemon(options = {}) {
 
   /** @type {string[]} */
   const secrets = []
-  const log = createLogger(logPath, now, secrets)
+  const log = createLogger(join(home, 'daemon.log'), now, secrets)
 
   /** @type {Map<string, Session>} */
   const sessions = new Map()
   /** @type {Set<import('node:net').Socket>} */
   const conns = new Set()
-  let idleSince = /** @type {number | null} */ (now())
   let stopped = false
-
-  /** @param {string} method @param {'bot' | 'app'} kind @param {Record<string, unknown>} [args] @param {'GET' | 'POST' | 'FORM'} [verb] */
-  async function api(method, kind, args = {}, verb = 'POST') {
-    const token = await readToken(kind)
-    if (!secrets.includes(token)) secrets.push(token)
-    const headers = { Authorization: `Bearer ${token}` }
-    const form = new URLSearchParams(/** @type {any} */ (args))
-    const res =
-      verb === 'GET'
-        ? await fetch(`${slackBase}/${method}?${form}`, { headers })
-        : await fetch(`${slackBase}/${method}`, {
-            method: 'POST',
-            headers: { ...headers, 'Content-Type': verb === 'FORM' ? 'application/x-www-form-urlencoded' : 'application/json; charset=utf-8' },
-            body: verb === 'FORM' ? form : JSON.stringify(args),
-          })
-    const body = /** @type {any} */ (await res.json())
-    if (!body.ok) throw new OpError('slack', `${method}: ${body.error ?? res.status}`)
-    return body
-  }
-
-  /** @param {string} text */
-  function cutText(text) {
-    if (text.length <= TEXT_MAX) return text
-    const path = join(home, `long-${now()}.txt`)
-    writeFileSync(path, text, { mode: 0o600 })
-    const tail = `\n(cut; full text in ${path})`
-    return text.slice(0, TEXT_MAX - tail.length) + tail
-  }
-
-  /** @param {string} channel @param {string | undefined} thread @param {string} text @param {unknown[]} [blocks] Block Kit blocks; `text` is then the notification text. */
-  async function postMessage(channel, thread, text, blocks) {
-    const body = await api('chat.postMessage', 'bot', { channel, text: cutText(text), ...(thread ? { thread_ts: thread } : {}), ...(blocks ? { blocks } : {}) })
-    log('slack.post', { channel, thread, ts: body.ts, text })
-    return { channel: /** @type {string} */ (body.channel ?? channel), ts: /** @type {string} */ (body.ts) }
-  }
-
-  /**
-   * Uploads `content` as a file into a thread; the file's message is `message.blocks`, else `message.text`. The bot token goes only to Slack's API, never to the upload URL.
-   * @param {string} channel @param {string} thread @param {{ text: string, blocks?: unknown[] }} message @param {string} name @param {string} content
-   */
-  async function uploadFile(channel, thread, message, name, content) {
-    const bytes = Buffer.from(content, 'utf8')
-    const target = await api('files.getUploadURLExternal', 'bot', { filename: name, length: bytes.length }, 'FORM')
-    const sent = await fetch(target.upload_url, { method: 'POST', body: bytes })
-    if (!sent.ok) throw new OpError('slack', `upload: ${sent.status}`)
-    await api('files.completeUploadExternal', 'bot', { files: [{ id: target.file_id, title: name }], channel_id: channel, thread_ts: thread, ...(message.blocks ? { blocks: JSON.stringify(message.blocks) } : { initial_comment: message.text.slice(0, TEXT_MAX) }) })
-    return /** @type {string} */ (target.file_id)
-  }
-
-  /**
-   * Posts a message with the full answer as a file. The answer is kept in the home folder first; when the upload fails, the message goes out with that path.
-   * @param {string} channel @param {string | undefined} thread @param {{ text: string, blocks?: unknown[] }} message The text, and the Block Kit blocks that replace it when given.
-   * @param {string} content @param {string} [label] The first word of the file name. Default `answer`.
-   */
-  async function postWithAttachment(channel, thread, message, content, label) {
-    const request = Object.values(threads.fold(store).requests).find((r) => r.channel === channel && r.thread === thread)?.id
-    const name = attachmentName({ request, label, at: now() })
-    const path = join(home, `${now()}-${name}`)
-    writeFileSync(path, content, { mode: 0o600 })
-    try {
-      if (!thread) throw new OpError('bad-args', 'an attachment needs a thread')
-      const file = await uploadFile(channel, thread, message, name, content)
-      log('slack.upload', { channel, thread, file, name })
-      return { channel, file }
-    } catch (err) {
-      log('slack.upload_failed', { channel, thread, error: String(err), path })
-      const { text, blocks } = message
-      if (blocks) return postMessage(channel, thread, text, [...blocks, { type: 'context', elements: [{ type: 'mrkdwn', text: `:page_facing_up: The upload failed; full report: \`${path}\`` }] }])
-      return postMessage(channel, thread, `${text}\n(full text: ${path})`)
-    }
-  }
-
-  /** @param {string} channel @param {string | undefined} thread @param {string} text @param {string | undefined} attachment */
-  const deliver = (channel, thread, text, attachment) =>
-    attachment ? postWithAttachment(channel, thread, { text }, attachment) : postMessage(channel, thread, text)
-
-  /** @param {string | undefined} channel @param {string | undefined} thread @param {{ text: string, blocks?: unknown[] }} message */
-  async function postQuietly(channel, thread, message) {
-    if (!channel) return
-    try {
-      await postMessage(channel, thread, message.text, message.blocks)
-    } catch (err) {
-      log('slack.post_failed', { channel, error: String(err) })
-    }
-  }
-
-  /** @param {Routing} routing */
-  const allowedUsers = (routing) => (routing.owner ? [routing.owner, ...routing.allow] : routing.allow)
-  /** @param {Routing} routing @param {string} user */
-  const isAllowed = (routing, user) => allowedUsers(routing).includes(user)
-
-  /** @type {Map<string, string>} */
-  const dmOf = new Map()
-  /** @returns {Promise<string | undefined>} The channel ID of the owner DM, opened once for each owner. */
-  async function ownerDm() {
-    const { owner } = await getRouting()
-    if (!owner) return undefined
-    if (!dmOf.has(owner)) dmOf.set(owner, (await api('conversations.open', 'bot', { users: owner })).channel.id)
-    return dmOf.get(owner)
-  }
-  let lastAlertAt = -Infinity
-
-  /** @param {string} sessionId @param {Record<string, unknown>} message */
-  function pushTo(sessionId, message) {
-    const target = sessions.get(sessionId)
-    if (!target) return false
-    target.conn.write(`${JSON.stringify(message)}\n`)
-    return true
-  }
-
-  /** @param {string | undefined} repo */
-  const sessionOfRepo = (repo) => [...sessions].find(([, s]) => s.repo === repo)?.[0]
-
-  /** @param {string | undefined} repo @returns {string | undefined} The session of the repository that serves team posts. */
-  const standbyOfRepo = (repo) => [...sessions].find(([, s]) => s.repo === repo && s.role === 'standby')?.[0]
-
-  /** @param {string} sessionId Pushes the untriaged posts of the repository to the session, when it is the standby of that repository. */
-  function pushWaitingPosts(sessionId) {
-    const s = sessions.get(sessionId)
-    if (!s || standbyOfRepo(s.repo) !== sessionId) return
-    const waiting = threads.untriaged(store, s.repo)
-    for (const r of waiting) pushTo(sessionId, { request: r.id, duplicate: false, push: 'post', channel: r.channel, user: r.user, thread: r.thread, text: r.text })
-    if (waiting.length) log('slack.waiting_pushed', { session: sessionId, count: waiting.length })
-  }
-
-  /** @param {string} id */
-  const requestOf = (id) => threads.fold(store).requests?.[id]
-
-  /** @param {string} channel */
-  function cursorOf(channel) {
-    return /** @type {string | undefined} */ (threads.fold(store).cursors?.[channel])
-  }
-
-  /** @param {string} channel @param {string} ts */
-  function advanceCursor(channel, ts) {
-    const current = cursorOf(channel)
-    if (!current || tsAfter(ts, current)) threads.record(store, { type: 'cursor', channel, ts })
-  }
-
-  // ---- Slack events ------------------------------------------------------
-
-  /** @type {Set<string>} */
-  const seen = new Set()
-  /** @type {string | undefined} */
-  let selfUser
-
-  /** @param {any} event @param {Routing} routing @returns {string | null} The drop reason, or null. */
-  function dropReason(event, routing) {
-    const isDm = event.channel_type === 'im'
-    if (isDm ? !('dm' in routing.channels) || !isAllowed(routing, event.user) : !(event.channel in routing.channels))
-      return 'channel'
-    if (event.bot_id || event.subtype || (selfUser && event.user === selfUser)) return 'bot-or-edit'
-    return null
-  }
-
-  /** @param {any} event */
-  async function onMessage(event) {
-    const routing = await getRouting()
-    const key = `${event.channel}:${event.ts}`
-    const reason = dropReason(event, routing)
-    if (reason) return log('slack.drop', { reason, channel: event.channel, ts: event.ts })
-    if (seen.has(key)) return
-    seen.add(key)
-    if (seen.size > 2000) seen.delete(/** @type {string} */ (seen.values().next().value))
-    advanceCursor(event.channel, event.ts)
-    const isReply = event.thread_ts && event.thread_ts !== event.ts
-    log('slack.event', { channel: event.channel, user: event.user, ts: event.ts, reply: Boolean(isReply), text: event.text })
-    if (isReply) return onReply(event, routing)
-    const dm = event.channel_type === 'im'
-    const repo = routing.channels[dm ? 'dm' : event.channel]
-    const result = threads.onPost(store, { repo, channel: event.channel, thread: event.ts, user: event.user, text: event.text ?? '' })
-    const target = standbyOfRepo(repo)
-    if (target) pushTo(target, { ...result, push: 'post', channel: event.channel, user: event.user, thread: event.ts, text: event.text })
-  }
-
-  /** @param {string} text */
-  const withoutBotMention = (text) => (selfUser ? text.split(`<@${selfUser}>`).join('').trim() : text.trim())
-
-  /** @param {any} event @param {Routing} routing */
-  async function onReply(event, routing) {
-    const reply = { channel: event.channel, thread: event.thread_ts, user: event.user, text: withoutBotMention(event.text ?? ''), ts: event.ts }
-    const result = threads.onThreadReply(store, reply, { approvers: routing.approvers, allow: allowedUsers(routing) })
-    const state = threads.fold(store)
-    const holder = state.requests[result.request ?? result.id] ?? state.escalations[result.escalation ?? result.id]
-    log('slack.reply', { channel: event.channel, kind: result.kind, target: holder?.id })
-    const handler = replyHandlers[result.kind]
-    return handler?.({ event, reply, result, holder })
-  }
-
-  /** @typedef {{ event: any, reply: any, result: any, holder: any }} ReplyCase */
-
-  /** @param {ReplyCase} c */
-  async function replyNotApprover({ event }) {
-    return postQuietly(event.channel, event.thread_ts, requestMessage.notApprover(await getRouting()))
-  }
-
-  /** @param {ReplyCase} c */
-  async function replyApproved({ event, result, holder }) {
-    await postQuietly(event.channel, event.thread_ts, requestMessage.approved(event))
-    const target = sessionOfRepo(holder?.repo)
-    const limit = (await getRouting()).parallel
-    if (!target || !threads.claim(store, { target: holder.id, session: target, limit }).claimed) return false
-    return pushTo(target, { ...result, push: 'approved', channel: event.channel, thread: event.thread_ts })
-  }
-
-  /** @param {ReplyCase} c */
-  function replyRetriage({ reply, result, holder }) {
-    const target = sessionOfRepo(holder?.repo)
-    return target && pushTo(target, { ...result, ...reply, push: 'reply' })
-  }
-
-  /** @param {ReplyCase} c */
-  function replyForward({ event, reply, result, holder }) {
-    if (result.sessionGone) return postQuietly(event.channel, event.thread_ts, requestMessage.noWorker())
-    if (holder?.claimedBy) pushTo(holder.claimedBy, { ...result, ...reply, push: 'reply' })
-    const isGranted = result.kind === 'granted'
-    if (!isGranted && result.target !== 'escalation') return
-    const { kind, tool, id: escalation } = holder
-    return postQuietly(event.channel, event.thread_ts, escalationReplyMessage({ kind, tool, escalation, user: event.user, words: reply.text, isGranted }))
-  }
-
-  const replyHandlers = {
-    'not-approver': replyNotApprover,
-    approved: replyApproved,
-    retriage: replyRetriage,
-    direction: replyForward,
-    granted: replyForward,
-  }
-
-  /** @param {string} channel @param {boolean} isDm */
-  async function catchUpChannel(channel, isDm) {
-    const since = cursorOf(channel)
-    if (!since) return 0
-    const history = await api('conversations.history', 'bot', { channel, oldest: since }, 'GET')
-    /** @type {any[]} */
-    const missed = [...history.messages]
-    for (const m of history.messages) {
-      if (!m.reply_count) continue
-      const replies = await api('conversations.replies', 'bot', { channel, ts: m.thread_ts ?? m.ts, oldest: since }, 'GET')
-      missed.push(...replies.messages.filter((/** @type {any} */ r) => r.ts !== (m.thread_ts ?? m.ts)))
-    }
-    const fresh = missed.filter((m) => tsAfter(m.ts, since)).sort((a, b) => (tsAfter(a.ts, b.ts) ? 1 : -1))
-    for (const m of fresh) await onMessage({ channel_type: isDm ? 'im' : 'channel', ...m, channel })
-    log('slack.catch_up', { channel, since, events: fresh.length })
-    return fresh.length
-  }
-
-  async function catchUp() {
-    const routing = await getRouting()
-    const dm = await ownerDm().catch(() => undefined)
-    const channels = Object.keys(routing.channels).filter((c) => c !== 'dm')
-    for (const channel of dm ? [...channels, dm] : channels) {
-      try {
-        await catchUpChannel(channel, channel === dm)
-      } catch (err) {
-        log('slack.catch_up_failed', { channel, error: String(err) })
-      }
-    }
-  }
+  const out = createSlackOut({ home, slackBase, readToken, now, log, secrets, threads, store, getRouting })
+  const live = createSessions({ sessions, state, now, threads, store, log })
+  const events = createSlackEvents({ threads, store, log, getRouting, out, live })
+  const ops = createOps({ sessions, state, now, threads, store, log, code, getRouting, out, live, restartSelf })
 
   // ---- Slack connection --------------------------------------------------
 
@@ -489,17 +220,17 @@ export async function startDaemon(options = {}) {
     if (env.envelope_id) ws?.send(JSON.stringify({ envelope_id: env.envelope_id }))
     if (env.type === 'hello') {
       reconnectDelay = reconnectBase
-      await catchUp()
+      await events.catchUp()
       markReady()
     } else if (env.type === 'disconnect') ws?.close()
-    else if (env.type === 'events_api' && env.payload?.event?.type === 'message') await onMessage(env.payload.event)
+    else if (env.type === 'events_api' && env.payload?.event?.type === 'message') await events.onMessage(env.payload.event)
   }
 
   async function connectSlack() {
     if (stopped) return
     try {
-      selfUser ??= (await api('auth.test', 'bot')).user_id
-      const { url } = await api('apps.connections.open', 'app')
+      await events.learnSelf()
+      const { url } = await out.api('apps.connections.open', 'app')
       const socket = new WebSocketImpl(url)
       ws = socket
       socket.addEventListener('message', (e) => {
@@ -516,151 +247,6 @@ export async function startDaemon(options = {}) {
   }
 
   // ---- Socket ops --------------------------------------------------------
-
-  /** @param {string} sessionId */
-  function liveSession(sessionId) {
-    const s = sessions.get(sessionId)
-    if (!s) throw new OpError('unknown-session', `session ${sessionId} is not registered`)
-    return s
-  }
-
-  /** @param {string} sessionId */
-  function dropSession(sessionId) {
-    sessions.delete(sessionId)
-    if (!sessions.size) idleSince = now()
-  }
-
-  /** @param {string | undefined} since @param {string | undefined} channel @param {'standby' | undefined} [period] */
-  async function ensurePeriodThread(since, channel, period, repo) {
-    if (!since || !channel) throw new OpError('no-owner', 'no owner DM: routing.owner is empty')
-    if (threads.periodThread(store, { since })) return
-    const message = periodRootMessage({ since, period, repo })
-    const root = await postMessage(channel, undefined, message.text, message.blocks)
-    threads.periodThread(store, { since, channel: root.channel, thread: root.ts })
-  }
-
-  /** Uploads the Markdown digest into the period thread as one message whose body is the away report blocks. @param {{ channel: string, thread: string }} period @param {any} report */
-  async function postReport(period, report) {
-    const message = awayReportMessage(report)
-    if (typeof report.digest !== 'string' || report.digest === '') return postMessage(period.channel, period.thread, message.text, message.blocks)
-    return postWithAttachment(period.channel, period.thread, message, report.digest, 'away-report')
-  }
-
-  /** @param {any} m */
-  async function escalate(m) {
-    liveSession(m.session)
-    if (!m.request) {
-      if (!m.since) throw new OpError('bad-args', 'escalate without a request needs `since`')
-      await ensurePeriodThread(m.since, await ownerDm(), m.period === 'standby' ? 'standby' : undefined, sessions.get(m.session)?.repo)
-    }
-    const { op: _op, id: _id, ...call } = m
-    const result = threads.escalate(store, call)
-    if (!result.reused) {
-      const message = escalationMessage({ ...m, escalation: result.escalation })
-      await postQuietly(result.channel, result.thread, message)
-    }
-    return { escalation: result.escalation }
-  }
-
-  /** @param {any} m */
-  async function triaged(m) {
-    const { op: _op, id: _id, ...triage } = m
-    const req = requestOf(m.request)
-    const result = threads.onTriage(store, triage)
-    if (result.verdict === 'ask') {
-      const { approvers } = await getRouting()
-      await postQuietly(req.channel, req.thread, requestMessage.triaged({ ...m, approvers }))
-    } else if (result.verdict === 'deny') {
-      await postQuietly(req.channel, req.thread, requestMessage.denied({ denial: result.denial, reason: m.reason }))
-    }
-    return {}
-  }
-
-  /** @param {any} m @returns {Promise<{ work: any }>} */
-  async function next(m) {
-    const { repo } = liveSession(m.session)
-    return { work: threads.nextWork(store, { session: m.session, repo, limit: (await getRouting()).parallel }) }
-  }
-
-  /** @type {Record<string, (m: any, conn: import('node:net').Socket) => Promise<Record<string, unknown>> | Record<string, unknown>>} */
-  const ops = {
-    hello(m, conn) {
-      if (m.protocol !== PROTOCOL) {
-        log('session.version_refused', { session: m.session, protocol: m.protocol })
-        if (!sessions.size) setImmediate(() => void (sessions.size || restartSelf('protocol')))
-        throw new OpError('version', `daemon speaks protocol ${PROTOCOL}, client speaks ${m.protocol}`)
-      }
-      if (m.routing) helloRouting = { channels: m.routing.channels ?? {}, owner: m.routing.owner ?? '', allow: m.routing.allow ?? [], approvers: m.routing.approvers ?? [], parallel: m.routing.parallel }
-      sessions.set(m.session, { repo: m.repo, pid: m.pid, lastSeen: now(), role: roleOf(m.role) ?? 'client', conn })
-      idleSince = null
-      threads.register(store, { session: m.session, repo: m.repo, pid: m.pid })
-      log('session.register', { session: m.session, repo: m.repo, pid: m.pid, role: sessions.get(m.session)?.role })
-      setImmediate(() => pushWaitingPosts(m.session))
-      return { daemon: code.greet(m.version) }
-    },
-    role(m) {
-      const role = roleOf(m.role)
-      if (!role) throw new OpError('bad-role', `role must be standby or client, not ${m.role}`)
-      const s = liveSession(m.session)
-      const was = s.role
-      s.role = role
-      log('session.role', { session: m.session, role })
-      if (was !== 'standby') setImmediate(() => pushWaitingPosts(m.session))
-      return { role }
-    },
-    async alert(m) {
-      liveSession(m.session)
-      if (now() - lastAlertAt < ALERT_INTERVAL_MS) return { posted: false }
-      const channel = await ownerDm()
-      if (!channel) throw new OpError('no-owner', 'no owner DM: routing.owner is empty')
-      lastAlertAt = now()
-      await postMessage(channel, undefined, m.text)
-      return { posted: true }
-    },
-    heartbeat(m) {
-      liveSession(m.session).lastSeen = now()
-      return {}
-    },
-    bye(m) {
-      liveSession(m.session)
-      threads.deregister(store, { session: m.session })
-      dropSession(m.session)
-      log('session.deregister', { session: m.session })
-      return {}
-    },
-    next,
-    request: (m) => ({ request: requestOf(m.id) ?? null }),
-    triaged,
-    async reply(m) {
-      const posted = await deliver(m.channel, m.thread, m.text, m.attachment)
-      return 'ts' in posted ? { ts: posted.ts } : { file: posted.file }
-    },
-    async post(m) {
-      const channel = m.to === 'dm' ? await ownerDm() : m.to
-      if (!channel) throw new OpError('no-owner', 'no owner DM: routing.owner is empty')
-      if (m.to === 'dm' && m.since) {
-        await ensurePeriodThread(m.since, channel, m.period === 'standby' ? 'standby' : undefined, sessions.get(m.session)?.repo)
-        const period = threads.periodThread(store, { since: m.since })
-        if (m.start) return { channel: period.channel, thread: period.thread }
-        if (m.report) return postReport(period, m.report)
-        return deliver(period.channel, period.thread, m.text, m.attachment)
-      }
-      return deliver(channel, undefined, m.text, m.attachment)
-    },
-    escalate,
-    grant(m) {
-      liveSession(m.session)
-      const { granted } = threads.useGrant(store, { session: m.session, agentId: m.agentId, tool: m.tool, inputKey: threads.inputKey(m.input) })
-      return { granted }
-    },
-    async done(m) {
-      liveSession(m.session)
-      threads.finish(store, { session: m.session, request: m.request, summary: m.summary, outcome: m.outcome, waitsFor: m.waitsFor })
-      const req = requestOf(m.request)
-      await postQuietly(req?.channel, req?.thread, m.outcome === 'deferred' ? { text: threads.waitNote(requestOf(m.waitsFor), m.waitsFor) } : requestMessage.done(m))
-      return {}
-    },
-  }
 
   /** @param {import('node:net').Socket} conn @param {any} msg */
   async function dispatch(conn, msg) {
@@ -710,14 +296,14 @@ export async function startDaemon(options = {}) {
     for (const [id, s] of sessions) {
       if (now() - s.lastSeen <= HEARTBEAT_DEAD_MS) continue
       threads.markDead(store, { session: id })
-      dropSession(id)
+      live.dropSession(id)
       log('session.dead', { session: id })
     }
     for (const r of threads.expire(store, now()).expired) {
       log('request.expired', { request: r.request })
-      void postQuietly(r.channel, r.thread, requestMessage.expired())
+      void out.postQuietly(r.channel, r.thread, requestMessage.expired())
     }
-    if (idleSince !== null && now() - idleSince >= idleExitMs) {
+    if (state.idleSince !== null && now() - state.idleSince >= idleExitMs) {
       log('daemon.idle_exit')
       void stop().then(onExit)
     }
@@ -752,7 +338,7 @@ export async function startDaemon(options = {}) {
   chmodSync(sockPath, 0o600)
   const sweepTimer = setInterval(sweep, sweepMs)
   log('daemon.start', { sock: sockPath, version: code.version })
-  for (const r of recovered.reverted) void postQuietly(r.channel, r.thread, requestMessage.restarted())
+  for (const r of recovered.reverted) void out.postQuietly(r.channel, r.thread, requestMessage.restarted())
   void connectSlack()
 
   return { sock: sockPath, ready, stop, sweep, sessions, home, store }
