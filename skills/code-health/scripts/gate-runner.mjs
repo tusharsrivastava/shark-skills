@@ -6,7 +6,7 @@
  */
 import { spawn } from "node:child_process";
 import { closeSync, existsSync, fstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, rmSync, writeFileSync } from "node:fs";
-import { homedir, tmpdir } from "node:os";
+import { availableParallelism, freemem, homedir, loadavg, tmpdir, totalmem } from "node:os";
 import { join, resolve } from "node:path";
 import { hasPlaceholder, isNoneRow, PLACEHOLDER, repositories } from "./project.mjs";
 import { hash } from "./sarif.mjs";
@@ -193,6 +193,27 @@ function execute(run, command, dir, logPath) {
   });
 }
 
+const MB = 1024 * 1024;
+
+/** The load of the machine now: the 1-minute load average, the CPU count, and the free and total memory in MB. */
+const machineLoad = () => ({ load1: loadavg()[0], cpus: availableParallelism(), freeMb: Math.round(freemem() / MB), totalMb: Math.round(totalmem() / MB) });
+
+/**
+ * The summary line that warns of a machine that was busy before the run (D-20261215-0fc0), or null. The end sample
+ * also holds the load of the run itself, so it does not count.
+ *
+ * @param load - The machine load at the `start` of the run, as machineLoad gives it.
+ * @returns The line when the load is above the CPU count, else null.
+ *
+ * @example
+ * ```js
+ * loadNote({ start: { load1: 96, cpus: 16 } }); // "  load: 96.0 on 16 CPUs before the run. A timeout ..."
+ * ```
+ */
+export function loadNote({ start }) {
+  return start.load1 > start.cpus ? `  load: ${start.load1.toFixed(1)} on ${start.cpus} CPUs before the run. A timeout or a slow test in this run can come from the load, not from the code.` : null;
+}
+
 /** The output of a log: the whole file up to MAX_READ, else its last MAX_READ bytes. */
 function readLog(path) {
   const fd = openSync(path, "r");
@@ -269,7 +290,8 @@ function summaryOf(run, result) {
   const tests = run.project.gitDir ? run.kit.testAnswer(run.kit.loadProject(run.project.root), "working") : null;
   const steps = run.steps.map((s, i) => `  step ${i + 1}: ${wordsOf(s, run.timeoutMin)}: ${s.command}`);
   const failing = [...shown.map((line) => `  failing: ${line}`), ...(more ? [`  failing: and ${more} more, see the log`] : [])];
-  const lines = [`shark gate ${run.key}: ${RESULT_TEXT[result](run)}`, ...steps, ...failing, `  log: ${log}`, ...recordLines(run, tests)];
+  const note = loadNote(run.load);
+  const lines = [`shark gate ${run.key}: ${RESULT_TEXT[result](run)}`, ...steps, ...failing, ...(note ? [note] : []), `  log: ${log}`, ...recordLines(run, tests)];
   return { lines, failing: shown, log, tests };
 }
 
@@ -309,7 +331,7 @@ async function runPlan(run, plan, { keepGoing, progress }) {
 
 function writeRunJson(run, result, ms) {
   const steps = run.steps.map(({ command, dir, exit, ms: stepMs, status }) => ({ command, dir, exit, ms: stepMs, status }));
-  writeFileSync(join(run.folder, "run.json"), `${JSON.stringify({ key: run.key, at: new Date().toISOString(), ms, limitMin: run.timeoutMin, result, steps })}\n`);
+  writeFileSync(join(run.folder, "run.json"), `${JSON.stringify({ key: run.key, at: new Date().toISOString(), ms, limitMin: run.timeoutMin, result, steps, load: run.load })}\n`);
 }
 
 /** The words for a last run that was longer than the default limit, or null: it took longer, or it stopped at a limit that long. */
@@ -333,7 +355,7 @@ function startRun(args, cwd, kit) {
   const plan = planOf(commands);
   checkLongRun(kit, project, key, args.timeoutMin);
   const timeoutMin = args.timeoutMin ?? DEFAULT_TIMEOUT_MIN;
-  const run = { kit, key, project, plan, commands, timeoutMin, deadline: Date.now() + timeoutMin * 60_000, env: stepEnv(), folder: newRunFolder(kit, project, key), why: null, child: null, killer: null, steps: [] };
+  const run = { kit, key, project, plan, commands, timeoutMin, deadline: Date.now() + timeoutMin * 60_000, env: stepEnv(), folder: newRunFolder(kit, project, key), why: null, child: null, killer: null, steps: [], load: { start: machineLoad(), end: null } };
   return run;
 }
 
@@ -347,6 +369,7 @@ async function runGate(args, cwd, { kit, write }) {
   } finally {
     handlers.forEach(([name, handler]) => process.removeListener(name, handler));
   }
+  run.load.end = machineLoad();
   const result = resultOf(run);
   writeRunJson(run, result, Date.now() - started);
   return { run, result };
@@ -378,7 +401,7 @@ export async function gateMain(argv, kit, cwd = process.cwd()) {
     const { run, result } = await runGate(args, cwd, { kit, write });
     const { lines, failing, log, tests } = summaryOf(run, result);
     const steps = run.steps.map(({ command, dir, status, exit, ms, run: counted, log: stepLog, recorded }) => ({ command, dir, status, exit, ms, passed: counted?.passed ?? null, failed: counted?.failed ?? null, log: stepLog, recorded }));
-    const gate = { key: run.key, result, steps, failing, log, tests };
+    const gate = { key: run.key, result, steps, failing, log, tests, load: run.load };
     return finish(exitCodeOf(run, result), lines.join("\n"), gate);
   } catch (e) {
     if (e instanceof GateError) return finish(e.code, e.message);

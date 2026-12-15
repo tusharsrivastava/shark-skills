@@ -6,6 +6,7 @@ import { dirname, join } from "node:path";
 import { after, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { loadProject, recordStagedRun, recordTestRun, redRuns, stagedFingerprint, testAnswer } from "./health.mjs";
+import { loadNote } from "./gate-runner.mjs";
 import { readTestSteps } from "./test-runs.mjs";
 
 const HEALTH = fileURLToPath(new URL("./health.mjs", import.meta.url));
@@ -257,6 +258,28 @@ describe("gate runner: logs, output and the summary", () => {
     assert.match(stdout, /^ {2}failing: /m);
     const [run] = readTestSteps("node --test x.mjs", stdout, [], "/", "ok");
     assert.deepEqual([run.passed, run.failed, run.failing], [null, null, false]);
+  });
+
+  test("gate runner: run.json and --json keep the machine load at the start and the end of the run", () => {
+    const dir = repo({ "gate:fast": TWO_GREEN });
+    const { gate: result } = json(gate(dir, ["fast", "--json"]));
+    const [folder] = gateDirs(dir);
+    const { load } = JSON.parse(readFileSync(join(dir, ".git", "shark-health", "gate", folder, "run.json"), "utf8"));
+    assert.deepEqual(result.load, load);
+    for (const at of [load.start, load.end]) {
+      assert.deepEqual(Object.keys(at).sort(), ["cpus", "freeMb", "load1", "totalMb"]);
+      assert.ok(Object.values(at).every((n) => Number.isFinite(n) && n >= 0), JSON.stringify(at));
+      assert.ok(at.cpus >= 1 && at.totalMb >= at.freeMb);
+    }
+  });
+
+  test("gate runner: the load note warns only when the load before the run is above the CPU count", () => {
+    const at = (load1, cpus = 16) => ({ load1, cpus, freeMb: 1000, totalMb: 32000 });
+    assert.equal(loadNote({ start: at(96), end: at(20) }), "  load: 96.0 on 16 CPUs before the run. A timeout or a slow test in this run can come from the load, not from the code.");
+    assert.equal(loadNote({ start: at(17.25), end: at(4) }), "  load: 17.3 on 16 CPUs before the run. A timeout or a slow test in this run can come from the load, not from the code.");
+    assert.equal(loadNote({ start: at(4), end: at(22) }), null);
+    assert.equal(loadNote({ start: at(16), end: at(15) }), null);
+    assert.equal(loadNote({ start: at(0, 8), end: at(0, 8) }), null);
   });
 
   test("gate runner: 5 MiB output goes to the log, not to memory or stdout", () => {
