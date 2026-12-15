@@ -2,7 +2,7 @@
  * The Slack output interceptor: while the session is standby or away, the final answer of each main-loop turn goes to the request thread, to the owner DM, or nowhere.
  * The terminal shows each answer as before.
  */
-import { awayStatus } from '../../kit/away'
+import { presencePeriod } from '../../kit/away'
 import { tell } from '../../kit/slack'
 import { isSlackOn, readSlack, slackConfig } from '../../kit/slack-state'
 import { originOf, readRoute, routeMessage, routePrompt, ROUTE_SCHEMA, ROUTE_SYSTEM, ROUTE_TIMEOUT_MS, type RouteMessage, type TurnOrigin } from '../../model/route'
@@ -24,9 +24,8 @@ function logCause($: Engine, cause: string): void {
 }
 
 async function dmTarget($: Engine): Promise<Target | string> {
-  const since = away.standby ? away.standbySince : ((await awayStatus($))?.since ?? '')
-  if (since === '') return 'the presence period has no start'
-  return away.standby ? { kind: 'dm', since, period: 'standby' } : { kind: 'dm', since }
+  const period = await presencePeriod($, away)
+  return period === null ? 'the presence period has no start' : { kind: 'dm', ...period }
 }
 
 async function threadTarget($: Engine, id: string, requests: string[]): Promise<Target | string> {

@@ -73,7 +73,7 @@ export const registerSlack = (on: On, config: SlackConfig) => {
   }).catch(($, e) => ({ drop: 'A Slack prompt failed in shark-overdrive and was held; see the debug log.' }))
 
   on('tool.check', { tool: 'AskUserQuestion' }, async ($, e, next) => {
-    return (await askOwner($, e, away.standby)) ?? next(e)
+    return (await askOwner($, e, away)) ?? next(e)
   }).catch(($, e, next) => next(e))
 
   on('tool.run', { tool: DONE_TOOL }, async ($, e, next) => {

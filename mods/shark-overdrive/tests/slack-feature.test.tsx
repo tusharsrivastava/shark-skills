@@ -320,9 +320,32 @@ describe('B11 to B16 escalation, grant and questions', () => {
     slackConfig.value = { ...OPTIONS, slackParallel: 2, slackTriageSkills: '', judgeModel: 'opus' }
     const fake = fakeEngine(() => triaged('bug'), true)
     fake.server.escalate = { escalation: 'E-1' }
-    const sent = await escalateCall(fake.$, { tool: 'Bash', input: { command: 'rm -rf /tmp/scratch/x' } }, 'R-1', 'Needs a human.')
+    const sent = await escalateCall(fake.$, { tool: 'Bash', input: { command: 'rm -rf /tmp/scratch/x' } }, { request: 'R-1', reason: 'Needs a human.', presence: { standby: false, standbySince: '' } })
     expect(sent).toEqual({ escalation: 'E-1' })
     expect(fake.calls.find(call => call.tool === 'escalate')?.args).toMatchObject({ tool: 'Bash', kind: 'call', reason: 'Needs a human.', request: 'R-1', since: '2026-12-10T20:00:00.000Z' })
+  })
+
+  // T-20261210-8603: standby turns away mode off, so the period of a standby escalation is the standby period.
+  test('T-20261210-8603 a standby escalation with no request names the standby period', async () => {
+    const fake = fakeEngine(() => triaged('bug'))
+    fake.server.escalate = { escalation: 'E-1' }
+    const sent = await escalateCall(fake.$, { tool: 'Bash', input: { command: 'rm -rf /tmp/scratch/x' } }, { presence: { standby: true, standbySince: '2026-12-15T08:00:00.000Z' } })
+    expect(sent).toEqual({ escalation: 'E-1' })
+    const args = fake.calls.find(call => call.tool === 'escalate')?.args ?? {}
+    expect(args).toMatchObject({ since: '2026-12-15T08:00:00.000Z', period: 'standby', reason: 'The away judge could not decide: the owner must.' })
+    expect('request' in args).toBe(false)
+  })
+
+  slackTest('T-20261210-8603 the judge escalate verdict in standby goes to the owner, not to the queue', async ($, on) => {
+    const world = slackWorld(on, () => triaged('bug'), false, say('escalate', 'Only a human can decide.'))
+    await $.session.start(START)
+    expect((await $.command.run({ ...TYPED, args: 'standby' })).text).toContain('Presence: standby.')
+    await $.tool.call({ ...SCRATCH_RM })
+    const sent = world.calls.find(call => call.tool === 'escalate')?.args ?? {}
+    expect(sent).toMatchObject({ period: 'standby' })
+    expect(String(sent.since)).toMatch(/^\d{4}-\d\d-\d\dT/)
+    expect(world.entries.at(-1)).toMatchObject({ verdict: 'escalate', by: 'judge' })
+    expect((await $.command.run({ ...TYPED, args: 'off' })).text).toBe('Presence: here.')
   })
 
   slackTest('B11 the judge escalate verdict denies the call and sends it to the owner', async ($, on) => {

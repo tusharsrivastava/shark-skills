@@ -728,6 +728,17 @@ test('B16 daemon a standby period thread has its own root text', async () => {
   assert.equal(h.slack.posts[1].thread_ts, '1800000000.000001')
 })
 
+test('T-20261210-8603 daemon a standby escalation with no request opens the standby thread', async () => {
+  const h = await harness()
+  const a = await session(h, 'a')
+  const esc = await a.call('escalate', { session: 'a', tool: 'Bash', input: { cmd: 'rm x' }, reason: 'delete', since: 'T1', period: 'standby' })
+  assert.equal(esc.ok, true)
+  assert.equal(h.slack.posts[0].text, 'Standby since T1: messages')
+  assert.equal(h.slack.posts[1].thread_ts, '1800000000.000001')
+  assert.equal((await a.call('post', { session: 'a', to: 'dm', since: 'T1', period: 'standby', text: 'later' })).ok, true)
+  assert.equal(h.slack.posts.filter((p) => !p.thread_ts).length, 1, 'one thread for the standby period')
+})
+
 test('G10 daemon a failed upload posts the message with the local path', async () => {
   const h = await harness()
   const a = await session(h, 'a')

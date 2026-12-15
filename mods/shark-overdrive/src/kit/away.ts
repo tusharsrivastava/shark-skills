@@ -28,6 +28,24 @@ export async function awayStatus($: Engine): Promise<AwayStatus | null> {
   }
 }
 
+/** The standby of this session: whether it is on, and its start as an ISO time. */
+export type Presence = { standby: boolean; standbySince: string }
+
+/** The period of the owner DM thread: its start, and `standby` for a standby period. */
+export type PresencePeriod = { since: string; period?: 'standby' }
+
+/**
+ * Gives the period of this session: the standby period while standby, else the away period.
+ *
+ * @param presence - The standby of this session.
+ * @returns The period, or null when the session is neither standby nor away.
+ */
+export async function presencePeriod($: Engine, presence: Presence): Promise<PresencePeriod | null> {
+  if (presence.standby) return presence.standbySince === '' ? null : { since: presence.standbySince, period: 'standby' }
+  const since = (await awayStatus($))?.since
+  return since === undefined || since === '' ? null : { since }
+}
+
 /** Gives what the judge reads about the work. A kit that does not answer gives an empty context. */
 export async function awayContext($: Engine): Promise<AwayContext> {
   const empty: AwayContext = { ownerRules: '', invariants: '', places: [] }

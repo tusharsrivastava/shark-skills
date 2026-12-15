@@ -551,7 +551,7 @@ export async function startDaemon(options = {}) {
     liveSession(m.session)
     if (!m.request) {
       if (!m.since) throw new OpError('bad-args', 'escalate without a request needs `since`')
-      await ensurePeriodThread(m.since, await ownerDm(), undefined, sessions.get(m.session)?.repo)
+      await ensurePeriodThread(m.since, await ownerDm(), m.period === 'standby' ? 'standby' : undefined, sessions.get(m.session)?.repo)
     }
     const { op: _op, id: _id, ...call } = m
     const result = threads.escalate(store, call)

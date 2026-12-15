@@ -1,5 +1,6 @@
 /** The two hook points that the Slack feature fills: asking the owner about a call, and reading the owner's grant. */
 import { escalateForRequest, grantedCall } from '../../kit/slack-owner'
+import { away } from '../session-facts'
 import type { EngineInterface as Engine, ToolCheckInput } from 'claude-code'
 
 /**
@@ -13,7 +14,7 @@ import type { EngineInterface as Engine, ToolCheckInput } from 'claude-code'
  * @remarks The body delegates to the Slack feature. With Slack off it answers null.
  */
 export async function escalateToOwner($: Engine, call: ToolCheckInput, reason: string): Promise<{ escalation: string } | null> {
-  return escalateForRequest($, call, reason)
+  return escalateForRequest($, call, away, reason)
 }
 
 /**
