@@ -14,6 +14,7 @@
  * - Open tasks (D-20261202-d19c): when a commit touches an open task of the task store (a path of the task covers a
  *   committed file, or its decision id is in the added lines) and the store is not in the commit, the first try is
  *   refused with the tasks; the same state again passes. It runs also with no code-health rows.
+ * - The same state: nothing new since a refusal at this HEAD. For tasks, only the files that touch them count.
  * - A commit of a part: the tests must have passed on the staged source itself (skills/commit-blocks verify-staged.mjs),
  *   not only on the working folder, which still holds the rest.
  * - A folder that the command does not give (`cd "$WT"`): each repository that the command can mean is checked, and the
@@ -183,17 +184,35 @@ function stagingOf(staging, root, isSource) {
   return left.length ? "part" : "all";
 }
 
-/** Whether this state of the project is new here; it is remembered, so the second try of the same state is not new. */
-function isNewState(project, text) {
-  const file = join(project.gitDir, "shark-health", "commit-gate");
-  const sum = createHash("sha256").update(text).digest("hex");
+/** Each file that exists, with the hash of its content in the working folder. */
+function contentMarks(root, files) {
+  const here = files.filter((file) => existsSync(join(root, file))).slice(0, 200);
+  const hashes = here.length ? git(root, ["hash-object", "--", ...here]).split("\n") : [];
+  return here.map((file, i) => `${file} ${hashes[i]}`);
+}
+
+/** What the gate told at this HEAD, as hashes; nothing after another commit. */
+function toldMarks(file, head) {
   try {
-    if (readFileSync(file, "utf8") === sum) return false;
+    const [at, ...told] = readFileSync(file, "utf8").split("\n");
+    return at === head ? told : [];
   } catch {
-    // no state yet
+    return [];
   }
+}
+
+/**
+ * Whether one of the marks was not told at this HEAD; all are remembered. A try that brings nothing new is not new, also
+ * when the command has another form (`git add x && git commit`, then `git commit`).
+ */
+function isNewState(project, marks) {
+  const file = join(project.gitDir, "shark-health", "commit-gate");
+  const head = `HEAD ${git(project.root, ["rev-parse", "--verify", "-q", "HEAD"])}`;
+  const told = toldMarks(file, head);
+  const sums = marks.map((mark) => createHash("sha256").update(mark).digest("hex"));
+  if (sums.every((sum) => told.includes(sum))) return false;
   mkdirSync(dirname(file), { recursive: true });
-  writeFileSync(file, sum);
+  writeFileSync(file, [head, ...new Set([...told, ...sums])].join("\n"));
   return true;
 }
 
@@ -215,13 +234,22 @@ const addedText = (root, staging) =>
     .join("\n");
 
 /** The open tasks that a commit touches, when the task store is not in it (D-20261202-d19c). */
-function taskParts(h, project, staging, all) {
+function tasksOf(h, project, staging, all) {
   const { tasks } = h.readTasks(project.root);
-  if (!tasks.length || all.includes(h.TASKS_STORE)) return [];
-  const touched = h.touchedTasks(tasks, all, addedText(project.root, staging));
+  return !tasks.length || all.includes(h.TASKS_STORE) ? [] : h.touchedTasks(tasks, all, addedText(project.root, staging));
+}
+
+/** What the gate says about the touched tasks. */
+function taskParts(h, touched) {
   if (!touched.length) return [];
   const named = touched.map((t) => `${t.list} ${t.id} "${t.title}" (${t.why.slice(0, 3).join(", ")})`).join(", ");
   return [`it touches open tasks: ${named}. If it finishes one, close it (node "${TASKS}" close <id> --reason <why>) and stage ${h.TASKS_STORE}; if not, run the commit again`];
+}
+
+/** What a refusal tells: each text with all files of the commit, and each task with only the files that touch it. */
+function marksOf(root, { todo, all, touched }) {
+  const touching = [...new Set(touched.flatMap(({ why }) => why))];
+  return [...todo, ...touched.flatMap(({ id, why }) => why.map((what) => `${id} ${what}`)), ...contentMarks(root, todo.length ? all : touching)];
 }
 
 /** The answer before a commit, or null. A refusal for tasks only lets the same state pass the second time. */
@@ -229,11 +257,10 @@ function commitAnswer(h, project, steps, dir, isOptedIn) {
   const staging = stagingSteps(steps, { dir, root: project.root });
   const all = commitFiles(staging, project.root);
   const { open, todo } = codeParts(h, project, staging, all.filter(h.isSource), isOptedIn);
-  const tasks = taskParts(h, project, staging, all);
-  if (!open.length && !todo.length && !tasks.length) return null;
-  const reason = [...open, ...todo, ...tasks, ...(isOptedIn ? dismissedNotes(h, project) : [])].join("; ");
-  const code = git(project.root, ["hash-object", "--", ...all.filter((f) => existsSync(join(project.root, f))).slice(0, 200)]);
-  const isNew = !open.length && isNewState(project, `${reason}\n${code}`);
+  const touched = tasksOf(h, project, staging, all);
+  if (!open.length && !todo.length && !touched.length) return null;
+  const reason = [...open, ...todo, ...taskParts(h, touched), ...(isOptedIn ? dismissedNotes(h, project) : [])].join("; ");
+  const isNew = !open.length && isNewState(project, marksOf(project.root, { todo, all, touched }));
   if (isNew) return { decision: "deny", reason };
   return open.length || todo.length ? { decision: "ask", reason } : null;
 }

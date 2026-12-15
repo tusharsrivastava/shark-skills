@@ -23,6 +23,21 @@ describe("the commit gate", () => {
     assert.equal((await commit(dir)).decision, "deny", "a new state");
   });
 
+  test("T-20261211-a625: the second try asks, also in another form and with a file that is not staged", async () => {
+    const dir = work();
+    write(dir, { "notes.txt": "not in this commit\n" });
+    assert.equal((await commit(dir, "git add src && git commit -m x")).decision, "deny");
+    assert.equal((await commit(dir)).decision, "ask");
+  });
+
+  test("a refusal that also named the tasks: after the review and the tests, the commit passes", async () => {
+    const dir = work();
+    write(dir, { ".shark/tasks.jsonl": `${JSON.stringify({ v: 1, at: "2026-12-01T00:00:00.000Z", id: "T-20261201-aaaa", op: "add", list: "next", title: "Fix q", paths: ["src/q.py"] })}\n` });
+    const first = await commit(dir);
+    assert.deepEqual([first.decision, /not reviewed/.test(first.reason), /T-20261201-aaaa/.test(first.reason)], ["deny", true, true]);
+    assert.equal(await commit(tested(reviewed(dir))), null);
+  });
+
   test("reviewed and green: silent", async () => {
     assert.equal(await commit(tested(reviewed(work()))), null);
   });

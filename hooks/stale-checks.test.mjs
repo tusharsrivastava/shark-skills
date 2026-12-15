@@ -134,7 +134,8 @@ describe("the task check", () => {
     git(dir, "add", "-A");
     return { dir, id };
   };
-  const commit = (dir) => decide(call(dir, "git commit -m x"));
+  const commit = (dir, command = "git commit -m x") => decide(call(dir, command));
+  const ADD_AND_COMMIT = "git add docs && git commit -m x";
 
   test("a commit that touches an open task: refused one time with the task, then it passes", async () => {
     const { dir, id } = touched();
@@ -143,6 +144,41 @@ describe("the task check", () => {
     assert.match(first.reason, new RegExp(`${id} "Write the guide" \\(docs/guide\\.md\\)`));
     assert.match(first.reason, /tasks\.mjs" close/);
     assert.equal(await commit(dir), null, "the same state again: the commit passes");
+  });
+
+  test("T-20261211-a625: the second try passes in another form, with an unrelated file that is not staged", async () => {
+    for (const [first, second] of [[ADD_AND_COMMIT, undefined], [undefined, ADD_AND_COMMIT]]) {
+      const { dir } = touched();
+      write(dir, { "notes.txt": "not in this commit\n" });
+      assert.equal((await commit(dir, first))?.decision, "deny");
+      assert.equal(await commit(dir, second), null, `${first} then ${second}`);
+      assert.equal(await commit(dir, first), null, "the first form again");
+    }
+  });
+
+  test("an unrelated file that changes between the tries: the second try passes", async () => {
+    const { dir } = touched();
+    write(dir, { "notes.txt": "one\n" });
+    assert.equal((await commit(dir, ADD_AND_COMMIT))?.decision, "deny");
+    write(dir, { "notes.txt": "two\n" });
+    assert.equal(await commit(dir, ADD_AND_COMMIT), null);
+  });
+
+  test("told again: the file of the task changes, another task is touched, or HEAD moves", async () => {
+    const { dir } = touched();
+    assert.equal((await commit(dir))?.decision, "deny");
+    write(dir, { "docs/guide.md": "# Guide 2\n" });
+    git(dir, "add", "-A");
+    assert.equal((await commit(dir))?.decision, "deny", "new content");
+    write(dir, { "src/q.py": SAFE + "# D-20261202-bbbb\n" });
+    git(dir, "add", "-A");
+    assert.equal(await commit(dir), null, "a file of no task");
+    const other = tasks(dir, "add", "--list", "next", "--title", "Fix q", "--path", "src/q.py");
+    git(dir, "reset", "-q", ".shark");
+    assert.match((await commit(dir))?.reason ?? "", new RegExp(other));
+    assert.equal(await commit(dir), null);
+    git(dir, "commit", "-q", "--allow-empty", "--only", "-m", "other work");
+    assert.equal((await commit(dir))?.decision, "deny", "another commit");
   });
 
   test("the task store in the commit (the task closed with the work): silent", async () => {
