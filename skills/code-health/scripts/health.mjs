@@ -48,7 +48,7 @@ import { openTasks, readTasks, releaseOf, TASKS_STORE, taskText } from "./task-s
 import { nextVersion, shipState } from "./ship.mjs";
 import { COMPLEXITY_DEFAULTS, isBlocking, isWorse, metricsOf } from "./limits.mjs";
 import { scanMarkers } from "./markers.mjs";
-import { cells, findRoot, isNoneRow, LOCAL_FILES, projectFile, projectText, readCommands, repositories, sectionOf, unquote } from "./project.mjs";
+import { cells, findRoot, isNoneRow, LOCAL_FILES, localFileOf, projectFile, projectText, readCommands, repositories, sectionOf, unquote } from "./project.mjs";
 import { readReviewed, recordReviewed, reviewState, signatures } from "./reviewed.mjs";
 import { HAS_GROUPS, shq, WATCHER } from "./shell-group.mjs";
 import { stepsOf } from "./shell.mjs";
@@ -144,8 +144,7 @@ export function loadProject(cwd) {
   const text = projectText(root);
   const file = projectFile(root, ["Commands", "Quality budgets"]);
   const gitDir = top ? git(root, ["rev-parse", "--absolute-git-dir"])?.trim() : null;
-  const localFile = LOCAL_FILES.find((name) => existsSync(join(root, name))) ?? null;
-  const localText = localFile ? readFileSync(join(root, localFile), "utf8") : "";
+  const { file: localFile = null, text: localText = "" } = localFileOf(root) ?? {};
   const commands = { ...readCommands(text), ...readCommands(localText) };
   const budgets = { ...readBudgets(text), ...ownBudgets(localText) };
   return { root, text, file, localFile, localText, commands, budgets, gitDir };

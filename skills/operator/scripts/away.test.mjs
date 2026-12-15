@@ -6,6 +6,8 @@ import { dirname, join } from "node:path";
 import { after, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
 
+import { readAllow } from "./away.mjs";
+
 const SCRIPT = fileURLToPath(new URL("./away.mjs", import.meta.url));
 const dirs = [];
 
@@ -246,6 +248,21 @@ describe("exceptions of ## Away mode", () => {
     const dir = repo({ "AGENTS.md": section("gh pr merge *"), ".shark/local/AGENTS.md": section("git push origin next") });
     assert.deepEqual(check(dir, "git push origin next"), { hard: false });
     assert.deepEqual(check(dir, "gh pr merge 3"), { hard: true, reason: PUSH });
+  });
+
+  test("T-20261210-d0ae: a linked worktree reads the local allow row of the main working tree", () => {
+    const main = mkdtempSync(join(tmpdir(), "shark-away-"));
+    const tree = `${main}-tree`;
+    dirs.push(main, tree);
+    const g = (...args) => spawnSync("git", ["-c", "user.email=t@example.com", "-c", "user.name=t", ...args], { cwd: main, encoding: "utf8" });
+    g("init", "-q", "-b", "main");
+    writeFileSync(join(main, "AGENTS.md"), section("gh pr merge *"));
+    g("add", "-A");
+    g("commit", "-qm", "base");
+    g("worktree", "add", "-q", "-b", "lane", tree);
+    mkdirSync(join(main, ".shark/local"), { recursive: true });
+    writeFileSync(join(main, ".shark/local/AGENTS.md"), section("git push origin next"));
+    assert.deepEqual(readAllow(tree), ["git push origin next"]);
   });
 
   test("away no section keeps full list", () => {

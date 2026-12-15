@@ -5,12 +5,44 @@
  * loads it before each tool call.
  */
 import { existsSync, readFileSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 
 // A file of this machine, not committed: its rows win, key by key, over the project file's. For a repository whose
 // project file is shared text (a template), or a person who tries rows first. This machine's rows: .shark/local/
 // (shark:init adds it to .gitignore), then the older names.
 export const LOCAL_FILES = [".shark/local/AGENTS.md", "AGENTS.local.md", "CLAUDE.local.md"];
+
+/** The main working tree of a linked worktree, read from its `.git` file without git; null for any other folder. */
+function mainTreeOf(root) {
+  try {
+    const gitDir = resolve(root, /^gitdir:\s*(.+)$/m.exec(readFileSync(join(root, ".git"), "utf8"))[1].trim());
+    const common = resolve(gitDir, readFileSync(join(gitDir, "commondir"), "utf8").trim());
+    return basename(common) === ".git" ? dirname(common) : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The file of this machine (LOCAL_FILES): in the root, else in the main working tree, because a linked worktree has no
+ * copy of a file that is not committed (T-20261210-d0ae).
+ *
+ * @param root - The project root.
+ * @returns `{ file, text }`, or null. `file` is relative to the root, or absolute for the file of the main working tree.
+ * @example localFileOf("/repo/.claude/worktrees/lane") // { file: "/repo/.shark/local/AGENTS.md", text: "..." }
+ */
+export function localFileOf(root) {
+  for (const dir of [root, mainTreeOf(root)].filter(Boolean)) {
+    for (const name of LOCAL_FILES) {
+      try {
+        return { file: dir === root ? name : join(dir, name), text: readFileSync(join(dir, name), "utf8") };
+      } catch {
+        // not in this folder
+      }
+    }
+  }
+  return null;
+}
 
 /** The project files at the root, the first one first. */
 export const ROOT_FILES = ["CLAUDE.md", "AGENTS.md"];

@@ -4,7 +4,7 @@ import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, test } from "node:test";
 import { loadProject, main as health, recordStagedRun, recordTestRun, stagedFingerprint } from "../skills/code-health/scripts/health.mjs";
-import { AGENTS, SAFE, UNSAFE, branch, call, commit, git, reviewed, tested, work, write } from "./stale-checks.fixture.mjs";
+import { AGENTS, SAFE, UNSAFE, branch, call, commit, dirs, git, reviewed, tested, work, write } from "./stale-checks.fixture.mjs";
 import { decide } from "./stale-checks.mjs";
 
 describe("the commit gate", () => {
@@ -36,6 +36,18 @@ describe("the commit gate", () => {
     const first = await commit(dir);
     assert.deepEqual([first.decision, /not reviewed/.test(first.reason), /T-20261201-aaaa/.test(first.reason)], ["deny", true, true]);
     assert.equal(await commit(tested(reviewed(dir))), null);
+  });
+
+  test("T-20261210-d0ae: in a linked worktree the rows of the local file of the main working tree count", async () => {
+    const main = branch(SAFE + "# x\n", "## Commands\n");
+    write(main, { ".shark/local/AGENTS.md": AGENTS });
+    const tree = `${main}-tree`;
+    dirs.push(tree);
+    git(main, "worktree", "add", "-q", "-b", "lane", tree);
+    write(tree, { "src/q.py": SAFE + "# lane\n" });
+    git(tree, "add", "-A");
+    const r = await commit(tree);
+    assert.deepEqual([r?.decision, /not reviewed[^;]*src\/q\.py/.test(r?.reason ?? "")], ["deny", true], r?.reason);
   });
 
   test("reviewed and green: silent", async () => {

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { describe, test } from "node:test";
@@ -63,6 +63,34 @@ describe("local rows (AGENTS.local.md)", () => {
     const p = loadProject(dir);
     assert.equal(p.localFile, ".shark/local/AGENTS.md");
     assert.equal(p.budgets["ccn.warn"], 7);
+  });
+});
+
+// T-20261210-d0ae: the file of this machine is not committed, so a linked worktree has no copy of it.
+describe("local rows in a linked worktree", () => {
+  const LOCAL = `## Commands\n\n| Key | Command | Limit or note |\n| --- | --- | --- |\n| \`analyze:file\` | \`node ${SAST} {file}\` | local |\n`;
+  const worktree = (main) => {
+    const tree = join(dirname(main), `${main.split("/").at(-1)}-tree`);
+    dirs.push(tree);
+    git(main, "worktree", "add", "-q", "-b", "lane", tree);
+    return tree;
+  };
+  test("a worktree with no local file reads the file of the main working tree", () => {
+    const main = repo({ "src/q.py": SAFE }, { file: false });
+    write(main, { ".shark/local/AGENTS.md": LOCAL });
+    const p = loadProject(worktree(main));
+    assert.equal(projectOptedIn(p), true);
+    assert.deepEqual(p.commands["analyze:file"], [`node ${SAST} {file}`]);
+    assert.equal(p.localFile, join(realpathSync(main), ".shark/local/AGENTS.md"));
+  });
+  test("a local file of the worktree wins; with no file in either tree nothing changes", () => {
+    const main = repo({ "src/q.py": SAFE }, { file: false });
+    write(main, { ".shark/local/AGENTS.md": LOCAL });
+    const tree = worktree(main);
+    write(tree, { "AGENTS.local.md": LOCAL.replace("local |", "own |") });
+    assert.equal(loadProject(tree).localFile, "AGENTS.local.md");
+    const bare = worktree(repo({ "src/r.py": SAFE }, { file: false }));
+    assert.deepEqual([loadProject(bare).localFile, projectOptedIn(loadProject(bare))], [null, false]);
   });
 });
 

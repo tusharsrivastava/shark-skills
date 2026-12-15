@@ -20,10 +20,10 @@
 //
 // Exit codes: 0 done; 2 usage error or a bad log entry.
 import { execFileSync } from "node:child_process";
-import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
-import { findRoot, findWorkspace, hasPlaceholder, keyValueRows, LOCAL_FILES, projectSection, projectText, repositories, unquote } from "../../code-health/scripts/project.mjs";
+import { findRoot, findWorkspace, hasPlaceholder, keyValueRows, localFileOf, projectSection, projectText, repositories, unquote } from "../../code-health/scripts/project.mjs";
 import { isMain } from "../../code-health/scripts/main.mjs";
 
 export const AWAY_DIR = ".shark/local/away";
@@ -141,11 +141,9 @@ export function turnOn(root, session, until, now = new Date()) {
  * @returns The patterns, in order. A missing section, a `none` value or a placeholder gives an empty list.
  */
 export function readAllow(root) {
-  const localFile = LOCAL_FILES.find((name) => existsSync(join(root, name)));
-  const read = (name) => keyValueRows(readFileSync(join(root, name), "utf8"), "Away mode");
   let rows = {};
   try {
-    rows = { ...keyValueRows(projectText(root), "Away mode"), ...(localFile ? read(localFile) : {}) };
+    rows = { ...keyValueRows(projectText(root), "Away mode"), ...keyValueRows(localFileOf(root)?.text ?? "", "Away mode") };
   } catch (e) {
     process.stderr.write(`shark away.rows_unreadable: ${root}: ${e.message}\n`);
   }
