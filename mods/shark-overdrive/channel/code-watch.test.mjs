@@ -1,7 +1,13 @@
 import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
+import { dirname } from 'node:path'
 import { test } from 'node:test'
+import { fileURLToPath } from 'node:url'
 
+import { buildId } from '../player/build.mjs'
 import { codeWatch, isNewer } from './code-watch.mjs'
+
+const CODE_WATCH = fileURLToPath(new URL('./code-watch.mjs', import.meta.url))
 
 // Task T-20261212-4821: the daemon kept the old code after a reload.
 test('code that stays the same is never due', () => {
@@ -60,4 +66,11 @@ test('isNewer compares the numbers, not the text', () => {
   assert.equal(isNewer('0.9.9', '0.10.0'), false)
   assert.equal(isNewer('0.7.0', '0.7.0'), false)
   assert.equal(isNewer('bad', '0.7.0'), false)
+})
+
+// D-20261215-c8f0: the mod compares the channel build of the session start with the build of its own folder.
+test('the build command prints the build of the channel folder', () => {
+  const printed = execFileSync(process.execPath, [CODE_WATCH, 'build'], { encoding: 'utf8' })
+  assert.match(printed, /^[0-9a-f]{12}\n$/)
+  assert.equal(printed.trim(), buildId(dirname(CODE_WATCH)))
 })

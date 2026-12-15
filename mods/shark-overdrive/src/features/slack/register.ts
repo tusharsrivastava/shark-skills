@@ -6,6 +6,7 @@ import { awayStatus, takeAwayReport } from '../../kit/away'
 import { PRESENCE_COMMAND } from '../../kit/presence'
 import { slackLink, tell, writeRouting } from '../../kit/slack'
 import { askOwner } from '../../kit/slack-owner'
+import { recordServerBuild, resetServerCheck } from '../../kit/slack-code'
 import { away } from '../session-facts'
 import { addRequest, readSlack, removeRequest, slackConfig, updateSlack, type SlackConfig } from '../../kit/slack-state'
 import { isSlackOrigin, planAsContext, SERVER } from '../../model/slack'
@@ -31,7 +32,6 @@ async function hostName($: Engine): Promise<string> {
   }
 }
 
-/** Writes the routing file, probes the channel server, and sets the status word. Does nothing when the setting is off. */
 /** Opens the DM thread of the away period that just started, so that the owner sees its root at once. */
 async function openAwayThread($: Engine) {
   const status = await awayStatus($)
@@ -40,6 +40,7 @@ async function openAwayThread($: Engine) {
   if (!answer.ok) $.ui.log(`shark-overdrive: away thread not opened: ${answer.error}`, { to: 'debug' })
 }
 
+/** Writes the routing file, keeps the channel build of the session start, probes the channel server, and sets the status word. Does nothing when the setting is off. */
 export async function startSlack($: Engine) {
   const config = slackConfig.value
   if (config === null || !config.slack) {
@@ -47,6 +48,7 @@ export async function startSlack($: Engine) {
     return
   }
   await writeRouting($, config)
+  await recordServerBuild($)
   await tell($, 'request', { id: 'status' })
   $.ui.invalidate('ui.render')
 }
@@ -60,6 +62,7 @@ export async function startSlack($: Engine) {
 export const registerSlack = (on: On, config: SlackConfig) => {
   slackConfig.value = config
   if (!config.slack) return
+  resetServerCheck()
   registerTriageAgent(on)
   registerRoute(on)
 

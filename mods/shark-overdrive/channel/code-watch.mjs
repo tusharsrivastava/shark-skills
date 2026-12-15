@@ -1,7 +1,7 @@
 // @ts-check
 /** Tells a long-lived channel process when its code is old. */
 import { readFileSync } from 'node:fs'
-import { dirname, join } from 'node:path'
+import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { buildId } from '../player/build.mjs'
 
@@ -93,3 +93,5 @@ export function codeWatch(read = () => buildId(HERE), version = pluginVersion())
     },
   }
 }
+
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url) && process.argv[2] === 'build') process.stdout.write(`${buildId(HERE)}\n`)

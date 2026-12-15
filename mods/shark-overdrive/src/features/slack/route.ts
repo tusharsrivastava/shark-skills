@@ -4,6 +4,7 @@
  */
 import { presencePeriod } from '../../kit/away'
 import { tell } from '../../kit/slack'
+import { checkServerCodeOnce } from '../../kit/slack-code'
 import { isSlackOn, readSlack, slackConfig } from '../../kit/slack-state'
 import { originOf, readRoute, routeMessage, routePrompt, ROUTE_SCHEMA, ROUTE_SYSTEM, ROUTE_TIMEOUT_MS, type RouteMessage, type TurnOrigin } from '../../model/route'
 import { SERVER } from '../../model/slack'
@@ -101,6 +102,7 @@ export function registerRoute(on: On): void {
     const ended = turn
     turn = { origin: null, sent: false }
     $.session.waitUntil(routeAnswer($, e, ended), { label: 'slack route' })
+    $.session.waitUntil(checkServerCodeOnce($), { label: 'slack server code' })
     return done
   }).catch(($, e, next) => next(e))
 }
