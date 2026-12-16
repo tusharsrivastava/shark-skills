@@ -224,3 +224,40 @@ describe("the gate row that the stale text names", () => {
     assert.doesNotMatch(reason, /gate scoped/);
   });
 });
+
+describe("the task check in a session", () => {
+  const TASKS = fileURLToPath(new URL("../skills/handoff/scripts/tasks.mjs", import.meta.url));
+  const tasks = (dir, ...args) => execFileSync("node", [TASKS, ...args], { cwd: dir, encoding: "utf8" }).trim();
+  const NO_HEALTH = "## Commands\n\n| Key | Command | Note |\n| --- | --- | --- |\n";
+  const asks = (dir, session) => decide({ ...call(dir, "git commit -m x"), session_id: session });
+  const stage = (dir, files) => (write(dir, files), git(dir, "add", "-A"));
+  const broad = () => {
+    const dir = branch(SAFE + "# x\n", NO_HEALTH);
+    const id = tasks(dir, "add", "--list", "next", "--title", "Write docs", "--path", "docs/");
+    git(dir, "add", "-A");
+    git(dir, "commit", "-qm", "tasks");
+    stage(dir, { "docs/a.md": "a\n" });
+    return { dir, id };
+  };
+
+  test("a task told in this session does not refuse a later commit, also after HEAD moved", async () => {
+    const { dir } = broad();
+    assert.equal((await asks(dir, "s1"))?.decision, "deny");
+    git(dir, "commit", "-qm", "first");
+    stage(dir, { "docs/b.md": "b\n" });
+    assert.equal(await asks(dir, "s1"), null);
+  });
+
+  test("a new task id or a new session refuses once", async () => {
+    const { dir } = broad();
+    assert.equal((await asks(dir, "s1"))?.decision, "deny");
+    git(dir, "commit", "-qm", "first");
+    stage(dir, { "docs/b.md": "b\n" });
+    assert.equal((await asks(dir, "s2"))?.decision, "deny", "a new session");
+    const other = tasks(dir, "add", "--list", "next", "--title", "Fix q", "--path", "src/q.py");
+    git(dir, "reset", "-q", ".shark");
+    stage(dir, { "src/q.py": SAFE + "# y\n" });
+    git(dir, "reset", "-q", ".shark");
+    assert.match((await asks(dir, "s2"))?.reason ?? "", new RegExp(other));
+  });
+});

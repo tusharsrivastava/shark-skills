@@ -261,15 +261,42 @@ function marksOf(root, { todo, all, touched }) {
   return [...todo, ...touched.flatMap(({ id, why }) => why.map((what) => `${id} ${what}`)), ...contentMarks(root, todo.length ? all : touching)];
 }
 
-/** The answer before a commit, or null. A refusal for tasks only lets the same state pass the second time. */
-function commitAnswer(h, project, steps, dir, isOptedIn) {
+/** The task ids that the gate told in a session; they stay told after a commit. One line for each: `<session> <id>`. */
+const sessionFile = (project) => join(project.gitDir, "shark-health", "commit-gate-tasks");
+
+function toldInSession(project, session) {
+  try {
+    return readFileSync(sessionFile(project), "utf8").split("\n").filter((line) => line.startsWith(`${session} `)).map((line) => line.slice(session.length + 1));
+  } catch {
+    return [];
+  }
+}
+
+function rememberInSession(project, session, ids) {
+  if (!session || !ids.length) return;
+  const file = sessionFile(project);
+  const lines = existsSync(file) ? readFileSync(file, "utf8").split("\n").filter(Boolean) : [];
+  mkdirSync(dirname(file), { recursive: true });
+  writeFileSync(file, [...new Set([...lines, ...ids.map((id) => `${session} ${id}`)])].join("\n"));
+}
+
+/** The touched tasks that this session was not told about yet; all of them without a session. */
+const untoldTasks = (project, session, touched) => {
+  if (!session) return touched;
+  const told = toldInSession(project, session);
+  return touched.filter(({ id }) => !told.includes(id));
+};
+
+/** The answer before a commit, or null. A refusal for tasks only lets the same state pass the second time; in a session, a task that was told once is not told again. */
+function commitAnswer(h, project, steps, { dir, isOptedIn, session }) {
   const staging = stagingSteps(steps, { dir, root: project.root });
   const all = commitFiles(staging, project.root);
   const { open, todo } = codeParts(h, project, staging, all, isOptedIn);
   const touched = tasksOf(h, project, staging, all);
-  if (!open.length && !todo.length && !touched.length) return null;
+  if (!open.length && !todo.length && !untoldTasks(project, session, touched).length) return null;
   const reason = [...open, ...todo, ...taskParts(h, touched), ...(isOptedIn ? dismissedNotes(h, project) : [])].join("; ");
   const isNew = !open.length && isNewState(project, marksOf(project.root, { todo, all, touched }));
+  rememberInSession(project, session, touched.map(({ id }) => id));
   if (isNew) return { decision: "deny", reason };
   return open.length || todo.length ? { decision: "ask", reason } : null;
 }
@@ -287,11 +314,11 @@ function pushAnswer(h, project, steps, { dir, kind }) {
 const isChecked = (h, project) => isReviewed(h, project) && Boolean(project.gitDir);
 
 /** The answer for a checked step in a folder, or null. A step with a folder that is not known counts for this folder. */
-function answerIn({ h, steps }, kind, dir) {
+function answerIn({ h, steps, session }, kind, dir) {
   const project = h.loadProject(dir);
   if (!project.gitDir) return null;
   const here = steps.map((step) => (step.dir === null ? { ...step, dir } : step));
-  if (kind === "commit") return commitAnswer(h, project, here, dir, isChecked(h, project));
+  if (kind === "commit") return commitAnswer(h, project, here, { dir, isOptedIn: isChecked(h, project), session });
   return isChecked(h, project) ? pushAnswer(h, project, here, { dir, kind }) : null;
 }
 
@@ -358,7 +385,7 @@ export async function decide(input, { now = () => performance.now() } = {}) {
   const steps = gitStepsOf(shellSteps);
   const checked = checkedSteps(steps);
   if (!checked.length) return null;
-  const gate = { h: await import("../skills/code-health/scripts/health.mjs"), shellSteps, steps, cwd, isLate };
+  const gate = { h: await import("../skills/code-health/scripts/health.mjs"), shellSteps, steps, cwd, isLate, session: input.session_id };
   for (const step of checked) {
     const answer = answerFor(gate, step);
     if (answer) return answer;
