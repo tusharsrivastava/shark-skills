@@ -122,9 +122,12 @@ function staleText({ isPart, ranNoTest, unread, notGate }, project) {
   return todoOf(project)[`${isPart ? "part" : "code"}${reason}`];
 }
 
-/** What the tests say about the commit: of the staged part, or of the whole folder when the command stages all of it. */
+/** The test answer for the code of the commit: of the staged part, or of the whole folder when the command stages all of it. */
+const commitTestAnswer = (h, project, staging) => (staging === "all" ? { ...h.testAnswer(project, "working"), isPart: false } : h.testAnswer(project, "staged"));
+
+/** What the tests say about the commit. */
 function testParts(h, project, staging) {
-  const answer = staging === "all" ? { ...h.testAnswer(project, "working"), isPart: false } : h.testAnswer(project, "staged");
+  const answer = commitTestAnswer(h, project, staging);
   const { state, isPart } = answer;
   if (state === "none") return { todo: [], open: [] };
   if (staging === "part") return { todo: [todoOf(project).unknown], open: [] };
@@ -224,10 +227,17 @@ function isNewState(project, marks) {
  * source files; the tests count each file that counts for them (D-20261216-1bbc), so a commit of only a .yaml file is
  * tested too.
  */
+/** A commit with no test input: only a red result on its code counts (D-20261216-8f21). */
+function redOnly(h, project, staging) {
+  const answer = staging === "part" ? null : commitTestAnswer(h, project, staging);
+  return answer?.state === "red" ? redParts(h, project, answer.isPart) : { todo: [], open: [] };
+}
+
 function codeParts(h, project, staging, all, isOptedIn) {
   const counts = h.testInputOf(project.root);
   const sources = all.filter(h.isSource);
-  if (!isOptedIn || !all.some(counts)) return { todo: [], open: [] };
+  if (!isOptedIn) return { todo: [], open: [] };
+  if (!all.some(counts)) return redOnly(h, project, stagingOf(staging, project.root, counts));
   const review = sources.length ? reviewParts(h, project, "commit", () => new Set(sources)) : { todo: [], open: [] };
   const tests = testParts(h, project, stagingOf(staging, project.root, counts));
   return { open: [...tests.open, ...review.open], todo: [...review.todo, ...tests.todo] };

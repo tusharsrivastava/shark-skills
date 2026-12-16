@@ -79,6 +79,30 @@ describe("the commit gate", () => {
     assert.equal(await commit(dir), null);
   });
 
+  // D-20261216-8f21: a red result on the code of the commit refuses it, also when no committed file is a test input.
+  test("a commit of only a .md file after a red run on the same code: the user is asked", async () => {
+    const dir = tested(reviewed(work()));
+    git(dir, "commit", "-qm", "q");
+    tested(dir, "==== 1 failed, 2 passed in 0.1s ====");
+    write(dir, { "docs/notes.md": "x\n" });
+    git(dir, "add", "-A");
+    const r = await commit(dir);
+    assert.equal(r?.decision, "ask");
+    assert.match(r.reason, /tests fail/);
+  });
+
+  test("a staged part of only a .md file with a red verify-staged record: the user is asked", async () => {
+    const dir = tested(reviewed(work()));
+    git(dir, "commit", "-qm", "q");
+    write(dir, { "docs/notes.md": "x\n", "src/later.py": SAFE });
+    git(dir, "add", "docs/notes.md");
+    const here = loadProject(dir);
+    recordStagedRun(here, { code: stagedFingerprint(here), command: "pytest", output: "==== 1 failed, 2 passed in 0.1s ====\n", exit: 1, dir });
+    const r = await commit(dir);
+    assert.equal(r?.decision, "ask");
+    assert.match(r.reason, /tests fail on the staged part/);
+  });
+
   test("reviewed and green: silent", async () => {
     assert.equal(await commit(tested(reviewed(work()))), null);
   });
