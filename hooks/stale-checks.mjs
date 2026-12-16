@@ -98,8 +98,11 @@ const HEALTH = fileURLToPath(new URL("../skills/code-health/scripts/health.mjs",
 /** The key that the gate runner takes for a project: its first `gate:*` row that needs no values, else `test`. */
 const gateKeyOf = (project) => Object.entries(project.commands).find(([key, commands]) => key.startsWith("gate:") && !commands.some(hasPlaceholder))?.[0].slice("gate:".length) ?? "test";
 
+const hasScopedRow = (project) => Object.entries(project.commands).some(([key, commands]) => key.startsWith("gate:") && commands.some(hasPlaceholder));
+
 const todoOf = (project) => {
-  const run = `Run the gate: node "${HEALTH}" gate ${gateKeyOf(project)}`;
+  const scoped = hasScopedRow(project) ? `, or for a change in a part: node "${HEALTH}" gate scoped <the test paths of your change>` : "";
+  const run = `Run the gate: node "${HEALTH}" gate ${gateKeyOf(project)}${scoped}`;
   return {
     code: `no test run since the last edit. ${run}`,
     codeNoTest: `the last test run on this code ran no test. ${run}`,

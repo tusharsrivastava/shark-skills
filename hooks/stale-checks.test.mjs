@@ -6,7 +6,7 @@ import { dirname, join } from "node:path";
 import { describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { main as health } from "../skills/code-health/scripts/health.mjs";
-import { AGENTS, SAFE, UNSAFE, branch, call, dirs, git, write } from "./stale-checks.fixture.mjs";
+import { AGENTS, SAFE, UNSAFE, branch, call, commit as commitIn, dirs, git, reviewed, work, write } from "./stale-checks.fixture.mjs";
 import { decide, kindsOf } from "./stale-checks.mjs";
 
 // D-20261130-5803: the model may say later at a stop, but not at git commit, git push or gh pr create.
@@ -206,5 +206,21 @@ describe("the task check", () => {
     write(bare, { "docs/guide.md": "# Guide\n" });
     git(bare, "add", "-A");
     assert.equal(await commit(bare), null);
+  });
+});
+
+describe("the gate row that the stale text names", () => {
+  const SCOPED = `${AGENTS}| \`gate:scoped\` | \`pytest <paths>\` | |\n| \`gate:fast\` | \`pytest\` | |\n`;
+  const ONLY_FAST = `${AGENTS}| \`gate:fast\` | \`pytest\` | |\n`;
+
+  test("a project with a gate:scoped row: the text also names the scoped gate", async () => {
+    const { reason } = await commitIn(reviewed(work(SAFE + "# new\n", SCOPED)));
+    assert.match(reason, /Run the gate: node "[^"]+health\.mjs" gate fast/);
+    assert.match(reason, /or for a change in a part: node "[^"]+health\.mjs" gate scoped <the test paths of your change>/);
+  });
+
+  test("a project with no gate:scoped row: the text is as before", async () => {
+    const { reason } = await commitIn(reviewed(work(SAFE + "# new\n", ONLY_FAST)));
+    assert.doesNotMatch(reason, /gate scoped/);
   });
 });
