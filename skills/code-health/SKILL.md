@@ -14,7 +14,7 @@ where your session started. Old debt never shows. AGENTS.md wins over a rule her
 
 When the main session stops, or when `shark:code-writer` or `shark:lead-engineer` ends, the shark hook `health-review`
 computes which changed source files were not reviewed since their last edit (also changes that you committed). It runs
-no analyzer and does not block. When something is stale, it tells you one time for each state, with the command. You
+no analyzer and does not block. When something is stale, it tells you one time for each state, with the command. The hook prints nothing when nothing is stale, or when it already gave the same notice; `review` itself always prints one result line. You
 decide:
 
 - **The work is done:** run the review now:

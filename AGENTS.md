@@ -26,7 +26,7 @@ one time and recommends to add the section here.
 | --- | --- | --- |
 | `setup` | `<command>` | Makes the environment from zero (dependencies, local services). |
 | `gate:fast` | `<command>` | Lint, types, unit tests, wiring smoke tests. At most 5 min. |
-| `gate:scoped <paths>` | `<command>` | `gate:fast` static checks plus the tests in `<paths>`. |
+| `gate:scoped <paths>` | `<command>` | `gate:fast` static checks plus the tests in `<paths>`. The command must contain the `<paths>` placeholder: the gate runner puts the paths there, and a row without it refuses paths. |
 | `gate:full` | `<command>` | All CI gates, integration tests included. |
 | `test <paths>` | `<command>` | Runs only the given test paths. |
 | `lint` | `<command>` | |

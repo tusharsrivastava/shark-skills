@@ -49,8 +49,10 @@ the contract.
   progress (a running gate, a commit, a push). It does not start new work.
 - An agent that needs more time asks you (`SendMessage` to `main`) before the grace ends: what is left, why,
   and the minutes. It keeps working during the grace.
-- Only you extend a timebox. Answer at once. Extend when the step is nearly done and the cost is low. Ask the
-  owner when the extension changes a deadline or a cost.
+- Only you extend a timebox. Answer at once. Use the velocity rule (D-20261216-7aad): project the finish from
+  the progress counts in the request. If the projection is at most 2 times the timebox, extend to it without the
+  owner. If it is more, stop the lane and find the cause: the code, the load or the tests (see `agent-hygiene.md`).
+  Ask the owner when the extension changes a deadline or a cost.
 - With no answer at the end of the grace, the agent commits what is green and reports the rest.
 - At each timebox, ask the agent for a report. If it is not near done, merge what is ready and move the rest to
   the next round.

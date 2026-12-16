@@ -17,8 +17,13 @@ Keep one line for each background agent in the plan file or the session scratchp
 2. At timebox + 5 minutes with no result, read its output file.
 3. If it waits on a permission prompt, stop it. Start it again with a narrower tool set, or with only the
    allow-listed tools that it needs.
-4. If it is not near done, merge what is ready and move the rest to the next round.
-5. Do not rely on one watchdog or one timer for liveness. Check each agent at its own time.
+4. Use the velocity rule (D-20261216-7aad). Ask for its progress as counts: the failing tests made green, and the
+   plan steps done of the total. Project the finish from the rate so far. If the projection is at most 2 times the
+   timebox, extend to it without asking the owner. Only you extend.
+5. If the projection is more than 2 times the timebox, stop the lane. Find the cause of the slowness: the code (the
+   task is harder than the brief said), the load (the machine load that the gate records), or the tests (slow by
+   nature, for example stress or end-to-end tests). Merge what is ready and move the rest to the next round.
+6. Do not rely on one watchdog or one timer for liveness. Check each agent at its own time.
 
 Before unattended time (the owner sleeps or is away), give each agent only allow-listed tools, for example
 read-only shell patterns. Tell it never to ask. An agent on a permission prompt can stop for hours.

@@ -119,7 +119,7 @@ Run large work and fix rounds in rounds. Full method: [`split-timebox-merge.md`]
    decision they stop and report.
 3. **Split**: one module and one cause for each lane; a complex build splits by file.
 4. **Timebox** each agent, with one automatic grace of 20 %. Only you extend a timebox.
-5. **Lanes check only their files.** One merge for each round runs `gate:fast` with the gate runner (5 minutes at most).
+5. **Lanes check only their files** with `gate:scoped <their test paths>` (the `test <paths>` row when the project has no scoped row). One merge for each round runs `gate:fast` with the gate runner (5 minutes at most).
 6. **Costly runs last**, once each. When a round finds more than it fixes, stop, tell the user, and list again.
 
 ## 7. Parallel builds
@@ -128,6 +128,7 @@ Details: [`parallel-builds.md`](parallel-builds.md).
 
 - Ask the design question before the build when two designs are sensible (operator §9).
 - Give each build its own worktree and a test database copied from a migrated template (`test-db:copy`).
+- Make each worktree from your own HEAD (`git worktree add -b <branch> <path> HEAD`) and name that sha in the brief (`base <sha>`). A harness worktree (Agent isolation) can start from another commit.
 - Give the migration numbers and the owner of each part of a shared file in the brief.
 - Check the branch of another person before you merge it. Never push a red gate to a shared branch.
 
