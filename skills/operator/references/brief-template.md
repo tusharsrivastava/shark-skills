@@ -34,7 +34,8 @@ Timebox: <N> minutes, from <hh:mm> to <hh:mm>. At the timebox you get one automa
 Rules: Never ask the user. Record each decision in the report with its reason.
   Never read env or secret files (AGENTS.md › Secrets).
   Never `git stash`, `--no-verify`, a force push, or `git branch -D` (the lead may, after a `git cherry` check). Push only if this brief says so.
-  Every wait loop has an end condition and a time limit. Stop your shells and wait loops before you report.
+  Every wait loop has an end condition and a time limit. A fixed count comes from a script, never a guess; a wait
+  with no fixed end gets a snooze (a check every n min). Stop your shells, monitors and wait loops before you report.
 Report: in ASD-STE100, outcome first, in this order:
   1. Outcome (one sentence: done, partly done, or blocked).
   2. Files changed, with absolute paths; commits with their hashes.

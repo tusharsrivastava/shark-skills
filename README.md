@@ -460,6 +460,7 @@ commit gate. The setting `hook.grade: off` turns off the background grade.
 | [`health-review`](./hooks/health-review.mjs)   | Session start; end of a turn; end of `shark:code-writer` and `shark:lead-engineer`                                    | Records the review base, tells what is not reviewed, starts the background grade. It never blocks. |
 | [`operator-start`](./hooks/operator-start.mjs) | Session start                                                                                                         | Loads `/shark:operator` when the marker line says `on`.                                            |
 | [`test-results`](./hooks/test-results.mjs)     | After Bash, also when the command fails                                                                               | Records the last test run.                                                                         |
+| [`background-shells`](./hooks/background-shells.mjs) | After Bash and Monitor; end of a subagent                                                                       | Refuses the stop of a subagent one time while a background shell or monitor that it started still runs. |
 
 ## Reference
 
@@ -576,6 +577,9 @@ commit gate. The setting `hook.grade: off` turns off the background grade.
 - **[health-review hook](./hooks/health-review.mjs)**: At the end of a turn, tells the agent what code-health did not
   review, and starts a grade in the background.
 - **[test-results hook](./hooks/test-results.mjs)**: Records the last test run, so a failing test caps the grade at C.
+- **[background-shells hook](./hooks/background-shells.mjs)**: When a subagent starts a background shell or monitor,
+  tells it to take a loop count from a script and to check an open-ended wait on a snooze. When the subagent stops
+  while one of these tasks still runs, refuses the stop one time with the list. The main session is not checked.
 - **[mcp-debugger](https://github.com/debugmcp/mcp-debugger)**: The MCP server behind `shark:code-debugger`. Real
   breakpoints, stepping and variable reads for Python, JS/TS, Go, Rust, Java, .NET and C/C++. It writes its log to
   `.claude/mcp-debugger.log`, so add that to your `.gitignore`.
