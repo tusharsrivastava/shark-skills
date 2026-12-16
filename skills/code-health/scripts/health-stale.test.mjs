@@ -31,7 +31,8 @@ describe("handoff", () => {
       event({ id: "T-4", op: "close", reason: "shipped" }),
     ].join("\n");
     const dir = repo({ "a.py": SAFE, "HANDOFF.md": "# H\n\n## Next\n\n1. Old\n", ".shark/tasks.jsonl": `${store}\n` });
-    assert.deepEqual(handoffFacts(loadProject(dir)), { path: "HANDOFF.md", next: ["New"], queue: 1, queued: ["Bug: it fails"], backlog: ["Wish"] });
+    const items = { next: [{ id: "T-1", text: "New", started: false }], queue: [{ id: "T-2", text: "Bug: it fails", started: false }], backlog: [{ id: "T-3", text: "Wish", started: false }] };
+    assert.deepEqual(handoffFacts(loadProject(dir)), { path: "HANDOFF.md", next: ["New"], queue: 1, queued: ["Bug: it fails"], backlog: ["Wish"], items });
     rmSync(join(dir, "HANDOFF.md"));
     assert.equal(handoffFacts(loadProject(dir)).path, ".shark/tasks.jsonl");
   });

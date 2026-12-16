@@ -1015,16 +1015,21 @@ function listItems(text) {
 function storeItems(root) {
   const { tasks } = readTasks(root);
   if (!tasks.length) return null;
-  const items = (list) => openTasks(tasks, list).map(taskText);
-  return { next: items("next"), queued: items("queue"), backlog: items("backlog") };
+  const entries = (list) => openTasks(tasks, list).map((t) => ({ id: t.id, text: taskText(t), started: t.started !== undefined }));
+  const items = { next: entries("next"), queue: entries("queue"), backlog: entries("backlog") };
+  const texts = (list) => items[list].map((t) => t.text);
+  return { next: texts("next"), queued: texts("queue"), backlog: texts("backlog"), items };
 }
 
-/** The Next items, Queue size and items, and Backlog items: of the task store when it has items, else of the handoff file; null without both. The side pane reads these. */
+/**
+ * The Next items, Queue size and items, and Backlog items: of the task store when it has items, else of the handoff
+ * file; null without both. The side pane reads these. A store also gives `items`: each open item as { id, text, started }.
+ */
 export function handoffFacts(project) {
   const path = handoffPath(project);
   const p = join(project.root, path);
   const store = storeItems(project.root);
-  if (store) return { path: existsSync(p) ? path : TASKS_STORE, next: store.next, queue: store.queued.length, queued: store.queued, backlog: store.backlog };
+  if (store) return { path: existsSync(p) ? path : TASKS_STORE, next: store.next, queue: store.queued.length, queued: store.queued, backlog: store.backlog, items: store.items };
   if (!existsSync(p)) return null;
   const text = readFileSync(p, "utf8");
   const queued = listItems(sectionOf(text, "Queue"));

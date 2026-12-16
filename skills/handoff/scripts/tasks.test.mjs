@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { foldTasks, releaseOf, TASKS_STORE, touchedTasks } from "../../code-health/scripts/health.mjs";
+import { foldTasks, handoffFacts, releaseOf, TASKS_STORE, touchedTasks } from "../../code-health/scripts/health.mjs";
 
 // Owner decision D-20261202-e9eb: the Next, Queue and Backlog items live in one append-only JSONL store, written only by
 // this script, with the paths that finish each item, so the commit gate can tell which open items a commit touches.
@@ -89,6 +89,49 @@ describe("the task store", () => {
     assert.deepEqual([openIn(cwd, "next")[1].title, openIn(cwd, "next")[1].paths], ["First, renamed", ["README.md"]]);
     ok(cwd, "drop", a, "--reason", "the owner dropped it");
     assert.deepEqual(openIn(cwd, "next").map((t) => t.id), [b]);
+  });
+
+  // D-20261216-56cc: work on an item starts with `start`, so a started Backlog item no longer stays in Backlog until close.
+  test("start moves a Backlog item to the top of Next as started; a second start writes nothing", () => {
+    const cwd = repo();
+    const b = ok(cwd, "add", "--list", "next", "--title", "First");
+    const a = ok(cwd, "add", "--list", "backlog", "--title", "Wish A");
+    ok(cwd, "start", a);
+    assert.deepEqual(openIn(cwd, "backlog"), []);
+    assert.deepEqual(openIn(cwd, "next").map((t) => [t.id, typeof t.started?.at]), [[a, "string"], [b, "undefined"]]);
+    const lines = readFileSync(join(cwd, TASKS_STORE), "utf8").split("\n").filter(Boolean).length;
+    ok(cwd, "start", a);
+    assert.equal(readFileSync(join(cwd, TASKS_STORE), "utf8").split("\n").filter(Boolean).length, lines);
+    assert.match(ok(cwd, "list", "--open"), new RegExp(`${a}  next     started  Wish A`));
+    assert.match(ok(cwd, "render"), /1\. \*\*Wish A\*\* \(started\) `T-/);
+  });
+
+  test("stop needs a reason and a started item; the item stays in Next, not started", () => {
+    const cwd = repo();
+    const a = ok(cwd, "add", "--list", "backlog", "--title", "Wish A");
+    assert.equal(run(cwd, "stop", a, "--reason", "paused").status, 2, "not started");
+    ok(cwd, "start", a);
+    assert.equal(run(cwd, "stop", a).status, 2, "a reason is needed");
+    ok(cwd, "stop", a, "--reason", "paused for the release");
+    assert.deepEqual(openIn(cwd, "next").map((t) => [t.id, t.started]), [[a, undefined]]);
+  });
+
+  test("close of an item that was never started records the start first", () => {
+    const cwd = repo();
+    const a = ok(cwd, "add", "--list", "backlog", "--title", "Wish A");
+    ok(cwd, "close", a, "--reason", "built");
+    const item = JSON.parse(ok(cwd, "list", "--json"))[0];
+    assert.deepEqual([item.status, item.list, typeof item.started?.at], ["closed", "next", "string"]);
+  });
+
+  test("handoffFacts gives each open item with its id and its started state", () => {
+    const cwd = repo();
+    const a = ok(cwd, "add", "--list", "backlog", "--title", "Wish A", "--detail", "the wish");
+    const b = ok(cwd, "add", "--list", "backlog", "--title", "Wish B");
+    ok(cwd, "start", a);
+    const facts = handoffFacts({ root: cwd, text: "" });
+    assert.deepEqual([facts.next, facts.backlog], [["Wish A: the wish"], ["Wish B"]]);
+    assert.deepEqual(facts.items, { next: [{ id: a, text: "Wish A: the wish", started: true }], queue: [], backlog: [{ id: b, text: "Wish B", started: false }] });
   });
 
   test("render gives Markdown sections for people, with the open items only", () => {
