@@ -357,6 +357,24 @@ describe("a cd to a folder that is not there", () => {
     assert.deepEqual(dirsOf("( mkdir new ); cd new; p"), ["/A/work/new"]);
     assert.deepEqual(dirsOf("mkdir new | true; cd new; p"), ["/A/work/new"]);
   });
+  // T-20261215-8081, the fuzz oracle with seed 1034654920: the stages of a pipe run at the same time, so a maker in one
+  // stage has not made its folder when a later stage of the same pipe runs its cd.
+  test("a maker in an earlier stage of a pipe makes nothing for a later stage of that pipe", () => {
+    for (const command of [
+      "cd sub && mkdir new | { cd new; p; }",
+      "! { cd sub && mkdir new 2>/dev/null | if cd new; p; then true; fi; }",
+      "mkdir new | ( cd new; p )",
+      "{ mkdir new; } | { cd new; p; }",
+      "mkdir new | true | { cd new; p; }",
+      "mkdir new | { true; } | { cd new; p; }",
+    ]) assert.deepEqual(dirsOf(command), [null], command);
+  });
+  test("a maker in the same stage, or before or after the pipe, still makes its folder", () => {
+    assert.deepEqual(dirsOf("true | { mkdir new; cd new; p; }"), ["/A/work/new"]);
+    assert.deepEqual(dirsOf("mkdir new | true && cd new && p"), ["/A/work/new"]);
+    assert.deepEqual(dirsOf("mkdir new; true | { cd new; p; }"), ["/A/work/new"]);
+    assert.deepEqual(dirsOf("cd sub && mkdir new && cd new && p"), ["/A/work/sub/new"]);
+  });
 });
 
 describe("a cd that the shell can skip", () => {

@@ -46,6 +46,9 @@ const shapesOf = (n) => ({
   made: "mkdir " + "a ".repeat(n / 4) + ";" + "cd /nope;".repeat(n / 18),
   makers: "mkdir d;git worktree add -b x w;git clone u r;git init n;cd /nope;".repeat(n / 65),
   deep: "mkdir -p " + "a/".repeat(n / 4) + ";cd /nope;" + "git -C " + "a/".repeat(n / 4) + " init n;cd n;",
+  // T-20261215-8081: a maker in an earlier stage of a pipe, read for each cd of a later stage.
+  pipeMakers: "mkdir a | cd a;".repeat(n / 15),
+  nestedPipes: "mkdir a | { cd a; ".repeat(n / 18),
 });
 const LONG_SHAPES = shapesOf(LONG);
 const SHORT_SHAPES = shapesOf(SHORT);

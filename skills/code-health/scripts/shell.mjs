@@ -363,6 +363,35 @@ function folderAfterStep(dir, [name, ...rest]) {
   return isLiteral ? folderAfter(dir, targets[0]) : null;
 }
 
+const MAKERS = Symbol("makers");
+
+/** Adds the folders that step `index` of the maker table makes, and each parent of them, to a tree of parts; each node keeps the numbers of its makers, in order. */
+function addMade(made, { words, dir }, index) {
+  for (const path of madeBy(words, dir)) {
+    let node = made;
+    for (const part of folderPartsOf(path)) {
+      node = node.get(part) ?? node.set(part, new Map([[MAKERS, []]])).get(part);
+      const makers = node.get(MAKERS);
+      if (makers.at(-1) !== index) makers.push(index);
+    }
+  }
+}
+
+/**
+ * The pipes around a step: the earlier stages of the pipe of `list`, then the chain `outer` of the frames around it.
+ * `min` and `max`: the first step of all earlier stages and the first step after them, so most checks need no walk.
+ */
+function pipeChain(list, outer) {
+  if (list.pipeStart === undefined) return outer;
+  return { start: list.pipeStart, end: list.stageStart, next: outer, min: Math.min(list.pipeStart, outer?.min ?? Infinity), max: Math.max(list.stageStart, outer?.max ?? -Infinity) };
+}
+
+/** Whether step `i` is in an earlier stage of one of the pipes of a chain. */
+function isInChain(i, chain) {
+  for (let at = chain; at !== null; at = at.next) if (i >= at.start && i < at.end) return true;
+  return false;
+}
+
 /** The parts of an absolute path: a made folder and each parent of it are the nodes of one tree of parts. */
 const folderPartsOf = (path) => path.split("/").filter(Boolean);
 
@@ -416,7 +445,8 @@ const KEYWORDS = new Map([
   ...["then", "do", "time"].map((name) => [name, {}]),
 ]);
 
-const newList = ({ moves }) => ({ moves, isNot: false, before: ";", isOnlyCd: true, isUnsure: false, isGone: false, isMoved: false, isSure: true, passed: undefined });
+/** A new list of steps. `pipeStart` and `stageStart`: the step numbers where its pipe and the current stage of that pipe start. */
+const newList = ({ moves, steps }) => ({ moves, isNot: false, before: ";", isOnlyCd: true, isUnsure: false, isGone: false, isMoved: false, isSure: true, passed: undefined, pipeStart: undefined, stageStart: steps?.length ?? 0 });
 
 /** Walks the tokens of a command, in the order of the text, and gives each step its folder. */
 class Walker {
@@ -434,9 +464,9 @@ class Walker {
     this.isBlind = false;
     this.blindFrom = 0;
     this.steps = [];
+    this.mayNotRun = new Set();
     this.made = new Map();
     this.namedSteps = 0;
-    this.mayNotRun = new Set();
     this.vars = new Map();
     this.isVarsOff = false;
   }
@@ -587,20 +617,18 @@ class Walker {
 
   /**
    * Whether an earlier step of the command makes the folder: a step of the maker table. Only a step that surely runs
-   * makes one (isSureToRun).
+   * makes one (isSureToRun), and a step of an earlier stage of a pipe that the step now read is in makes none: the
+   * stages of a pipe run at the same time (T-20261215-8081).
    */
   isMade(dir) {
-    for (; this.namedSteps < this.steps.length; this.namedSteps++) if (!this.mayNotRun.has(this.namedSteps)) this.addMade(this.steps[this.namedSteps]);
+    for (; this.namedSteps < this.steps.length; this.namedSteps++) if (!this.mayNotRun.has(this.namedSteps)) addMade(this.made, this.steps[this.namedSteps], this.namedSteps);
     const parts = folderPartsOf(dir);
-    return parts.length > 0 && parts.reduce((node, part) => node?.get(part), this.made) !== undefined;
-  }
-
-  /** A step of the maker table: the folders that it makes, and each parent of them. */
-  addMade({ words, dir }) {
-    for (const made of madeBy(words, dir)) {
-      let node = this.made;
-      for (const part of folderPartsOf(made)) node = node.get(part) ?? node.set(part, new Map()).get(part);
-    }
+    const node = parts.length > 0 ? parts.reduce((at, part) => at?.get(part), this.made) : undefined;
+    if (node === undefined) return false;
+    const makers = node.get(MAKERS);
+    const pipes = pipeChain(this.list, this.frames.at(-1)?.pipes ?? null);
+    if (pipes === null || makers[0] < pipes.min || makers.at(-1) >= pipes.max) return true;
+    return makers.some((i) => !isInChain(i, pipes));
   }
 
   /**
@@ -622,12 +650,20 @@ class Walker {
     if (op === "(") return this.open("shell");
     if (op === ")") return this.close("shell", op);
     this.noteSure(op);
+    this.notePipe(op);
     this.list.before = op;
     if (op === "||") this.afterBars();
     if (isInList(op)) return;
     if (op === "&" && this.moves !== this.list.moves) this.dir = null;
     else this.endList();
     this.list = newList(this);
+  }
+
+  /** Notes where the pipe of the list and its next stage start: a pipe operator keeps the pipe, another operator ends it. */
+  notePipe(op) {
+    if (isPipe(op)) this.list.pipeStart ??= this.list.stageStart;
+    else this.list.pipeStart = undefined;
+    this.list.stageStart = this.steps.length;
   }
 
   /** Notes whether the steps after an operator surely run: never after `||`; after `&&` only when each step before it is a `cd` to a known folder. */
@@ -659,7 +695,8 @@ class Walker {
   open(kind) {
     const isFunction = this.isFunction && kind !== "loop";
     const isSkippable = (this.frames.at(-1)?.isSkippable ?? false) || !["group", "shell"].includes(kind) || isFunction || !this.list.isSure;
-    this.frames.push({ kind, isFunction, isSkippable, dir: this.dir, moves: this.moves, list: this.list, loop: this.loops });
+    const pipes = pipeChain(this.list, this.frames.at(-1)?.pipes ?? null);
+    this.frames.push({ kind, isFunction, isSkippable, dir: this.dir, moves: this.moves, list: this.list, loop: this.loops, pipes });
     const isMoving = kind === "loop" && this.moving.has(this.loops++);
     if (isFunction || isMoving) this.dir = null;
     this.isFunction = false;
