@@ -219,6 +219,12 @@ project on this machine?" Name the limits: the mouse selects text in Claude Code
 `tmux -CC` mode stays classic unless `CLAUDE_CODE_NO_FLICKER=1` is set. A warn without a fix names an environment
 variable that the user set: name it in the report, and change nothing.
 
+When the project has a test row, add the test ignore suggestions to the same message: run
+`health.mjs tests ignore candidates`, pick the globs that no test can read, and give each with its reason, as
+`shark:code-health` ("What counts as code for the tests") says. Suggest none when no candidate is clear: an entry is
+optional. After the user's yes, record one owner decision that names each approved glob, and run
+`health.mjs tests ignore add <glob> --reason "<why>" --decision <id>` for each, in step 9.
+
 When the script prints a `shark-overdrive` row (only in Claude Code, when the add-on is not there), offer it in the same
 message: "Install the optional shark-overdrive add-on (a side pane, a document reader, diagrams)?" It is optional, it goes
 to the user's plugins for every project, and it loads from the next session. With the offer, also ask the fullscreen

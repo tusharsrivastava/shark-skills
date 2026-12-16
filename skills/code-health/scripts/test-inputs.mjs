@@ -123,13 +123,44 @@ function list(root) {
   return { code: 0, entries, text: lines.length ? lines.join("\n") : "code-health: the tests ignore no file (only *.md and .shark/)." };
 }
 
-const VERBS = { add, remove, list };
+/** The glob of the group of a file: the file itself at the root or with no extension, else its top folder and extension. */
+function groupKey(path) {
+  const slash = path.indexOf("/");
+  const name = path.slice(path.lastIndexOf("/") + 1);
+  const dot = name.lastIndexOf(".");
+  if (slash < 0 || dot < 0) return path;
+  return `${path.slice(0, slash)}/**/*${name.slice(dot)}`;
+}
+
+/** The files in groups whose glob `add` accepts; the files of a group that it refuses stay one by one. */
+function groupsOf(root, files) {
+  const byKey = new Map();
+  for (const path of files) byKey.set(groupKey(path), [...(byKey.get(groupKey(path)) ?? []), path]);
+  return [...byKey].flatMap(([glob, paths]) =>
+    (glob === paths[0] && paths.length === 1) || matchProblem(root, glob) === null ? [{ glob, count: paths.length, files: paths }] : paths.map((path) => ({ glob: path, count: 1, files: [path] })),
+  );
+}
+
+const groupLine = (width) => ({ glob, count, files }) => `${glob.padEnd(width)}  ${count} ${count === 1 ? "file" : "files"}${count > 1 ? `  (${files.slice(0, 2).join(", ")}${count > 2 ? ", ..." : ""})` : ""}`;
+
+/** The files that count for the tests and are no source file and no test-folder file, the start of an ignore suggestion. */
+function candidates(root) {
+  const counts = testInputOf(root);
+  const files = tracked(root).filter((path) => counts(path) && !isSource(path) && !TEST_FOLDER.test(path));
+  const groups = groupsOf(root, files);
+  const width = Math.max(0, ...groups.map((g) => g.glob.length));
+  const head = `code-health: ${files.length} ${files.length === 1 ? "file counts" : "files count"} for the tests and ${files.length === 1 ? "is" : "are"} no source file. Suggest only the ones that no test can read, each with a reason; the owner approves each entry.`;
+  return { code: 0, candidates: files.map((path) => ({ path })), groups, text: [head, ...groups.map(groupLine(width))].join("\n") };
+}
+
+const VERBS = { add, remove, list, candidates };
 
 /**
- * `tests ignore add|remove|list`: changes or shows the owner ignore list.
+ * `tests ignore add|remove|list|candidates`: changes or shows the owner ignore list, or lists the files that an entry
+ * can name (read-only).
  *
  * @param root - The repository root.
- * @param verb - "add", "remove" or "list".
+ * @param verb - "add", "remove", "list" or "candidates".
  * @param glob - The glob of the entry, relative to the root.
  * @param options - `reason` (one line) and, for add, `decision` (the id of an owner decision that names the glob).
  * @returns `code` 0 on a change or a list, 2 on a refusal, and the `text` to print.
@@ -138,7 +169,7 @@ const VERBS = { add, remove, list };
  */
 export function cmdTestsIgnore(root, verb, glob, options = {}) {
   const fn = Object.hasOwn(VERBS, verb) ? VERBS[verb] : null;
-  if (!fn) return { code: 2, text: "usage: health.mjs tests ignore add <glob> --reason <text> --decision <id> | remove <glob> --reason <text> | list" };
-  if (verb !== "list" && !glob) return { code: 2, text: `usage: health.mjs tests ignore ${verb} <glob> --reason <text>` };
+  if (!fn) return { code: 2, text: "usage: health.mjs tests ignore add <glob> --reason <text> --decision <id> | remove <glob> --reason <text> | list | candidates" };
+  if (!["list", "candidates"].includes(verb) && !glob) return { code: 2, text: `usage: health.mjs tests ignore ${verb} <glob> --reason <text>` };
   return fn(root, glob, options);
 }

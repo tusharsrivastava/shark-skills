@@ -110,6 +110,44 @@ describe("tests ignore: the owner ignore list", () => {
   });
 });
 
+// D-20261216: shark:init and shark:doctor suggest ignore entries from one read-only list (T-20261216-01dd).
+describe("tests ignore candidates", () => {
+  const MORE = { ...INFRA, "deploy/a.yaml": "a\n", "deploy/sub/b.yaml": "b\n", "deploy/run.sh": "x\n", "ops/x.yaml": "x\n", "ops/tests/y.yaml": "y\n" };
+
+  test("it lists the files that count and are no source file and no test-folder file, and changes nothing", () => {
+    const dir = repo(MORE);
+    const before = git(dir, "status", "--porcelain");
+    const out = ignore(dir, "candidates");
+    assert.equal(out.code, 0, out.text);
+    const paths = out.candidates.map((c) => c.path);
+    for (const path of ["netpol.yaml", "main.tf", "renovate.json", "deploy/a.yaml", "deploy/run.sh"]) assert.ok(paths.includes(path), path);
+    for (const path of ["a.py", "tests/fixtures/logo.png", "docs/x.md", "AGENTS.md", "ops/tests/y.yaml"]) assert.ok(!paths.includes(path), path);
+    assert.equal(git(dir, "status", "--porcelain"), before);
+  });
+
+  test("a file on the ignore list is no candidate", () => {
+    const dir = repo(MORE);
+    const id = owner(dir, "ignore renovate.json for the tests?");
+    ignore(dir, "add", "renovate.json", "--reason", "bot config", "--decision", id);
+    assert.ok(!ignore(dir, "candidates").candidates.some((c) => c.path === "renovate.json"));
+  });
+
+  test("the files group into globs by folder and extension, and add accepts each glob", () => {
+    const dir = repo(MORE);
+    const { groups, text } = ignore(dir, "candidates");
+    const globs = groups.map((g) => g.glob);
+    assert.ok(globs.includes("renovate.json"), globs.join(" "));
+    const yaml = groups.find((g) => g.glob === "deploy/**/*.yaml");
+    assert.equal(yaml?.count, 2, globs.join(" "));
+    assert.match(text, /deploy\/\*\*\/\*\.yaml {1,}2 files/);
+    assert.ok(globs.includes("ops/x.yaml") && !globs.includes("ops/**/*.yaml"), "a glob that add refuses splits into its files");
+    for (const glob of globs) {
+      const added = ignore(dir, "add", glob, "--reason", "r", "--decision", owner(dir, `ignore ${glob}?`));
+      assert.equal(added.code, 0, `${glob}: ${added.text}`);
+    }
+  });
+});
+
 describe("tests why", () => {
   test("a stale state names each changed file that counts, and the ignore command for a file that is no source", () => {
     const dir = repo(INFRA);
