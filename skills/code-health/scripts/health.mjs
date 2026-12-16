@@ -1214,11 +1214,15 @@ const fingerprintOf = (blobs) => hash([...blobs].sort().join("\n"), 24);
 /** The fingerprint of the source code that the next commit will hold: sourceFingerprint of the index. */
 export const stagedFingerprint = (project) => (project.gitDir ? fingerprintOf(stagedBlobs(project)) : null);
 
-/** The short rules of the kit that a display shows in turn, from `skills/operator/references/tips.json`. */
+/**
+ * The tips of the kit that a display shows, from `skills/operator/references/tips.json`: `entries` in the shape of a
+ * spinner tip (`id`, `text`, `priority`, `cooldownSessions`, `category`), and `tips`, their texts in the same order.
+ */
 export function cmdTips() {
   const file = fileURLToPath(new URL("../../operator/references/tips.json", import.meta.url));
-  const tips = JSON.parse(readFileSync(file, "utf8"));
-  return { code: EXIT.CLEAN, tips, text: tips.join("\n") };
+  const entries = JSON.parse(readFileSync(file, "utf8"));
+  const tips = entries.map((e) => e.text);
+  return { code: EXIT.CLEAN, tips, entries, text: tips.join("\n") };
 }
 
 /**
@@ -2201,8 +2205,8 @@ if (isMain(import.meta.url) && process.argv[2] === "gate") {
 } else if (isMain(import.meta.url)) {
   const argv = process.argv.slice(2);
   const r = main(argv);
-  const { code, notVerified = [], findings = [], text = "", files, review, grade: graded, handoff, ship, info, dismissed, status, paths, operator, tips, state, changed } = r;
-  if (argv.includes("--json")) process.stdout.write(JSON.stringify({ code, notVerified, findings, text, files, review, grade: graded ?? undefined, handoff, ship, info, dismissed, status, paths, operator, tips, state, changed }) + "\n");
+  const { code, notVerified = [], findings = [], text = "", files, review, grade: graded, handoff, ship, info, dismissed, status, paths, operator, tips, entries, state, changed } = r;
+  if (argv.includes("--json")) process.stdout.write(JSON.stringify({ code, notVerified, findings, text, files, review, grade: graded ?? undefined, handoff, ship, info, dismissed, status, paths, operator, tips, entries, state, changed }) + "\n");
   else if (r.text) (r.code === EXIT.USAGE ? process.stderr : process.stdout).write(r.text + "\n");
   else if (r.code === EXIT.ANALYZER || r.code === EXIT.MISSING) process.stderr.write(`code-health: not verified: ${(r.notVerified ?? []).join("; ")}\n`);
   process.exit(r.code);

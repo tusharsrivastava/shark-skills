@@ -1,10 +1,310 @@
 [
-  "shark: never git stash. A stash in a shared tree takes the work of another agent.",
-  "shark: never --no-verify. The hooks are the gate.",
-  "shark: one reason for each commit. A refactor never shares a commit with a behaviour change.",
-  "shark: run the scoped gate for each change; the full gate one time, last.",
-  "shark: a known defect gets a failing regression test first, then the fix.",
-  "shark: measure a baseline before you add complexity.",
-  "shark: a report names the gate that ran and each file not committed.",
-  "shark: ask the design question before the build, with one recommendation."
+  {
+    "id": "shark.a01",
+    "category": "setup",
+    "priority": 1,
+    "cooldownSessions": 0,
+    "text": "Setting up a new project? Start with `/shark:init`. It configures the project instructions, working rules, output style and baseline."
+  },
+  {
+    "id": "shark.a02",
+    "category": "setup",
+    "priority": 1,
+    "cooldownSessions": 0,
+    "text": "Run `/shark:doctor` to check your development tools. Shark can also install missing tools after your approval."
+  },
+  {
+    "id": "shark.a03",
+    "category": "setup",
+    "priority": 1,
+    "cooldownSessions": 0,
+    "text": "Need to refresh your `.gitignore`? Use `/shark:gitignore` to build or update it using gitignore.io templates."
+  },
+  {
+    "id": "shark.a04",
+    "category": "setup",
+    "priority": 1,
+    "cooldownSessions": 0,
+    "text": "Working across multiple repositories? Shark's initialization supports workspace mode, helping establish shared working instructions and rules."
+  },
+  {
+    "id": "shark.a05",
+    "category": "setup",
+    "priority": 1,
+    "cooldownSessions": 0,
+    "text": "Your project's working rules matter. Shark's initialization can add or refresh the Working rules section in your project instructions."
+  },
+  {
+    "id": "shark.a06",
+    "category": "setup",
+    "priority": 1,
+    "cooldownSessions": 0,
+    "text": "Shark uses Simplified Technical English for its replies and reports. This helps keep technical communication clear and consistent."
+  },
+  {
+    "id": "shark.a07",
+    "category": "setup",
+    "priority": 1,
+    "cooldownSessions": 0,
+    "text": "Not sure whether your tools are ready? `/shark:doctor` provides a consolidated view of the required development tools and their status."
+  },
+  {
+    "id": "shark.b01",
+    "category": "working",
+    "priority": 1,
+    "cooldownSessions": 0,
+    "text": "Not every task needs the same approach. Shark's Operator does small work directly and orchestrates agents for features, reviews and debugging."
+  },
+  {
+    "id": "shark.b02",
+    "category": "working",
+    "priority": 1,
+    "cooldownSessions": 0,
+    "text": "Want to start the session harness yourself? Run `/shark:operator` to invoke Shark's Operator workflow."
+  },
+  {
+    "id": "shark.b03",
+    "category": "working",
+    "priority": 1,
+    "cooldownSessions": 0,
+    "text": "A difficult bug deserves more than a quick patch. Use `/shark:debug-rca` to investigate its root cause and prepare a fix specification."
+  },
+  {
+    "id": "shark.b04",
+    "category": "working",
+    "priority": 1,
+    "cooldownSessions": 0,
+    "text": "Working on a complex feature? Use `/shark:solution-spec` to establish guards, input classes, expected behaviour and design decisions."
+  },
+  {
+    "id": "shark.b05",
+    "category": "working",
+    "priority": 1,
+    "cooldownSessions": 0,
+    "text": "Need to evaluate a design decision? `/shark:system-design` helps examine SOLID principles, patterns, contracts and system invariants."
+  },
+  {
+    "id": "shark.b06",
+    "category": "working",
+    "priority": 1,
+    "cooldownSessions": 0,
+    "text": "Have several independent changes to make? `/shark:patch-fanout` assigns a writer to each independent patch unit."
+  },
+  {
+    "id": "shark.b07",
+    "category": "working",
+    "priority": 1,
+    "cooldownSessions": 0,
+    "text": "Trying to resolve multiple failing cases? `/shark:goal-loop` runs fix rounds towards a measurable goal."
+  },
+  {
+    "id": "shark.b08",
+    "category": "working",
+    "priority": 1,
+    "cooldownSessions": 0,
+    "text": "Shark includes specialist agents for architecture, debugging, writing, documentation, invariant checking, merging and code review."
+  },
+  {
+    "id": "shark.b09",
+    "category": "working",
+    "priority": 1,
+    "cooldownSessions": 0,
+    "text": "Want an independent assessment of your changes? Use `/shark:review` to review a diff, branch or pull request."
+  },
+  {
+    "id": "shark.b10",
+    "category": "working",
+    "priority": 1,
+    "cooldownSessions": 0,
+    "text": "Writing a technical tutorial? `/shark:cookbook-writing` creates tutorial chapters with checked reading levels."
+  },
+  {
+    "id": "shark.c01",
+    "category": "guards",
+    "priority": 1,
+    "cooldownSessions": 0,
+    "text": "Sensitive files deserve protection. Shark's secret-file guard checks tool calls against the files listed in your `## Secrets` section."
+  },
+  {
+    "id": "shark.c02",
+    "category": "guards",
+    "priority": 1,
+    "cooldownSessions": 0,
+    "text": "You don't need to invoke every safeguard manually. Shark runs secret-file checks automatically during supported tool operations."
+  },
+  {
+    "id": "shark.c03",
+    "category": "guards",
+    "priority": 1,
+    "cooldownSessions": 0,
+    "text": "Shark checks each commit for unreviewed or untested work and open tasks. A push or a pull request checks the review."
+  },
+  {
+    "id": "shark.c04",
+    "category": "guards",
+    "priority": 1,
+    "cooldownSessions": 0,
+    "text": "Opening a pull request? Shark asks first when one commit changes six or more files, because such a commit often mixes reasons."
+  },
+  {
+    "id": "shark.c06",
+    "category": "guards",
+    "priority": 1,
+    "cooldownSessions": 0,
+    "text": "Only stepping away temporarily? Away mode supports an optional `--until` time so you can define when the period ends."
+  },
+  {
+    "id": "shark.c08",
+    "category": "guards",
+    "priority": 1,
+    "cooldownSessions": 0,
+    "text": "Away mode records the period and prepares a digest. Review it when you return to understand what happened."
+  },
+  {
+    "id": "shark.c09",
+    "category": "guards",
+    "priority": 1,
+    "cooldownSessions": 0,
+    "text": "After Bash calls, Shark records test runs automatically. Your test state can be green, red, stale or none."
+  },
+  {
+    "id": "shark.c10",
+    "category": "guards",
+    "priority": 1,
+    "cooldownSessions": 0,
+    "text": "Shark provides a stale notice at the end of a turn to show what code-health did not review."
+  },
+  {
+    "id": "shark.d01",
+    "category": "quality",
+    "priority": 0,
+    "cooldownSessions": 0,
+    "text": "Passing tests don't tell the whole story. Shark's code-health review also examines security, complexity and architecture."
+  },
+  {
+    "id": "shark.d02",
+    "category": "quality",
+    "priority": 0,
+    "cooldownSessions": 0,
+    "text": "Want a broader quality assessment? Shark grades your repository from A+ to F across quality, architecture, security and known issues."
+  },
+  {
+    "id": "shark.d03",
+    "category": "quality",
+    "priority": 0,
+    "cooldownSessions": 0,
+    "text": "Want to know where things stand? Run `/shark:status` to see the test state, the review, the grade and the ship status in one table."
+  },
+  {
+    "id": "shark.d04",
+    "category": "quality",
+    "priority": 0,
+    "cooldownSessions": 0,
+    "text": "Want to inspect new findings in your changes? Run `/shark:code-health` to review them for security, complexity and architecture."
+  },
+  {
+    "id": "shark.d05",
+    "category": "quality",
+    "priority": 0,
+    "cooldownSessions": 0,
+    "text": "Need a full quality check? Ask Claude to run the gate, for example `gate:fast`. Shark records the result and keeps the output short."
+  },
+  {
+    "id": "shark.d06",
+    "category": "quality",
+    "priority": 0,
+    "cooldownSessions": 0,
+    "text": "Tests showing a stale or red state? Run `/shark:status why` to see the failed run or the files that changed since the last run."
+  },
+  {
+    "id": "shark.d07",
+    "category": "quality",
+    "priority": 0,
+    "cooldownSessions": 0,
+    "text": "Prefer commits with one clear reason each. `/shark:commit-blocks` helps split changes into independently checked commits."
+  },
+  {
+    "id": "shark.d08",
+    "category": "quality",
+    "priority": 0,
+    "cooldownSessions": 0,
+    "text": "Want to verify only what you've staged? Shark's commit-blocks workflow can run a gate against the staged changes."
+  },
+  {
+    "id": "shark.d09",
+    "category": "quality",
+    "priority": 0,
+    "cooldownSessions": 0,
+    "text": "Rebuilding an existing system? `/shark:port-audit` looks for rules and behaviours that may have been lost."
+  },
+  {
+    "id": "shark.d10",
+    "category": "quality",
+    "priority": 0,
+    "cooldownSessions": 0,
+    "text": "Managing several changes to merge? `/shark:lead-merge` organizes work into a merge queue with a gate for each batch."
+  },
+  {
+    "id": "shark.d11",
+    "category": "quality",
+    "priority": 0,
+    "cooldownSessions": 0,
+    "text": "Merging is not the end of the review. `/shark:merge-audit` performs a read-only audit of each merge."
+  },
+  {
+    "id": "shark.d12",
+    "category": "quality",
+    "priority": 0,
+    "cooldownSessions": 0,
+    "text": "Shark tells shipped, shippable and not ready apart. Run `/shark:status` to see the factors behind your current ship status."
+  },
+  {
+    "id": "shark.e01",
+    "category": "continuity",
+    "priority": 0,
+    "cooldownSessions": 0,
+    "text": "Your work doesn't have to end with a session. `/shark:handoff` helps record and maintain your outstanding tasks and decisions."
+  },
+  {
+    "id": "shark.e02",
+    "category": "continuity",
+    "priority": 0,
+    "cooldownSessions": 0,
+    "text": "Shark organizes handoff tasks into Next, Queue and Backlog. Keep immediate work separate from everything else."
+  },
+  {
+    "id": "shark.e03",
+    "category": "continuity",
+    "priority": 0,
+    "cooldownSessions": 0,
+    "text": "Important decisions shouldn't disappear into chat history. Shark maintains a structured decision store inside `.shark/`."
+  },
+  {
+    "id": "shark.e04",
+    "category": "continuity",
+    "priority": 0,
+    "cooldownSessions": 0,
+    "text": "Need to manage individual tasks? Shark's task store supports adding, editing, moving, closing and dropping tasks."
+  },
+  {
+    "id": "shark.e05",
+    "category": "continuity",
+    "priority": 0,
+    "cooldownSessions": 0,
+    "text": "Need to capture a project decision? Shark's decision store supports asking, answering, deciding and withdrawing decisions."
+  },
+  {
+    "id": "shark.e06",
+    "category": "continuity",
+    "priority": 0,
+    "cooldownSessions": 0,
+    "text": "Returning to an existing project? Review its handoff information to understand outstanding tasks and recorded decisions."
+  },
+  {
+    "id": "shark.e07",
+    "category": "continuity",
+    "priority": 0,
+    "cooldownSessions": 0,
+    "text": "Want to know which commands Shark runs for this project? Run `/shark:status commands` to list the rows of `## Commands`."
+  }
 ]

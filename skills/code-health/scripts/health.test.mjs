@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { describe, test } from "node:test";
@@ -635,28 +635,42 @@ describe("operator status --json", () => {
   });
 });
 
+// Owner, 2026-12-16: the tips teach how to use shark (.shark/local/notes/shark-skills-tips.md), in the entry shape of
+// the spinnerTipsOverride setting, so the mod can pick by priority and by the time since each tip showed.
 describe("tips --json", () => {
-  const TIPS = [
-    "shark: never git stash. A stash in a shared tree takes the work of another agent.",
-    "shark: never --no-verify. The hooks are the gate.",
-    "shark: one reason for each commit. A refactor never shares a commit with a behaviour change.",
-    "shark: run the scoped gate for each change; the full gate one time, last.",
-    "shark: a known defect gets a failing regression test first, then the fix.",
-    "shark: measure a baseline before you add complexity.",
-    "shark: a report names the gate that ran and each file not committed.",
-    "shark: ask the design question before the build, with one recommendation.",
-  ];
+  const tips = () => JSON.parse(spawnSync("node", [SCRIPT, "tips", "--json"], { cwd: repo({ "src/q.py": SAFE }), encoding: "utf8" }).stdout);
+  const SKILLS = new Set(readdirSync(join(dirname(SCRIPT), "..", "..")).filter((name) => existsSync(join(dirname(SCRIPT), "..", "..", name, "SKILL.md"))));
 
-  test("the 8 tips, byte for byte and in order", () => {
-    const dir = repo({ "src/q.py": SAFE });
-    const out = JSON.parse(spawnSync("node", [SCRIPT, "tips", "--json"], { cwd: dir, encoding: "utf8" }).stdout);
-    assert.deepEqual([out.code, out.tips], [0, TIPS]);
+  test("each entry has the shape and the limits of a spinner tip, with a unique id", () => {
+    const { code, entries } = tips();
+    assert.equal(code, 0);
+    assert.equal(entries.length, 44);
+    for (const e of entries) {
+      assert.match(e.id, /^shark\.[a-e]\d\d$/, e.id);
+      assert.ok(e.text.length > 0 && e.text.length <= 500 && !/[\n\r\t\u001b]/.test(e.text), e.id);
+      assert.ok(Number.isInteger(e.priority) && e.priority >= -10 && e.priority <= 10, e.id);
+      assert.ok(Number.isInteger(e.cooldownSessions) && e.cooldownSessions >= 0 && e.cooldownSessions <= 1000, e.id);
+      assert.ok(["setup", "working", "guards", "quality", "continuity"].includes(e.category), e.id);
+    }
+    assert.equal(new Set(entries.map((e) => e.id)).size, entries.length);
+  });
+
+  test("tips stays the list of texts, for a reader of the old answer", () => {
+    const { tips: texts, entries } = tips();
+    assert.deepEqual(texts, entries.map((e) => e.text));
+  });
+
+  test("each skill that a tip names exists, and no tip names a script path that a user project does not have", () => {
+    for (const { id, text } of tips().entries) {
+      for (const [, name] of text.matchAll(/\/shark:([a-z-]+)/g)) assert.ok(SKILLS.has(name), `${id}: /shark:${name}`);
+      assert.doesNotMatch(text, /node skills\/|\.mjs\b|\/shark-/, id);
+    }
   });
 
   test("it works outside a git repository", () => {
     const dir = mkdtempSync(join(tmpdir(), "health-nogit-"));
     dirs.push(dir);
-    assert.equal(JSON.parse(spawnSync("node", [SCRIPT, "tips", "--json"], { cwd: dir, encoding: "utf8" }).stdout).tips.length, 8);
+    assert.equal(JSON.parse(spawnSync("node", [SCRIPT, "tips", "--json"], { cwd: dir, encoding: "utf8" }).stdout).entries.length, 44);
   });
 });
 
