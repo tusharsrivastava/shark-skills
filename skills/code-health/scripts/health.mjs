@@ -19,7 +19,7 @@
  *   health.mjs tests ignore add <glob> --reason <text> --decision <id> | remove <glob> --reason <text> | list [--json]
  *   health.mjs handoff [--json]
  *   health.mjs project [--json]
- *   health.mjs gate <key> [<value> ...] [--repo <name>] [--timeout <minutes>] [--keep-going] [--json]
+ *   health.mjs gate <key> [<value> ...] [--repo <name>] [--timeout <minutes>] [--keep-going] [--no-cache] [--from <n>] [--json]
   health.mjs state [--scope session|live|<base>] [--base <session base>] [--json]
   health.mjs paths [--json]
   health.mjs tips [--json]
@@ -2188,7 +2188,7 @@ const USAGE = `usage:
   health.mjs paths [--json]
   health.mjs tips [--json]
   health.mjs operator status --session <id> [--json]
-  health.mjs gate <key> [<value> ...] [--repo <name>] [--timeout <minutes>] [--keep-going] [--json]
+  health.mjs gate <key> [<value> ...] [--repo <name>] [--timeout <minutes>] [--keep-going] [--no-cache] [--from <n>] [--json]
   health.mjs rules add`;
 
 /** `file <path>`: the path made relative to the project root. */

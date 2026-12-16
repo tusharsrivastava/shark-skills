@@ -386,3 +386,133 @@ describe("gate runner: the record agrees with the other readers", () => {
     assert.equal(answer(dir).state, "red");
   });
 });
+
+describe("gate runner: a cut later step", () => {
+  test("gate runner: a test step that times out after green test steps leaves the row partial", () => {
+    let dir;
+    let r;
+    for (const minutes of ["0.05", "0.2", "0.8"]) {
+      dir = repo({ "gate:fast": spans("node --test a.test.mjs", "node --test sleeper.test.mjs") });
+      r = gate(dir, ["fast", "--timeout", minutes]);
+      if (existsSync(join(dir, "pid"))) break;
+    }
+    assert.equal(r.status, 124, r.stdout + r.stderr);
+    assert.deepEqual([answer(dir).state, answer(dir).coverage], ["green", "partial"]);
+  });
+});
+
+const RAN_A = 'import { appendFileSync } from "node:fs";\nappendFileSync("ran-a", "x");\n';
+const NEEDS_M2 = 'import { existsSync } from "node:fs";\nimport { test } from "node:test";\ntest("m2", () => { if (!existsSync("m2")) throw new Error("no m2"); });\n';
+const CACHE_FILES = { "a.test.mjs": PASS + RAN_A, "c.test.mjs": NEEDS_M2, ".gitignore": `${MARKERS}ran-a\n` };
+const ranA = (dir) => (existsSync(join(dir, "ran-a")) ? readFileSync(join(dir, "ran-a"), "utf8").length : 0);
+const recordedAt = (dir) => Object.values(recordOf(dir).runs).map((run) => run.at);
+
+describe("gate runner: the cache of green test steps (D-20261216-c596)", () => {
+  test("gate runner: a green test step on the same code and command is cached, with no new record", () => {
+    const dir = repo({ "gate:fast": TWO_GREEN }, CACHE_FILES);
+    assert.equal(gate(dir, ["fast"]).status, 0);
+    const before = recordedAt(dir);
+    const r = gate(dir, ["fast"]);
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    assert.match(r.stdout, /^ {2}step 1: cached \(green on [0-9a-f]{8} at \S+\): node --test a\.test\.mjs$/m);
+    assert.match(r.stdout, /^ {2}step 2: cached \(/m);
+    assert.equal(ranA(dir), 1);
+    assert.deepEqual(recordedAt(dir), before);
+    assert.deepEqual([answer(dir).state, answer(dir).coverage], ["green", "whole"]);
+    assert.deepEqual(json(gate(dir, ["fast", "--json"])).gate.steps.map((s) => s.cached), [true, true]);
+  });
+
+  test("gate runner: --no-cache runs the step again", () => {
+    const dir = repo({ "gate:fast": TWO_GREEN }, CACHE_FILES);
+    gate(dir, ["fast"]);
+    const r = gate(dir, ["fast", "--no-cache"]);
+    assert.doesNotMatch(r.stdout, /cached/);
+    assert.equal(ranA(dir), 2);
+  });
+
+  test("gate runner: a change of the code, or of the tool version, is no cache hit", () => {
+    const dir = repo({ "gate:fast": TWO_GREEN }, CACHE_FILES);
+    gate(dir, ["fast"]);
+    write(dir, { "b.test.mjs": `${PASS}// edit\n` });
+    const r = gate(dir, ["fast"]);
+    assert.doesNotMatch(r.stdout, /cached/);
+    assert.equal(ranA(dir), 2);
+    const [folder] = gateDirs(dir).slice(-1);
+    const runFile = join(dir, ".git", "shark-health", "gate", folder, "run.json");
+    const run = JSON.parse(readFileSync(runFile, "utf8"));
+    writeFileSync(runFile, JSON.stringify({ ...run, steps: run.steps.map((s) => ({ ...s, tool: "node v0.0.1" })) }));
+    assert.doesNotMatch(gate(dir, ["fast"]).stdout, /cached/);
+    assert.equal(ranA(dir), 3);
+  });
+
+  test("gate runner: a red earlier run is never a cache hit", () => {
+    const dir = repo({ "gate:fast": spans("node --test c.test.mjs") }, CACHE_FILES);
+    assert.equal(gate(dir, ["fast"]).status, 1);
+    const r = gate(dir, ["fast"]);
+    assert.equal(r.status, 1);
+    assert.doesNotMatch(r.stdout, /cached/);
+  });
+
+  test("gate runner: a step that is no test run is not cached", () => {
+    const dir = repo({ "gate:fast": spans('node -e "process.exit(0)"', "node --test a.test.mjs") }, CACHE_FILES);
+    gate(dir, ["fast"]);
+    const r = gate(dir, ["fast"]);
+    assert.match(r.stdout, /step 1: ok/);
+    assert.match(r.stdout, /step 2: cached/);
+  });
+});
+
+describe("gate runner: --from resumes a row (D-20261216-5da2)", () => {
+  const ROW = { "gate:fast": spans("node --test a.test.mjs", "node --test c.test.mjs") };
+
+  test("gate runner: --from needs a whole number of 1 or more, and a step of the row", () => {
+    const dir = repo(ROW, CACHE_FILES);
+    for (const bad of ["0", "x", "1.5"]) assert.equal(gate(dir, ["fast", "--from", bad]).status, 2);
+    assert.equal(gate(dir, ["fast", "--from"]).status, 2);
+    const r = gate(dir, ["fast", "--from", "3"]);
+    assert.equal(r.status, 2);
+    assert.match(r.stderr, /--from 3: the row has 2 steps/);
+  });
+
+  test("gate runner: --from is refused when no earlier run of the key has the same code", () => {
+    const dir = repo(ROW, CACHE_FILES);
+    const none = gate(dir, ["fast", "--from", "2"]);
+    assert.equal(none.status, 2);
+    assert.match(none.stderr, /no earlier run of gate:fast/);
+    gate(dir, ["fast"]);
+    write(dir, { "a.test.mjs": `${PASS}// edit\n` });
+    const changed = gate(dir, ["fast", "--from", "2"]);
+    assert.equal(changed.status, 2);
+    assert.match(changed.stderr, /the code changed since the last run/);
+    assert.equal(ranA(dir), 1);
+  });
+
+  test("gate runner: --from does not run the steps before it, and the row is whole when the rest is green", () => {
+    const dir = repo(ROW, CACHE_FILES);
+    assert.equal(gate(dir, ["fast"]).status, 1);
+    write(dir, { m2: "" });
+    const r = gate(dir, ["fast", "--from", "2"]);
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    assert.match(r.stdout, /^ {2}step 1: skipped \(--from 2\): node --test a\.test\.mjs$/m);
+    assert.equal(ranA(dir), 1);
+    assert.deepEqual([answer(dir).state, answer(dir).coverage], ["green", "whole"]);
+  });
+
+  test("gate runner: after a --from run the row is partial when an earlier step has no green run on the code", () => {
+    const dir = repo(ROW, CACHE_FILES);
+    write(dir, { m2: "" });
+    const first = gate(dir, ["fast", "--keep-going", "--timeout", "5"]);
+    assert.equal(first.status, 0);
+    const code = JSON.parse(readFileSync(join(recordedFolder(dir), "run.json"), "utf8")).code;
+    assert.match(code, /\S/);
+    rmSync(join(dir, ".git", "shark-health", "tests.json"));
+    const r = gate(dir, ["fast", "--from", "2"]);
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    assert.equal(answer(dir).coverage, "partial");
+  });
+});
+
+function recordedFolder(dir) {
+  const [last] = gateDirs(dir).slice(-1);
+  return join(dir, ".git", "shark-health", "gate", last);
+}
