@@ -59,6 +59,7 @@ export { readCommands, repositories } from "./project.mjs";
 export { isGateRunner } from "./test-runs.mjs";
 export { coveredLanguages, isSource, LANGS, mainLanguages, SECURITY_TOOLS, securityProgram, STARTER_RULES } from "./languages.mjs";
 export { foldTasks, LISTS, openTasks, readTasks, releaseOf, TASKS_STORE, taskText, touchedTasks } from "./task-store.mjs";
+export { fold as foldDecisions, OPEN as DECISIONS_OPEN, STORE as DECISIONS_STORE } from "./decision-store.mjs";
 import { isLizard, lizardToSarif, parseLizard } from "./lizard2sarif.mjs";
 import { category, displayRule, fingerprint, flatten, functionsOf, hash, LEVELS, parseSarif, toSarif } from "./sarif.mjs";
 import { toolEnv } from "./toolenv.mjs";
