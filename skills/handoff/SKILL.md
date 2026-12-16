@@ -1,6 +1,6 @@
 ---
 name: handoff
-description: Records and prunes the handoff file, the state that carries between sessions. Use at the end of a session, before a context reset, or when the user asks where things stand.
+description: Records and prunes the handoff file, the state that carries between sessions. Use at the end of a session, before a context reset, or when the user asks to record or prune the handoff. For where things stand now, use shark:status.
 ---
 
 # Handoff file

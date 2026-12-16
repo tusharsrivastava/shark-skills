@@ -478,6 +478,9 @@ commit gate. The setting `hook.grade: off` turns off the background grade.
   `shark-operator-start: on`.
 - **[/shark:handoff](./skills/handoff/SKILL.md)**: Record and prune the handoff file, so the next session picks up
   where this one stopped.
+- **[/shark:status](./skills/status/SKILL.md)**: See where the work stands, in one table: the test state and why it
+  is stale or red, the review, the grade and the ship status. `/shark:status why` shows only the tests;
+  `/shark:status commands` lists the rows that shark runs. Reads only.
 
 ### Build and merge
 
