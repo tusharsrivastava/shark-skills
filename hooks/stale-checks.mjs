@@ -172,11 +172,11 @@ function addedPaths({ args, dir }, root) {
   return named.map((word) => relative(root, resolve(here, word)));
 }
 
-/** What a commit command stages: "staged" (the index as it is), "all" (every changed source file) or "part" (not known). */
-function stagingOf(staging, root, isSource) {
+/** What a commit command stages: "staged" (the index as it is), "all" (every changed file that counts for the tests) or "part" (not known). */
+function stagingOf(staging, root, counts) {
   if (!staging.length) return "staged";
-  const untracked = untrackedPaths(root).filter(isSource);
-  const changed = [...changedPaths(root).filter(isSource), ...untracked];
+  const untracked = untrackedPaths(root).filter(counts);
+  const changed = [...changedPaths(root).filter(counts), ...untracked];
   const added = staging.filter(isAdd).map((step) => addedPaths(step, root));
   if (added.includes(null)) return "part";
   const rest = changed.filter((path) => !isAdded(path, added.flat()));
@@ -216,11 +216,17 @@ function isNewState(project, marks) {
   return true;
 }
 
-/** What review and tests say about the source files of a commit; nothing when the project has no code-health rows. */
-function codeParts(h, project, staging, files, isOptedIn) {
-  if (!isOptedIn || !files.length) return { todo: [], open: [] };
-  const review = reviewParts(h, project, "commit", () => new Set(files));
-  const tests = testParts(h, project, stagingOf(staging, project.root, h.isSource));
+/**
+ * What review and tests say about a commit; nothing when the project has no code-health rows. The review reads its
+ * source files; the tests count each file that counts for them (D-20261216-1bbc), so a commit of only a .yaml file is
+ * tested too.
+ */
+function codeParts(h, project, staging, all, isOptedIn) {
+  const counts = h.testInputOf(project.root);
+  const sources = all.filter(h.isSource);
+  if (!isOptedIn || !all.some(counts)) return { todo: [], open: [] };
+  const review = sources.length ? reviewParts(h, project, "commit", () => new Set(sources)) : { todo: [], open: [] };
+  const tests = testParts(h, project, stagingOf(staging, project.root, counts));
   return { open: [...tests.open, ...review.open], todo: [...review.todo, ...tests.todo] };
 }
 
@@ -256,7 +262,7 @@ function marksOf(root, { todo, all, touched }) {
 function commitAnswer(h, project, steps, dir, isOptedIn) {
   const staging = stagingSteps(steps, { dir, root: project.root });
   const all = commitFiles(staging, project.root);
-  const { open, todo } = codeParts(h, project, staging, all.filter(h.isSource), isOptedIn);
+  const { open, todo } = codeParts(h, project, staging, all, isOptedIn);
   const touched = tasksOf(h, project, staging, all);
   if (!open.length && !todo.length && !touched.length) return null;
   const reason = [...open, ...todo, ...taskParts(h, touched), ...(isOptedIn ? dismissedNotes(h, project) : [])].join("; ");

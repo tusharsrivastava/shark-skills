@@ -50,6 +50,35 @@ describe("the commit gate", () => {
     assert.deepEqual([r?.decision, /not reviewed[^;]*src\/q\.py/.test(r?.reason ?? "")], ["deny", true], r?.reason);
   });
 
+  test("D-20261216-1bbc: a commit of only a .yaml file after a green run is refused until the tests run again, with no review", async () => {
+    const dir = tested(reviewed(work()));
+    git(dir, "commit", "-qm", "q");
+    write(dir, { "deploy/netpol.yaml": "egress: []\n" });
+    git(dir, "add", "-A");
+    const r = await commit(dir);
+    assert.equal(r?.decision, "deny", r?.reason);
+    assert.match(r.reason, /no test run since the last edit/);
+    assert.doesNotMatch(r.reason, /not reviewed/);
+  });
+
+  test("D-20261216-1bbc: a red run, then a .yaml fix: the commit is told to run the tests, not that they fail", async () => {
+    const dir = tested(reviewed(work()), "==== 1 failed, 2 passed in 0.1s ====");
+    git(dir, "commit", "-qm", "q");
+    write(dir, { "deploy/netpol.yaml": "egress: [a]\n" });
+    git(dir, "add", "-A");
+    const r = await commit(dir);
+    assert.match(r?.reason ?? "", /no test run since the last edit/);
+    assert.doesNotMatch(r.reason, /tests fail/);
+  });
+
+  test("D-20261216-1bbc: a commit of only a .md file keeps a green run: silent", async () => {
+    const dir = tested(reviewed(work()));
+    git(dir, "commit", "-qm", "q");
+    write(dir, { "docs/notes.md": "x\n" });
+    git(dir, "add", "-A");
+    assert.equal(await commit(dir), null);
+  });
+
   test("reviewed and green: silent", async () => {
     assert.equal(await commit(tested(reviewed(work()))), null);
   });

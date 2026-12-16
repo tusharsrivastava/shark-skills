@@ -29,7 +29,8 @@ const scratch = (prefix) => {
 const PASS = 'import { test } from "node:test";\ntest("a", () => {});\n';
 const FAIL = 'import { test } from "node:test";\ntest("b", () => { throw new Error("boom"); });\n';
 const SLEEPER = 'import { writeFileSync } from "node:fs";\nwriteFileSync("pid", String(process.pid));\nwriteFileSync("started", "1");\nsetTimeout(() => {}, 60000);\n';
-const FILES = { "a.test.mjs": PASS, "b.test.mjs": PASS, "fail.test.mjs": FAIL, "sleeper.mjs": SLEEPER, "sleeper.test.mjs": SLEEPER };
+const MARKERS = "m2\npid\nstarted\n";
+const FILES = { "a.test.mjs": PASS, "b.test.mjs": PASS, "fail.test.mjs": FAIL, "sleeper.mjs": SLEEPER, "sleeper.test.mjs": SLEEPER, ".gitignore": MARKERS };
 
 const agents = (rows) => `# AGENTS.md: demo\n\n## Commands\n\n| Key | Command | Limit or note |\n| --- | --- | --- |\n${Object.entries(rows).map(([key, cmd]) => `| \`${key}\` | ${cmd} | |`).join("\n")}\n`;
 const spans = (...commands) => commands.map((c) => `\`${c}\``).join(" and ");

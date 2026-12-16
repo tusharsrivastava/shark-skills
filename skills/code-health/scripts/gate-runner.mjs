@@ -279,7 +279,8 @@ function recordLines(run, tests) {
   if (!tests) return ["  not recorded: nothing is recorded outside git."];
   const lines = run.steps.flatMap((s, i) => (s.changed ? [`  not recorded: the source code changed during step ${i + 1}.`] : []));
   const { state, coverage } = tests;
-  return [...lines, `  tests: ${state}${coverage ? ` (${coverage})` : ""}. This is the test state of the code as it is now.`];
+  const line = run.kit.testsLine ? run.kit.testsLine(run.kit.loadProject(run.project.root), tests) : `tests: ${state}${coverage ? ` (${coverage})` : ""}. This is the test state of the code as it is now.`;
+  return [...lines, `  ${line}`];
 }
 
 /** The summary of a finished run: its `lines`, and the `failing` lines, the `log` and the `tests` answer that they show. */

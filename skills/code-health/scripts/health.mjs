@@ -15,6 +15,8 @@
  *   health.mjs review [--base <ref>] [--status] [--json]
  *   health.mjs grade [--force | --cached] [--json]
  *   health.mjs tests dismiss <run> --reason <text> [--json]
+ *   health.mjs tests why [--json]
+ *   health.mjs tests ignore add <glob> --reason <text> --decision <id> | remove <glob> --reason <text> | list [--json]
  *   health.mjs handoff [--json]
  *   health.mjs project [--json]
  *   health.mjs gate <key> [<value> ...] [--repo <name>] [--timeout <minutes>] [--keep-going] [--json]
@@ -52,6 +54,8 @@ import { cells, findRoot, isNoneRow, LOCAL_FILES, localFileOf, projectFile, proj
 import { readReviewed, recordReviewed, reviewState, signatures } from "./reviewed.mjs";
 import { HAS_GROUPS, shq, WATCHER } from "./shell-group.mjs";
 import { stepsOf } from "./shell.mjs";
+import { cmdTestsIgnore, testInputOf } from "./test-inputs.mjs";
+export { testInputOf } from "./test-inputs.mjs";
 import { isOnlyStep, isTestKey, readTestSteps, rowsOf } from "./test-runs.mjs";
 import { foldAll, gateRunOf, isCounted, isCoveredSilence, isDismissable, isDismissed, isDoubt, isRed, isTestRun, reasonsOf, stateOf, verdictOf } from "./test-record.mjs";
 // Other skills reach languages.mjs through this shared file (.dependency-cruiser.cjs, SHARED): doctor uses them.
@@ -1194,12 +1198,13 @@ const queuedItems = (project) => handoffFacts(project)?.queue ?? null;
 /** The NUL-separated lines of a git command. */
 const listed = (project, args) => (git(project.root, args) ?? "").split("\0").filter(Boolean);
 
-/** Each source file of the index with its blob id. */
+/** Each file of the index that counts for the tests (test-inputs.mjs, D-20261216-1bbc) with its blob id. */
 function stagedBlobs(project) {
+  const counts = testInputOf(project.root);
   const blobs = new Map();
   for (const line of listed(project, ["ls-files", "-s", "-z"])) {
     const [meta, path] = line.split("\t");
-    if (isSource(path)) blobs.set(path, meta.split(" ")[1]);
+    if (counts(path)) blobs.set(path, meta.split(" ")[1]);
   }
   return blobs;
 }
@@ -1274,9 +1279,9 @@ function settleBackground(project) {
 }
 
 /**
- * A fingerprint of the source code as it is in the working tree: each source file with its blob id. It is the same
- * before and after a commit or a `git add`, and the same for a text file that changes. Null outside a git repository.
- * `skip`: a pattern of the paths to leave out, or null for none.
+ * A fingerprint of the code as it is in the working tree: each file that counts for the tests (test-inputs.mjs) with
+ * its blob id. It is the same before and after a commit or a `git add`, and the same when a Markdown file or a file in
+ * .shark/ changes. Null outside a git repository. `skip`: a pattern of the paths to leave out, or null for none.
  */
 function sourceFingerprint(project, skip = null) {
   if (!project.gitDir) return null;
@@ -1285,11 +1290,11 @@ function sourceFingerprint(project, skip = null) {
   return fingerprintOf(blobs);
 }
 
-/** Each source file of the working tree with its blob id: the index, with the edited and new files as they are now. */
+/** Each file of the working tree that counts for the tests, with its blob id: the index, with the edited and new files as they are now. */
 function workingBlobs(project) {
   const list = (args) => listed(project, args);
   const blobs = stagedBlobs(project);
-  const edited = [...list(["diff", "--name-only", "-z"]), ...list(["ls-files", "--others", "--exclude-standard", "-z"])].filter(isSource);
+  const edited = [...list(["diff", "--name-only", "-z"]), ...list(["ls-files", "--others", "--exclude-standard", "-z"])].filter(testInputOf(project.root));
   for (const path of new Set(edited)) if (!existsSync(join(project.root, path))) blobs.delete(path);
   const present = [...new Set(edited)].filter((p) => existsSync(join(project.root, p)));
   const ids = present.length ? (git(project.root, ["hash-object", "--stdin-paths"], { input: present.join("\n") }) ?? "").trim().split("\n") : [];
@@ -1664,13 +1669,65 @@ const rootOf = (dir) => (dir === null || !existsSync(dir) ? null : realRoot(find
 /** Adds the runs of one repository to its record. A step that ran no test clears only its own red run. */
 function recordRuns(project, found, ms) {
   if (!found.length) return null;
-  const code = sourceFingerprint(project);
+  const blobs = workingBlobs(project);
+  const code = fingerprintOf(blobs);
+  writeJson(inputsFile(project), { code, files: Object.fromEntries(blobs) });
   const fresh = found.map(({ root: _root, ...run }) => ({ ms, ...run, at: Date.now(), code }));
   const before = new Map(Object.entries(readRecord(project)?.runs ?? {}).filter(([, old]) => old.code === code && old.key));
   const { runs, cleared } = foldAll(before, fresh);
   const tests = fresh.filter((run) => isTestRun(run) && !isCoveredSilence(run, before));
   if (!tests.length) return cleared.length ? showAfter(project, runs) : null;
   return saveRecord(project, shownRun(tests), runs);
+}
+
+/** The file that keeps the files of the code of the test record, for `tests why`. */
+const inputsFile = (project) => join(cacheDir(project), "test-inputs.json");
+
+/** The files that count for the tests and changed since the code of the test record: [{ path, change, isSource }]. */
+function changedSinceRecord(project) {
+  let before;
+  try {
+    before = new Map(Object.entries(JSON.parse(readFileSync(inputsFile(project), "utf8")).files));
+  } catch {
+    return null; // no run recorded with its files yet
+  }
+  const now = workingBlobs(project);
+  const paths = [...new Set([...before.keys(), ...now.keys()])].sort();
+  const change = (path) => (!before.has(path) ? "new" : !now.has(path) ? "deleted" : before.get(path) !== now.get(path) ? "changed" : null);
+  return paths.flatMap((path) => (change(path) ? [{ path, change: change(path), isSource: isSource(path) }] : []));
+}
+
+/** The lines of `tests why` for a stale state. */
+function staleWhy(project) {
+  const changed = changedSinceRecord(project);
+  if (!changed) return ["stale: no test run on this code. Run the gate."];
+  const health = fileURLToPath(import.meta.url);
+  const lines = changed.map(({ path, change, isSource: source }) => `  ${change}: ${path}${source ? "" : `  (no source file; if no test reads it: node "${health}" tests ignore add ${path} --reason "<why>" --decision <owner decision id>)`}`);
+  return [`stale: ${changed.length} ${changed.length === 1 ? "file" : "files"} changed since the last test run:`, ...lines];
+}
+
+/**
+ * `tests why`: why the test state of the code as it is now is what it is. Red names the red runs; stale names each
+ * file that counts for the tests and changed since the last recorded run, with the ignore command for a file that is no
+ * source file (D-20261216-1bbc).
+ */
+export function cmdTestsWhy(project) {
+  if (!project.gitDir) return { code: EXIT.CLEAN, text: "code-health: no test state outside git." };
+  const { state, coverage } = testAnswer(project, "working");
+  if (state === "red") return { code: EXIT.CLEAN, state, text: redRuns(project, "working").map(({ command }) => `red: \`${command}\` failed on this code.`).join("\n") || "red." };
+  if (state === "stale") return { code: EXIT.CLEAN, state, changed: changedSinceRecord(project), text: staleWhy(project).join("\n") };
+  return { code: EXIT.CLEAN, state, text: state === "green" ? `green (${coverage}): the tests ran on this code.` : "none: the project has no test row and no test run." };
+}
+
+/** The short tests line of a gate run: the state, the count of changed files when stale, and the command for the details. */
+export function testsLine(project, { state, coverage }) {
+  const why = `Details: node "${fileURLToPath(import.meta.url)}" tests why`;
+  if (state === "stale") {
+    const n = changedSinceRecord(project)?.length;
+    return `tests: stale${n ? ` (${n} ${n === 1 ? "file" : "files"} changed since the last test run)` : ""}. ${why}`;
+  }
+  if (state === "red") return `tests: red: ${redRuns(project, "working").map(({ command }) => `\`${command}\``).join(", ") || "a run"} failed on this code. ${why}`;
+  return `tests: ${state}${coverage ? ` (${coverage})` : ""}. This is the test state of the code as it is now.`;
 }
 
 /** Saves the runs that are left when a step without a test cleared a red one; the record shows one of them, or nothing. */
@@ -2073,6 +2130,8 @@ const USAGE = `usage:
   health.mjs review [--base <ref>] [--status] [--json]
   health.mjs grade [--force | --cached] [--json]
   health.mjs tests dismiss <run> --reason <text> [--json]
+  health.mjs tests why [--json]
+  health.mjs tests ignore add <glob> --reason <text> --decision <id> | remove <glob> --reason <text> | list [--json]
   health.mjs handoff [--json]
   health.mjs ship [--json]
   health.mjs project [--json]
@@ -2104,6 +2163,8 @@ const COMMANDS = {
   "baseline allow": (p, opt, arg) => cmdBaselineAllow(p, arg, { reason: opt.reason, lane: opt.lane }),
   "baseline fold": (p) => cmdBaselineFold(p),
   "tests dismiss": (p, opt, arg) => cmdTestsDismiss(p, arg, { reason: opt.reason }),
+  "tests why": (p) => cmdTestsWhy(p),
+  "tests ignore": (p, opt, verb, rest) => cmdTestsIgnore(p.root, verb, rest[0], { reason: opt.reason, decision: opt.decision }),
   "rules add": (p) => cmdRulesAdd(p),
   sarif: (p, opt) => cmdSarif(p, { out: opt.out, only: opt.only }),
   grade: (p, opt) => cmdGrade(p, { force: opt.force === true, cachedOnly: opt.cached === true }),
@@ -2129,11 +2190,11 @@ export function main(argv, cwd = process.cwd()) {
   if (cmd === "file" && sub) return fileCommand(project, cwd, sub, opt);
   const own = (key) => (Object.hasOwn(COMMANDS, key) ? COMMANDS[key] : null);
   const run = (sub ? own(`${cmd} ${sub}`) : null) ?? own(String(cmd));
-  return run ? run(project, opt, arg) : { code: EXIT.USAGE, text: USAGE };
+  return run ? run(project, opt, arg, pos.slice(3)) : { code: EXIT.USAGE, text: USAGE };
 }
 
 if (isMain(import.meta.url) && process.argv[2] === "gate") {
-  const kit = { loadProject, codeFingerprint, recordGateStep, testAnswer, cacheDir };
+  const kit = { loadProject, codeFingerprint, recordGateStep, testAnswer, testsLine, cacheDir };
   import("./gate-runner.mjs").then(({ gateMain }) => gateMain(process.argv.slice(3), kit)).then((code) => {
     process.exitCode = code;
   });
