@@ -162,6 +162,20 @@ describe("review: what is stale", () => {
     assert.equal(status(dir).findings.length, 0);
   });
 
+  test("a second review analyzes only the file edited since the first, and still reports the findings of the other", () => {
+    const dir = changedRepo(UNSAFE);
+    write(dir, { "src/r.py": SAFE + "# ok\n" });
+    const first = main(["review"], dir);
+    assert.deepEqual([...first.analyzed].sort(), ["src/q.py", "src/r.py"]);
+    write(dir, { "src/r.py": SAFE + "# edited\n" });
+    const second = main(["review"], dir);
+    assert.deepEqual(second.analyzed, ["src/r.py"]);
+    assert.deepEqual([second.code, second.findings.map((f) => f.file)], [1, ["src/q.py"]]);
+    assert.match(second.text, /sql-string-concat/);
+    assert.deepEqual(status(dir).review.stale, []);
+    assert.deepEqual(main(["review"], dir).analyzed, [], "nothing edited: nothing analyzed, the finding stays");
+  });
+
   test("a review against a newer base does not stand for an older base; an older one stands for a newer", () => {
     const dir = changedRepo(UNSAFE);
     const first = git(dir, "rev-parse", "HEAD");

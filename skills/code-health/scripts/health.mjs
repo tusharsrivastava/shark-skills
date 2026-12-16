@@ -644,12 +644,15 @@ function addArchRow({ project, files, baseline }, acc) {
   for (const f of files) acc.all.push(...delta({ findings: flat.filter((x) => x.file === f), functions: [] }, NOTHING, baseline, project.budgets, f));
 }
 
-export function cmdDiff(project, { base = "HEAD" } = {}) {
+/** The files of a diff run: `only` when the review names them, else each file changed since `base`. */
+const filesToReview = (project, base, only) => only ?? changedFiles(project, base);
+
+export function cmdDiff(project, { base = "HEAD", only } = {}) {
   if (!commitOf(project, base)) return badBase(base);
   const fileCmds = project.commands["analyze:file"];
   const diffCmds = project.commands["analyze:diff"];
   if (!fileCmds && !diffCmds) return { code: EXIT.MISSING, findings: [], notVerified: ["analyze:file and analyze:diff rows missing"], text: "" };
-  const files = changedFiles(project, base);
+  const files = filesToReview(project, base, only);
   const acc = { all: [], notVerified: [], crashed: 0 };
   const ctx = { project, base, files, fileCmds, diffCmds, baseline: loadBaseline(project.root) };
   if (diffCmds) addDiffRow(ctx, acc);
@@ -783,17 +786,38 @@ const NEXT_STEP = {
   clean: "",
 };
 
+/**
+ * Splits the changed files of a review into the ones to analyze (stale, or recorded against another base) and the open
+ * findings to carry forward. A finding is new against its own base: one that an older base recorded may be old against
+ * this base, so that file is analyzed again. An `analyze:diff` row reads the whole diff in one run, so with it a stale
+ * file makes every changed file analyzed again.
+ */
+function reviewPlan(project, commit, before, inputs) {
+  const reviewed = readReviewed(reviewedFile(project));
+  const state = reviewState(reviewed, before, coversOf(project, commit), inputs);
+  const changed = Object.keys(before);
+  const otherBase = changed.filter((f) => !state.stale.includes(f) && reviewed[f].base !== commit);
+  const analyzed = project.commands["analyze:diff"] && state.stale.length ? changed : [...state.stale, ...otherBase];
+  return { analyzed, carried: state.findings.filter((f) => !analyzed.includes(f.file)) };
+}
+
+/** Reviews the changes since `commit`: analyzes the files of `reviewPlan` and reports them with the carried findings. */
 function runReview(project, commit) {
   const t0 = Date.now();
   const inputs = reviewInputs(project);
   const before = signatures(project.root, changedFiles(project, commit), inputs);
-  const r = cmdDiff(project, { base: commit });
+  const changed = Object.keys(before);
+  const { analyzed, carried } = reviewPlan(project, commit, before, inputs);
+  const r = analyzed.length ? cmdDiff(project, { base: commit, only: analyzed }) : { code: EXIT.CLEAN, findings: [], notVerified: [], text: "" };
   const isComplete = [EXIT.CLEAN, EXIT.NEW].includes(r.code) && r.notVerified.every((x) => x === ARCH_MISSING);
-  if (isComplete) recordReviewed(reviewedFile(project), { before, after: signatures(project.root, Object.keys(before), inputs), base: commit, findings: r.findings, covers: coversOf(project, commit), inputs });
-  const kind = reviewKind(r, isComplete);
-  logEvent(project, { event: "review", kind, files: Object.keys(before), ms: Date.now() - t0, ...(r.text ? { text: r.text } : {}) });
-  const result = isComplete ? `no new findings in ${Object.keys(before).length} changed files` : `not verified: ${r.notVerified.join("; ")}`;
-  return { ...r, text: (r.text || `code-health: ${result}.`) + NEXT_STEP[kind], files: Object.keys(before), review: reviewStatus(project, commit).review };
+  const findings = [...r.findings, ...carried];
+  if (isComplete) recordReviewed(reviewedFile(project), { before: Object.fromEntries(analyzed.map((f) => [f, before[f]])), after: signatures(project.root, analyzed, inputs), base: commit, findings: r.findings, covers: coversOf(project, commit), inputs });
+  if (isComplete) saveLast(project, findings);
+  const kind = reviewKind({ findings }, isComplete);
+  const digestText = digest(findings, { scope: "the diff", budgets: project.budgets, notVerified: r.notVerified });
+  logEvent(project, { event: "review", kind, files: changed, analyzed, ms: Date.now() - t0, ...(digestText ? { text: digestText } : {}) });
+  const result = isComplete ? `no new findings in ${changed.length} changed files (${analyzed.length} analyzed)` : `not verified: ${r.notVerified.join("; ")}`;
+  return { ...r, findings, code: findings.length && isComplete ? EXIT.NEW : r.code, text: (digestText || `code-health: ${result}.`) + NEXT_STEP[kind], files: changed, analyzed, review: reviewStatus(project, commit).review };
 }
 
 function trackedSources(project) {
