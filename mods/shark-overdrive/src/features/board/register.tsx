@@ -9,7 +9,8 @@ import { PRESENCE_COMMAND } from '../../kit/presence'
 import type { PresenceInput } from '../../model/presence'
 import { parsePreview, previewInput } from '../../model/presence-preview'
 import { gitFacts } from '../../kit/git'
-import { answerLine, appended, backlogOf, explainAllLine, explainLine, layoutOf, shipLine, startLine, todoOf, touchesStore, type Layout, type Section } from '../../model/board'
+import { answerLine, appended, backlogOf, explainAllLine, explainLine, layoutOf, shipLine, startLine, todoOf, touchesStore, type Layout, type Section, type TodoItem } from '../../model/board'
+import { runTasks } from '../../kit/tasks'
 import { prettyModel } from '../../model/format'
 import { artDraw, keyAction, musicRows, musicView, type ArtDraw, type MusicKey, type MusicViewSetting } from '../../model/music'
 import { picturesAllowed, type ReaderMode } from '../../model/pictures'
@@ -150,6 +151,16 @@ async function pressMusic($: Engine, key: MusicKey) {
   $.ui.invalidate('ui.render')
 }
 
+/** Starts an item: an item with an id is marked started in the task store first, then the start line fills the prompt. */
+async function startItem($: Engine, item: TodoItem) {
+  if (item.id !== undefined) {
+    const ran = await runTasks($, ['start', item.id]).catch(error => ({ ok: false, text: String(error) }))
+    if (ran.ok) void refreshBoardIfOpen($)
+    else $.ui.log(`shark-overdrive: ${item.id} not started: ${ran.text}`, { to: 'debug' })
+  }
+  await addLine($, startLine(item))
+}
+
 async function addLine($: Engine, line: string) {
   let box = ''
   try {
@@ -217,7 +228,7 @@ function drawPane($: Engine, e: PaneInput, data: PaneData) {
         onExplain,
         onExplainAll: () => void $.prompt.submit({ text: explainAllLine(qs) }),
         onAnswer,
-        onStart: text => () => void addLine($, startLine(text)),
+        onStart: item => () => void startItem($, item),
       }),
     lanes: () => lanesPanel(el, I, { lanes, now: Date.now(), width }),
     session: () =>

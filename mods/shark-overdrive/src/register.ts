@@ -5,6 +5,7 @@ import { registerSettings, startSettings } from './features/settings/register'
 import { registerDiagrams } from './features/diagrams/register'
 import { registerReader, startReader } from './features/reader/register'
 import { registerBoard, startBoard } from './features/board/register'
+import { registerTasks, startTasks } from './features/board/tasks'
 import { parseSections } from './model/board'
 import { FIELDS, parallelOf, valueOf } from './model/settings'
 import { refreshBoardIfOpen } from './features/board/open'
@@ -89,6 +90,7 @@ export function register(on: On, options: PluginOptions) {
   registerReader(on, cfg.icons, cfg.reader, cfg.readerShowFiles)
   if (cfg.music) registerMusic(on, cfg.musicPlaylist, cfg.musicCache)
   else registerMusicOff(on)
+  registerTasks(on)
   registerBoard(on, { layout: cfg.layout, openAtStart: cfg.panesOnStartup, order: parseSections(cfg.dockSections), icons: cfg.icons, reader: cfg.reader, musicView: cfg.musicView })
 
   on('session.start', async ($, e, next) => {
@@ -108,6 +110,7 @@ export function register(on: On, options: PluginOptions) {
     await startSettings($)
     await startBoard($)
     await startReader($, cfg.readerShowFiles)
+    await startTasks($)
     await startTips($)
     await startMusic($, e.isInteractive)
     await startAway($)

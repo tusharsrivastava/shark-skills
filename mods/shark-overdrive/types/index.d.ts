@@ -4,12 +4,17 @@
 // An open entry of the kit's decisions store (.shark/decisions.jsonl): a question, or a default for the owner to confirm.
 export type Question = { id: string; text: string; isDefault: boolean; recommend?: string }
 
+// An open item of the kit's task store, as `health.mjs handoff --json` gives it (D-20261216-56cc).
+export type TaskItem = { id: string; text: string; started: boolean }
+export type TaskItems = { next: TaskItem[]; queue: TaskItem[]; backlog: TaskItem[] }
+
 export type Board = {
   questions: Question[]
   next: string[]
   queue: number
   queued?: string[] // the Queue items; none in a board stored before 2026-11-30
   backlog?: string[] // the handoff Backlog; none in a board stored before 2026-12-01 or from an older kit
+  items?: TaskItems // the task store items with ids; none from a handoff file, an older kit or a board stored before 2026-12-16
   handoffPath: string | null
   branch: string | null
   changed: number | null

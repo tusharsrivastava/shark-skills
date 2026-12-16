@@ -44,6 +44,7 @@ export async function refreshBoard($: Engine) {
     queue: handoff?.queue ?? 0,
     queued: handoff?.queued ?? [],
     backlog: handoff?.backlog ?? [],
+    items: handoff?.items,
     handoffPath: handoff?.path ?? null,
     ship: handoff?.ship ?? null,
     branch: git?.branch ?? prev.branch,
