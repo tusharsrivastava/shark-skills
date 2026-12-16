@@ -163,6 +163,26 @@ describe("tests why", () => {
     assert.doesNotMatch(out.text, /tests ignore add a\.py/);
   });
 
+  // T-20261216-d7e2, seen in logout-infra: one step of the row alone kept the state stale, and tests why said that no
+  // test ran, or that 0 files changed.
+  const TWO_STEPS = { ...INFRA, "AGENTS.local.md": "## Commands\n\n| Key | Command | Note |\n| --- | --- | --- |\n| `gate:fast` | `ruff check .` and `pytest` | |\n" };
+
+  test("a stale state with runs on this code that are no run of the gate row says so, and names no changed files", () => {
+    const dir = repo(TWO_STEPS);
+    recordTestRun(dir, "ruff check .", "All checks passed!\n", { exit: "ok" });
+    const text = main(["tests", "why"], dir).text;
+    assert.match(text, /not a run of the gate row/);
+    assert.doesNotMatch(text, /0 files changed|no test run on this code/);
+  });
+
+  test("a stale state from a run whose output shark could not read says so", () => {
+    const dir = repo(TWO_STEPS);
+    recordTestRun(dir, "pytest | tail -1", "nothing\n", { exit: "ok" });
+    const text = main(["tests", "why"], dir).text;
+    assert.match(text, /no result that shark could read/);
+    assert.doesNotMatch(text, /0 files changed/);
+  });
+
   test("a red state names the red run", () => {
     const dir = repo(INFRA);
     recordTestRun(dir, "pytest tests/test_netpol.py", RED);

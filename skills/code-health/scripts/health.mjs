@@ -1701,10 +1701,25 @@ function changedSinceRecord(project) {
   return paths.flatMap((path) => (change(path) ? [{ path, change: change(path), isSource: isSource(path) }] : []));
 }
 
+/** Why the tests are stale when no file changed since the last test run: the reason of the answer, else the kind of the runs. */
+const STALE_REASONS = [
+  ["unread", "the last test run on this code gave no result that shark could read (a background run, or its output was cut or went to a file)"],
+  ["ranNoTest", "the last test run on this code ran no test"],
+  ["notGate", "the tests that ran on this code are not the gate row"],
+];
+
+/** The line of `tests why` for a stale state with no changed file. */
+function staleReason(project, answer) {
+  const named = STALE_REASONS.find(([key]) => answer[key]);
+  if (named) return `stale: ${named[1]}. Run the gate.`;
+  if (currentRuns(project, readRecord(project)).length) return "stale: the runs on this code are not a run of the gate row (a step of the row alone with no test summary, or a run with no test). Run the gate.";
+  return "stale: no test run on this code. Run the gate.";
+}
+
 /** The lines of `tests why` for a stale state. */
-function staleWhy(project) {
+function staleWhy(project, answer) {
   const changed = changedSinceRecord(project);
-  if (!changed) return ["stale: no test run on this code. Run the gate."];
+  if (!changed?.length) return [staleReason(project, answer)];
   const health = fileURLToPath(import.meta.url);
   const lines = changed.map(({ path, change, isSource: source }) => `  ${change}: ${path}${source ? "" : `  (no source file; if no test reads it: node "${health}" tests ignore add ${path} --reason "<why>" --decision <owner decision id>)`}`);
   return [`stale: ${changed.length} ${changed.length === 1 ? "file" : "files"} changed since the last test run:`, ...lines];
@@ -1717,9 +1732,10 @@ function staleWhy(project) {
  */
 export function cmdTestsWhy(project) {
   if (!project.gitDir) return { code: EXIT.CLEAN, text: "code-health: no test state outside git." };
-  const { state, coverage } = testAnswer(project, "working");
+  const answer = testAnswer(project, "working");
+  const { state, coverage } = answer;
   if (state === "red") return { code: EXIT.CLEAN, state, text: redRuns(project, "working").map(({ command }) => `red: \`${command}\` failed on this code.`).join("\n") || "red." };
-  if (state === "stale") return { code: EXIT.CLEAN, state, changed: changedSinceRecord(project), text: staleWhy(project).join("\n") };
+  if (state === "stale") return { code: EXIT.CLEAN, state, changed: changedSinceRecord(project), text: staleWhy(project, answer).join("\n") };
   return { code: EXIT.CLEAN, state, text: state === "green" ? `green (${coverage}): the tests ran on this code.` : "none: the project has no test row and no test run." };
 }
 
