@@ -2201,8 +2201,8 @@ if (isMain(import.meta.url) && process.argv[2] === "gate") {
 } else if (isMain(import.meta.url)) {
   const argv = process.argv.slice(2);
   const r = main(argv);
-  const { code, notVerified = [], findings = [], text = "", files, review, grade: graded, handoff, ship, info, dismissed, status, paths, operator, tips, state } = r;
-  if (argv.includes("--json")) process.stdout.write(JSON.stringify({ code, notVerified, findings, text, files, review, grade: graded ?? undefined, handoff, ship, info, dismissed, status, paths, operator, tips, state }) + "\n");
+  const { code, notVerified = [], findings = [], text = "", files, review, grade: graded, handoff, ship, info, dismissed, status, paths, operator, tips, state, changed } = r;
+  if (argv.includes("--json")) process.stdout.write(JSON.stringify({ code, notVerified, findings, text, files, review, grade: graded ?? undefined, handoff, ship, info, dismissed, status, paths, operator, tips, state, changed }) + "\n");
   else if (r.text) (r.code === EXIT.USAGE ? process.stderr : process.stdout).write(r.text + "\n");
   else if (r.code === EXIT.ANALYZER || r.code === EXIT.MISSING) process.stderr.write(`code-health: not verified: ${(r.notVerified ?? []).join("; ")}\n`);
   process.exit(r.code);
