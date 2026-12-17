@@ -47,7 +47,7 @@ One state for each session, set with `/shark-presence <away|standby|off>`; with 
 | Block | Keys |
 | --- | --- |
 | Code health | `d` details, `s` set up (when the project has no code-health rows), `h` rescan, `v` session or live changes, `t` next repository and `o` all repositories (only with several repositories) |
-| Project | `w` next tab. Questions: `1`-`9` explain one, `e` explain all, `a` answer. Todo and Backlog: `1`-`9` start the item and add a "Start item <id>" line |
+| Project | `w` next tab. Questions: `1`-`9` explain one, `e` explain all, `a` answer. Todo: `1`-`9` or a click selects the item for 3 s; a second press in that time starts it and adds a "Start item <id>" line; `k` moves the selected item back to the Backlog. Backlog: `1`-`9` move the item to Todo |
 | Session | `r` refresh; `p` writes the presence command into the prompt box (`/shark-presence away` from here, `/shark-presence off` from away or standby) for you to edit and send; a click on the ship row asks Claude why the release is not ready |
 
 The board takes the keys after `ctrl+x tab`.

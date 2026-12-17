@@ -83,7 +83,7 @@ describe('the PROJECT block', () => {
       expect(await ui.find({ type: 'Text', text: /No open questions$/ })).toBeDefined()
       await ui.unmount()
     }
-    const short = projectPanel({ Box: 'Box', Text: 'Text', Button: 'Button' } as never, iconSet('plain'), { questions: [], todo: [], backlog: [], tab: 'todo', width: 50, height: 11, selected: 0, onTab: () => () => {}, onStart: () => () => {}, onExplain: () => () => {}, onExplainAll: () => {}, onAnswer: () => {} })
+    const short = projectPanel({ Box: 'Box', Text: 'Text', Button: 'Button' } as never, iconSet('plain'), { questions: [], todo: [], backlog: [], tab: 'todo', width: 50, height: 11, selected: 0, onTab: () => () => {}, onStart: () => () => {}, onExplain: () => () => {}, onExplainAll: () => {}, onAnswer: () => {}, selectedTodo: null, onToBacklog: () => {} })
     expect(JSON.stringify(short.area)).toContain('"marginTop":0')
     // The terminal inverts a button under the pointer: the swapped colours then draw as the quiet look (seen in a real session).
     expect(JSON.stringify(short.area)).toContain(`"hover":${JSON.stringify({ color: HOVER, backgroundColor: BRIGHT })}`)
@@ -109,7 +109,7 @@ describe('the PROJECT block', () => {
   // Owner, 2026-12-02: a list row under the pointer is grey, as in Claude Code's own lists; its text stays bright.
   test('a row is grey as a whole, and its text button has the swapped colours and no hotkey', async () => {
     const el = { Box: 'Box', Text: 'Text', Button: 'Button' }
-    const spec = projectPanel(el as never, iconSet('plain'), { questions: [], todo: [{ text: 'Ship A', kind: 'current' }], backlog: [], tab: 'todo', width: 50, selected: 0, onTab: () => () => {}, onStart: () => () => {}, onExplain: () => () => {}, onExplainAll: () => {}, onAnswer: () => {} })
+    const spec = projectPanel(el as never, iconSet('plain'), { questions: [], todo: [{ text: 'Ship A', kind: 'current' }], backlog: [], tab: 'todo', width: 50, selected: 0, onTab: () => () => {}, onStart: () => () => {}, onExplain: () => () => {}, onExplainAll: () => {}, onAnswer: () => {}, selectedTodo: null, onToBacklog: () => {} })
     const drawn = JSON.stringify(spec.area)
     expect(drawn).toContain(`"hover":${JSON.stringify({ scope: 'todo-r0', backgroundColor: HOVER })}`)
     expect(drawn).toContain(`"label":"Ship A","plain":true},"hover":${JSON.stringify({ color: HOVER, backgroundColor: BRIGHT })}`)
@@ -121,7 +121,7 @@ describe('the PROJECT block', () => {
     const el = { Box: 'Box', Text: 'Text', Button: 'Button' }
     const questions = ['One?', 'Two?', 'Three?', 'Four?'].map((text, i) => ({ id: `D-20261203-000${i}`, text, isDefault: false }))
     const rowsOf = (height: number | undefined, selected: number) => {
-      const spec = projectPanel(el as never, iconSet('plain'), { questions, todo: [], backlog: [], tab: 'questions', width: 50, height, selected, onTab: () => () => {}, onStart: () => () => {}, onExplain: () => () => {}, onExplainAll: () => {}, onAnswer: () => {} })
+      const spec = projectPanel(el as never, iconSet('plain'), { questions, todo: [], backlog: [], tab: 'questions', width: 50, height, selected, onTab: () => () => {}, onStart: () => () => {}, onExplain: () => () => {}, onExplainAll: () => {}, onAnswer: () => {}, selectedTodo: null, onToBacklog: () => {} })
       const drawn = JSON.stringify(spec.area)
       return { rows: [0, 1, 2, 3].filter(i => drawn.includes(`"explain-${i}-row"`)), more: /\+(\d+) more/.exec(drawn)?.[1] ?? null }
     }
@@ -140,6 +140,8 @@ describe('the PROJECT block', () => {
     const ui = await $.ui.mount(pane(60))
     await todoTab(ui)
     expect((await ui.find({ key: 'todo-1-key' }))?.props.hotkey).toBe('2')
+    await ui.press({ key: 'todo-1-key' })
+    expect(calls).toEqual([])
     await ui.press({ key: 'todo-1-key' })
     await openTab(ui, 'backlog')
     await ui.press({ key: 'todo-0' })
@@ -180,10 +182,10 @@ describe('the PROJECT block', () => {
     board = { ...baseBoard, questions: [] }
     setup(on)
     const ui = await $.ui.mount(pane(60))
-    for (const [tab, words] of [['todo', /No todo items$/], ['backlog', /No backlog items$/]] as const) {
+    for (const [tab, words, footer] of [['todo', /No todo items$/, /1-9 select, again to start/], ['backlog', /No backlog items$/, /1-9 move one to Todo/]] as const) {
       await openTab(ui, tab)
       expect((await ui.find({ type: 'Text', text: words }))?.props.dimColor).toBe(true)
-      expect(await ui.find({ type: 'Text', text: /1-9 start one/ })).toBeDefined()
+      expect(await ui.find({ type: 'Text', text: footer })).toBeDefined()
     }
     await ui.unmount()
   })

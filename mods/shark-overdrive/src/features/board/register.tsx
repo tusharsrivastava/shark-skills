@@ -21,7 +21,7 @@ import { ACCENT, AMBER, MUTED, STEEL, VIOLET } from '../../ui/palette'
 import { panel, type El, type PanelSpec } from '../../ui/panel'
 import { fixIssueLine, healthModel, healthPanel } from '../../views/board/health'
 import { lanesPanel } from '../../views/board/lanes'
-import { projectPanel, type ProjectTab } from '../../views/board/project'
+import { projectPanel, todoKey, type ProjectTab } from '../../views/board/project'
 import { sessionPanel, shipText, sonarRow } from '../../views/board/session'
 import { topHeader, widgetLine } from '../../views/board/top'
 import type { CommandRunInput, EngineInterface as Engine, On, RenderInput } from 'claude-code'
@@ -44,6 +44,9 @@ const STARTUP_TRIES = 3
 const TEST_RECORD_WAIT_MS = 800
 
 let selectedQuestion = 0
+let selectedTodo: string | null = null
+let todoTimer: { cancel(): void } | null = null
+const SELECTION_MS = 3_000
 let projectTab: ProjectTab = 'questions'
 let startupPending = false
 let startupTries = STARTUP_TRIES
@@ -151,14 +154,53 @@ async function pressMusic($: Engine, key: MusicKey) {
   $.ui.invalidate('ui.render')
 }
 
-/** Starts an item: an item with an id is marked started in the task store first, then the start line fills the prompt. */
-async function startItem($: Engine, item: TodoItem) {
-  if (item.id !== undefined) {
-    const ran = await runTasks($, ['start', item.id]).catch(error => ({ ok: false, text: String(error) }))
-    if (ran.ok) void refreshBoardIfOpen($)
-    else $.ui.log(`shark-overdrive: ${item.id} not started: ${ran.text}`, { to: 'debug' })
+/** Runs tasks.mjs steps in order until one fails; refreshes the board when all ran, else logs the failure. */
+async function writeTasks($: Engine, id: string, steps: string[][]): Promise<boolean> {
+  for (const args of steps) {
+    const ran = await runTasks($, args).catch(error => ({ ok: false, text: String(error) }))
+    if (!ran.ok) {
+      $.ui.log(`shark-overdrive: ${args[0]} ${id} failed: ${ran.text}`, { to: 'debug' })
+      return false
+    }
   }
+  void refreshBoardIfOpen($)
+  return true
+}
+
+/**
+ * The press of a row (D-20261217-a477). A Backlog item with an id moves to Todo. The first press on a Todo item selects
+ * it for 3 s and fills nothing, so the board keeps the focus for `k`; a press on the selected item starts it. Starting marks an
+ * item with an id started in the task store, then fills the start line.
+ */
+async function pressItem($: Engine, item: TodoItem) {
+  if (item.kind === 'backlog' && item.id !== undefined) {
+    await writeTasks($, item.id, [['move', item.id, '--list', 'next']])
+    return
+  }
+  if (item.kind !== 'backlog' && selectedTodo !== todoKey(item)) {
+    selectTodo($, todoKey(item))
+    return
+  }
+  selectTodo($, null)
+  if (item.id !== undefined) await writeTasks($, item.id, [['start', item.id]])
   await addLine($, startLine(item))
+}
+
+/** Sets the selected Todo item and redraws; a selection ends after SELECTION_MS. */
+function selectTodo($: Engine, key: string | null) {
+  todoTimer?.cancel()
+  todoTimer = null
+  selectedTodo = key
+  $.ui.invalidate('ui.render')
+  if (key !== null) todoTimer = $.clock.after(SELECTION_MS, () => selectTodo($, null))
+}
+
+/** The `k` key: the selected Todo item goes back to the Backlog; a started item is stopped first. */
+async function toBacklog($: Engine, todo: TodoItem[]) {
+  const item = todo.find(t => t.id !== undefined && todoKey(t) === selectedTodo)
+  if (item?.id === undefined) return
+  const stop = item.kind === 'current' ? [['stop', item.id, '--reason', 'moved to the Backlog from the board']] : []
+  if (await writeTasks($, item.id, [...stop, ['move', item.id, '--list', 'backlog']])) selectTodo($, null)
 }
 
 async function addLine($: Engine, line: string) {
@@ -221,6 +263,7 @@ function drawPane($: Engine, e: PaneInput, data: PaneData) {
         width,
         height: lay.heightOf('waiting'),
         selected: selectedQuestion,
+        selectedTodo,
         onTab: tab => () => {
           projectTab = tab
           $.ui.invalidate('ui.render')
@@ -228,7 +271,8 @@ function drawPane($: Engine, e: PaneInput, data: PaneData) {
         onExplain,
         onExplainAll: () => void $.prompt.submit({ text: explainAllLine(qs) }),
         onAnswer,
-        onStart: item => () => void startItem($, item),
+        onStart: item => () => void pressItem($, item),
+        onToBacklog: () => void toBacklog($, todoOf(board)),
       }),
     lanes: () => lanesPanel(el, I, { lanes, now: Date.now(), width }),
     session: () =>
