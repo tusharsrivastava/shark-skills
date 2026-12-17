@@ -5,6 +5,7 @@ import { registerSettings, startSettings } from './features/settings/register'
 import { registerDiagrams } from './features/diagrams/register'
 import { registerReader, startReader } from './features/reader/register'
 import { registerBoard, startBoard } from './features/board/register'
+import { registerGitWatch } from './features/board/git-watch'
 import { registerTasks, startTasks } from './features/board/tasks'
 import { parseSections } from './model/board'
 import { FIELDS, parallelOf, valueOf } from './model/settings'
@@ -91,6 +92,7 @@ export function register(on: On, options: PluginOptions) {
   if (cfg.music) registerMusic(on, cfg.musicPlaylist, cfg.musicCache)
   else registerMusicOff(on)
   registerTasks(on)
+  registerGitWatch(on)
   registerBoard(on, { layout: cfg.layout, openAtStart: cfg.panesOnStartup, order: parseSections(cfg.dockSections), icons: cfg.icons, reader: cfg.reader, musicView: cfg.musicView })
 
   on('session.start', async ($, e, next) => {
