@@ -17,8 +17,13 @@ Keep one line for each background agent in the plan file or the session scratchp
 2. At timebox + 5 minutes with no result, read its output file.
 3. If it waits on a permission prompt, stop it. Start it again with a narrower tool set, or with only the
    allow-listed tools that it needs.
-4. If it is not near done, merge what is ready and move the rest to the next round.
-5. Do not rely on one watchdog or one timer for liveness. Check each agent at its own time.
+4. Use the velocity rule (D-20261216-7aad). Ask for its progress as counts: the failing tests made green, and the
+   plan steps done of the total. Project the finish from the rate so far. If the projection is at most 2 times the
+   timebox, extend to it without asking the owner. Only you extend.
+5. If the projection is more than 2 times the timebox, stop the lane. Find the cause of the slowness: the code (the
+   task is harder than the brief said), the load (the machine load that the gate records), or the tests (slow by
+   nature, for example stress or end-to-end tests). Merge what is ready and move the rest to the next round.
+6. Do not rely on one watchdog or one timer for liveness. Check each agent at its own time.
 
 Before unattended time (the owner sleeps or is away), give each agent only allow-listed tools, for example
 read-only shell patterns. Tell it never to ask. An agent on a permission prompt can stop for hours.
@@ -28,6 +33,15 @@ read-only shell patterns. Tell it never to ask. An agent on a permission prompt 
 - **One check shell for each agent** at a time. Many parallel whole-repository checks make each check 5 to 10
   times slower.
 - **Every wait loop has an end condition and a time limit.** The agent stops its own loops before it reports.
+- **A loop with a fixed end takes its count from a script** that lists the work (for example
+  `ls <dir>/*.json | wc -l`), never from a guess. A wrong guess makes a loop that never ends.
+- **A wait with no fixed end gets a snooze:** a check every n minutes, for example with a `Monitor`. Start with
+  5 minutes, and change n while the work runs (2 minutes near the end, 10 minutes for a slow run). At each
+  check, see if the output grew. When it did not grow over two checks, the task is stuck: stop it with
+  `TaskStop`.
+- **The `background-shells` hook enforces the stop.** When a subagent starts a background shell or monitor, the
+  hook gives it these rules. When the subagent stops while one of its tasks still runs, the hook refuses the
+  stop one time with the list. A task that must stay needs a reason in the report and a name of who stops it.
 - **Never wait on a summary line.** Some runners print no "passed" line in quiet mode. Run the command in the
   background and read the exit code from the completion notice.
 - **Never wait with a process search that matches itself.** A loop such as `until ! pgrep -f "<pattern>"` has

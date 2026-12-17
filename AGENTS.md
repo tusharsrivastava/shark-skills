@@ -26,7 +26,7 @@ one time and recommends to add the section here.
 | --- | --- | --- |
 | `setup` | `<command>` | Makes the environment from zero (dependencies, local services). |
 | `gate:fast` | `<command>` | Lint, types, unit tests, wiring smoke tests. At most 5 min. |
-| `gate:scoped <paths>` | `<command>` | `gate:fast` static checks plus the tests in `<paths>`. |
+| `gate:scoped <paths>` | `<command>` | `gate:fast` static checks plus the tests in `<paths>`. The command must contain the `<paths>` placeholder: the gate runner puts the paths there, and a row without it refuses paths. |
 | `gate:full` | `<command>` | All CI gates, integration tests included. |
 | `test <paths>` | `<command>` | Runs only the given test paths. |
 | `lint` | `<command>` | |
@@ -153,6 +153,23 @@ Examples (keep the ones that apply):
 | Long checks | `<A check that can run longer than 10 min starts only after the owner's OK, each time.>` |
 | Deploy | `<who deploys, and the restart order>` |
 | Approvals | `<new permissions, new runtime dependencies, business-rule changes>` |
+
+## Away mode
+
+> Optional. Away mode is on for one session (`away.mjs on`); another session of the repository is not away. While it is on, the shark away guard refuses `git push`, `gh pr merge`,
+> `gh release create` and `npm publish`. Name here the commands that stay allowed. Delete the section to keep the
+> full list. Force push, permission settings files, questions and plan approval never have an exception. A row in
+> `.shark/local/AGENTS.md` wins over this row.
+
+| Key | Value |
+| --- | --- |
+| `allow` | `<command patterns split by ;>` |
+
+Example (`*` is one word; a pattern matches the start of a command, and the rest of the command may follow):
+
+| Key | Value |
+| --- | --- |
+| `allow` | `git push origin next; gh pr create` |
 
 ## Session harness
 

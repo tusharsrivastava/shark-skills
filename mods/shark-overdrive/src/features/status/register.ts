@@ -1,8 +1,10 @@
 import { refreshBoardIfOpen } from '../board/open'
-import { facts } from '../session-facts'
+import { away, facts } from '../session-facts'
+import { slackLink } from '../../kit/slack'
 import { operatorMarked } from './operator'
 import { prettyModel } from '../../model/format'
-import { readTips } from '../../kit/tips'
+import { loadTipHistory, readTips, saveTipHistory } from '../../kit/tips'
+import { EMPTY_HISTORY, nextSession, pickTip, type TipEntry, type TipHistory } from '../../kit/tip-pick'
 import { pastFor, verbFor } from '../../model/words'
 import { RESET, sgr } from '../../ui/ansi'
 import { ACCENT, AMBER, CORAL, MUTED, STEEL, TRACK } from '../../ui/palette'
@@ -38,15 +40,52 @@ let costUsd: number | undefined
 const modelText = () => (modelName === undefined ? '' : `  ${sgr(STEEL)}${prettyModel(modelName)}${RESET}`)
 const costText = () => (costUsd === undefined ? '' : `  ${sgr(MUTED)}$${costUsd.toFixed(2)}${RESET}`)
 
+type SlackState = typeof slackLink.state
+
+/**
+ * Gives the presence badge of the status line. The Slack word shows only while the session is standby or away.
+ *
+ * @param presence - `on`: away is on. `standby`: the session serves team posts.
+ * @param link - The state of the Slack channel.
+ * @returns Two spaces and the badge, or an empty string while the session is here.
+ * @example presenceBadge({ on: false, standby: true }, 'up') // '  standby(slack)', with colours
+ * @example presenceBadge({ on: false, standby: false }, 'down') // ''
+ */
+export function presenceBadge(presence: { on: boolean; standby: boolean }, link: SlackState): string {
+  if (!presence.standby && !presence.on) return ''
+  const word = presence.standby ? `${sgr(ACCENT)}standby` : `${sgr(CORAL)}away`
+  const slack = link === 'off' ? '' : link === 'up' ? `(${sgr(STEEL)}slack${RESET})` : `(${sgr(CORAL)}slack down${RESET})`
+  return `  ${word}${RESET}${slack}`
+}
+
 const markText = () =>
-  `${sgr(ACCENT)}▲ shark${RESET}  ${modeText()}  ${contextBar()}${modelText()}${costText()}`
+  `${sgr(ACCENT)}▲ shark${RESET}  ${modeText()}${presenceBadge(away, slackLink.state)}  ${contextBar()}${modelText()}${costText()}`
 
-let tips: string[] = []
-let tipIndex = 0
+const TIP_LABEL = 'shark tip'
+let tips: TipEntry[] = []
+let tipHistory: TipHistory = EMPTY_HISTORY
+let tipsLoaded = false
 
-/** Reads the tips from the kit for the session. */
+/** Reads the tips for the session and starts a new session in the shared tip history. */
 export async function startTips($: EngineInterface) {
   tips = await readTips($)
+  tipHistory = nextSession(await loadTipHistory($), tips.map(t => t.id))
+  tipsLoaded = true
+  await saveTipHistory($, tipHistory)
+}
+
+/** The tip for this turn: the next one by the picker, with the history saved; none when no tip is a candidate. */
+async function nextTip($: EngineInterface) {
+  if (!tipsLoaded) {
+    tips = await readTips($)
+    tipHistory = await loadTipHistory($)
+    tipsLoaded = true
+  }
+  const picked = pickTip(tips, tipHistory)
+  if (picked === null) return { id: null }
+  tipHistory = picked.history
+  await saveTipHistory($, tipHistory)
+  return { id: picked.entry.id, text: picked.entry.text, label: TIP_LABEL }
 }
 
 /** Registers the status line, the spinner words, the tips and the session facts that the status line shows. */
@@ -124,10 +163,5 @@ export const registerStatus = (on: On, cfg: StatusOptions) => {
     next({ ...e, props: { ...e.props, tail: '▲ shark' } }),
   )
 
-  if (cfg.tips) on('ui.tip', () => {
-    if (tips.length === 0) return { id: null }
-    const at = tipIndex % tips.length
-    tipIndex += 1
-    return { id: `shark-rule-${at}`, text: tips[at] ?? tips[0]! }
-  })
+  if (cfg.tips) on('ui.tip', $ => nextTip($))
 }

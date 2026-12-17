@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'claude-code/testing'
 import type { Ship } from '../types'
 
-import { answerLine, appended, explainAllLine, explainLine, handoffOf, layoutOf, parseSections, touchesStore } from '../src/model/board'
+import { answerLine, appended, backlogOf, explainAllLine, explainLine, handoffOf, layoutOf, parseSections, startLine, todoOf, touchesStore } from '../src/model/board'
 import { iconSet } from '../src/ui/icons'
 import { hasRoomForFooter } from '../src/ui/panel'
 import { gateText, sessionPanel, shipText } from '../src/views/board/session'
@@ -37,6 +37,30 @@ describe('handoffOf', () => {
   })
 })
 
+// D-20261216-56cc: a started Backlog item stayed in Backlog until close; the pane now gets each item with its id and state.
+describe('task items with ids', () => {
+  const ITEMS = { next: [{ id: 'T-1', text: 'Wish A', started: true }, { id: 'T-2', text: 'Ship B', started: false }], queue: [], backlog: [{ id: 'T-3', text: 'Add C', started: false }] }
+  const json = JSON.stringify({ code: 0, handoff: { path: 'HANDOFF.md', next: ['Wish A', 'Ship B'], queue: 0, backlog: ['Add C'], items: ITEMS } })
+
+  test('handoffOf keeps the items of a kit that sends them; none from an older kit', async () => {
+    expect(handoffOf(json)?.items).toEqual(ITEMS)
+    expect(handoffOf('{"code":0,"handoff":{"path":"HANDOFF.md","next":["A"],"queue":0}}')?.items).toBe(undefined)
+    expect(handoffOf(JSON.stringify({ code: 0, handoff: { path: 'HANDOFF.md', next: [], queue: 0, items: { next: [{ id: 3 }] } } }))?.items).toBe(undefined)
+  })
+
+  test('Todo marks each started item current and keeps the ids; a board without items keeps the old rule', async () => {
+    const board = { questions: [], next: ['Wish A', 'Ship B'], queue: 0, backlog: ['Add C'], items: ITEMS, handoffPath: 'HANDOFF.md', branch: null, changed: null }
+    expect(todoOf(board)).toEqual([{ id: 'T-1', text: 'Wish A', kind: 'current' }, { id: 'T-2', text: 'Ship B', kind: 'next' }])
+    expect(backlogOf(board)).toEqual([{ id: 'T-3', text: 'Add C', kind: 'backlog' }])
+    expect(todoOf({ ...board, items: undefined })).toEqual([{ text: 'Wish A', kind: 'current' }, { text: 'Ship B', kind: 'next' }])
+  })
+
+  test('the start line names the id when the item has one', async () => {
+    expect(startLine({ id: 'T-3', text: 'Add C', kind: 'backlog' })).toBe('Start item T-3: Add C')
+    expect(startLine({ text: 'Add C', kind: 'backlog' })).toBe('Start this item: Add C')
+  })
+})
+
 // T-20261202-5970, D-20261203-8d93: the kit computes the ship answer; the pane only draws it in place of the next row.
 describe('the ship row', () => {
   const SHIP: Ship = { state: 'not-ready', shipped: '0.3.3', next: '0.4.0', factors: [{ id: 'bench', text: 'not bench tested' }], firstFactor: { id: 'bench', text: 'not bench tested' } }
@@ -64,7 +88,7 @@ describe('the ship row', () => {
     const el = { Box: 'Box', Text: 'Text', Button: 'Button' }
     const board = { questions: [], next: ['Ship A'], queue: 0, handoffPath: 'HANDOFF.md', branch: 'next', changed: 0 }
     const look = { kind: 'idle', text: 'idle', word: 'READY' } as const
-    const drawn = (b: object) => JSON.stringify(sessionPanel(el as never, iconSet('plain'), { board: b as never, lastGate: null, look, width: 60, sonar: null, refresh: null }).area)
+    const drawn = (b: object) => JSON.stringify(sessionPanel(el as never, iconSet('plain'), { board: b as never, lastGate: null, look, width: 60, presence: { state: 'here', counts: null, threads: null, now: 0 }, sonar: null, refresh: null }).area)
     expect(drawn({ ...board, ship: SHIP })).toContain('"label":"next 0.4.0"')
     expect(drawn({ ...board, ship: SHIP })).toContain(' · not ready: not bench tested')
     expect(drawn({ ...board, ship: SHIP })).toContain(`"hover":${JSON.stringify({ scope: 'ship-row', backgroundColor: HOVER })}`)

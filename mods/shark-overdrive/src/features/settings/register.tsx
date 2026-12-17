@@ -66,8 +66,20 @@ async function toggleMusicView($: Engine, options: PluginOptions) {
 const USAGE = [
   `Usage: /${SHORT_COMMAND}                      open the settings pane`,
   `       /${SHORT_COMMAND} <field> <value>      save one value to your user settings`,
-  `Fields: ${FIELDS.map(f => `${f.key} (${f.choices.join('|')})`).join(', ')}`,
+  `Fields: ${FIELDS.map(f => `${f.key} (${f.kind === 'text' ? 'text' : f.choices.join('|')})`).join(', ')}`,
 ].join('\n')
+
+const PLACES = ['user', 'local', 'project']
+
+/** Splits the words after the field name into the value and the place; a text field's value is all the words but a last place word. */
+const valueAndPlace = (field: Field, rest: string[]) => {
+  if (field.kind !== 'text') return { choice: rest[0], place: rest[1] ?? 'user' }
+  const hasPlace = rest.length > 1 && PLACES.includes(rest[rest.length - 1] ?? '')
+  const words = hasPlace ? rest.slice(0, -1) : rest
+  return { choice: words.length > 0 ? words.join(' ') : undefined, place: hasPlace ? rest[rest.length - 1]! : 'user' }
+}
+
+const isValid = (field: Field, choice: string) => field.kind === 'text' || field.choices.includes(choice)
 
 const answer = async ($: Engine, e: CommandRunInput) => {
   const words = e.args.trim().split(/\s+/).filter(w => w !== '')
@@ -75,9 +87,11 @@ const answer = async ($: Engine, e: CommandRunInput) => {
     await open($)
     return { text: 'settings: the pane is open. ctrl+x tab gives it the keys; Esc closes it.' }
   }
-  const [name, choice, place = 'user'] = words
+  const [name, ...rest] = words
   const field = FIELDS.find(f => f.key.toLowerCase() === (name ?? '').toLowerCase())
-  if (field === undefined || choice === undefined || !field.choices.includes(choice)) return { text: USAGE }
+  if (field === undefined) return { text: USAGE }
+  const { choice, place } = valueAndPlace(field, rest)
+  if (choice === undefined || !isValid(field, choice)) return { text: USAGE }
   if (place === 'local' || place === 'project') {
     return { text: `Not saved: Claude Code does not read a mod's options from the ${place} settings. Leave out "${place}" to save to your user settings.` }
   }
@@ -153,11 +167,16 @@ export const registerSettings = (on: On, options: PluginOptions) => {
         picked,
         isChanged: picked !== now,
         source: sources[field.key] ?? 'default',
-        onPress: () => {
+        onPress: field.kind === 'text' ? () => void $.ui.focus({ requestId: PANE, key: `text-${field.key}` }) : () => {
           draft = { ...draft, [field.key]: nextChoice(field, picked) }
           message = ''
           redraw()
         },
+        onText: field.kind === 'text' ? (value: string) => {
+          draft = { ...draft, [field.key]: value }
+          message = ''
+          redraw()
+        } : undefined,
       }
     })
     const changed = rows.filter(r => r.isChanged).length

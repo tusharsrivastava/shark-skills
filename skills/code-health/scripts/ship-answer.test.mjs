@@ -58,9 +58,9 @@ describe("shipAnswer", () => {
 
   test("Queue items are known defects; Todo and Backlog items count as the model or the owner judged them", () => {
     const dir = repo(["fix: a"]);
-    benched(dir);
     const q = tasks(dir, "add", "--list", "queue", "--title", "Bug", "--detail", "fails");
     const b = tasks(dir, "add", "--list", "backlog", "--title", "Player");
+    benched(dir);
     assert.deepEqual(ship(dir).factors.map((f) => [f.text, f.count, f.unjudged]), [["known defects", 1, undefined], ["missing features", 1, 1]]);
     assert.deepEqual(ship(dir).missingItems, [{ id: b, title: "Player", release: null }]);
     tasks(dir, "close", q, "--reason", "fixed");

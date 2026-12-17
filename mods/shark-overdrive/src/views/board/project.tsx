@@ -21,7 +21,7 @@ type ProjectData = {
   onExplain: (i: number, q: Question) => () => void
   onExplainAll: () => void
   onAnswer: () => void
-  onStart: (text: string) => () => void
+  onStart: (item: TodoItem) => () => void
 }
 
 const KIND_W = 11
@@ -91,7 +91,7 @@ function todoTable(el: El, I: Icons, d: ProjectData, items: TodoItem[], title: s
   const rows = items.slice(start, end).map((item, i) => {
     const kind = TODO_KIND[item.kind]
     return [
-      numbered(el, { key: `todo-${i}`, scope: `todo-r${i}`, number: i + 1, mark: ' ', label: fit(item.text, Math.max(7, d.width - KIND_W - 5)), onPress: d.onStart(item.text) }),
+      numbered(el, { key: `todo-${i}`, scope: `todo-r${i}`, number: i + 1, mark: ' ', label: fit(item.text, Math.max(7, d.width - KIND_W - 5)), onPress: d.onStart(item) }),
       <Text key={`todo-kind-${i}`} color={kind.colour} wrap="truncate-end">{`${I[kind.icon]} ${kind.word}`}</Text>,
     ]
   })

@@ -74,6 +74,7 @@ environment or a lock-file runner). Never use a global interpreter or a global t
 
 Other builds can run at the same time, in other worktrees. Do not disturb them:
 
+- **Check the base.** If the brief names `base <sha>`, run `git merge-base --is-ancestor <sha> HEAD` before your first edit. If it fails, stop and report.
 - **Work only in your worktree.** Do not check out, reset, or edit files in another checkout.
 - **Use your own test database.** Use the test database that the brief names. If the brief names none, find the
   name that your test command uses. If another worktree can use the same name, stop and ask the caller. Results
@@ -92,8 +93,9 @@ Other builds can run at the same time, in other worktrees. Do not disturb them:
 
 If the brief gives a timebox, you get one automatic grace of 20 % at its end to finish the step in progress, not to
 start new work. If you need more, ask the operator before the grace ends (`SendMessage` to `main`: what is left,
-why, the minutes that you need) and keep working during the grace; only the operator extends. If `SendMessage` is
-not in your tools, write the request at the top of your report. With no answer at the end of the grace, report:
+why, the minutes that you need, and your progress as counts: the failing tests made green, and the plan steps
+done of the total) and keep working during the grace; only the operator extends. If `SendMessage` is
+not in your tools, write the request at the top of your report. Send a message only to ask for an extension or to raise a blocker; never a progress or "still waiting" message. Wait on completion notices, never in a sleep loop. With no answer at the end of the grace, report:
 what is done and committed, what is not, and why.
 
 Run slow tests (for example tests that walk migrations back and forward) once at the end, not after each change.
@@ -127,14 +129,16 @@ report. Do not edit those files yourself, unless the brief tells you to.
 1. Compare with the test baseline that you recorded (`shark:code-authoring` › Regression safety). A test that
    passed before and fails now is a regression: fix it before you report.
 2. Check only what you changed (the lane rule): `lint`, `format` and `typecheck` on your files, and your own test
-   files with `test <paths>` or `gate:scoped <paths>`, run through the gate runner (`node "${CLAUDE_PLUGIN_ROOT}/skills/code-health/scripts/health.mjs" gate test <paths>`, `node "${CLAUDE_PLUGIN_ROOT}/skills/code-health/scripts/health.mjs" gate scoped <paths>`; AGENTS.md › Commands and › Test scope). The lead runs the
+   files with `gate:scoped <paths>` when the project has that row, else `test <paths>`, run through the gate runner (`node "${CLAUDE_PLUGIN_ROOT}/skills/code-health/scripts/health.mjs" gate test <paths>`, `node "${CLAUDE_PLUGIN_ROOT}/skills/code-health/scripts/health.mjs" gate scoped <paths>`; AGENTS.md › Commands and › Test scope). The lead runs the
    test folders and the architecture tests once for each batch. Never run the full suite in a lane. Run `gate:full`
    only when AGENTS.md › Test scope requires it for your change, or when the caller asks.
 3. The check must be green. If it fails, report the failure output exactly. Never report "done" over a red check.
    With an `analyze:file` row, the code-health review runs when you finish (`shark:code-health` §1). Its digest is
    a failing test: fix the finding, or accept it with `baseline allow --lane <lane> --reason`. A
    layer violation (`arch/...`) is a shared decision: return it to the caller, do not allow it.
-4. Do not commit, unless the caller tells you to commit. Then commit with `shark:commit-blocks`.
+4. Read each doc comment that you wrote, against `shark:code-authoring` › Comments. Move each text in brackets
+   to an example line, or delete it. Check that it has each part of the documentation format.
+5. Do not commit, unless the caller tells you to commit. Then commit with `shark:commit-blocks`.
 
 Report:
 

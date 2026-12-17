@@ -1,4 +1,5 @@
 import { laneEnded, laneNamed, laneStarted } from '../board/lanes'
+import { noteAgent } from '../../kit/slack-state'
 import { facts } from '../session-facts'
 import type { On } from 'claude-code'
 
@@ -29,7 +30,10 @@ export const registerAgents = (on: On) => {
       throw err
     }
     if ('deny' in started && started.deny !== undefined) await undo()
-    else if (started.agentId !== undefined) await laneNamed($, token, started.agentId)
+    else if (started.agentId !== undefined) {
+      await laneNamed($, token, started.agentId)
+      await noteAgent($, e.prompt, started.agentId)
+    }
     return started
   }).catch(($, e, next) => next(e))
 

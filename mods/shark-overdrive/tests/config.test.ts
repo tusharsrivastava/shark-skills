@@ -25,7 +25,7 @@ const WRONG_TYPE = { pick: [42, true, null, ['shark']], toggle: ['true', 1, null
 const read = (key: string, value: unknown) => (config({ [key]: value } as never) as Record<string, unknown>)[key]
 
 test('config gives one value for each field of the manifest and no other', () => {
-  expect(Object.keys(config({})).sort()).toEqual([...FIELDS.map(f => f.key), 'dockSections', 'musicPlaylist'].sort())
+  expect(Object.keys(config({})).sort()).toEqual([...FIELDS.map(f => f.key), 'awayJudgeModel', 'dockSections', 'musicPlaylist', 'slack', 'slackOwner', 'slackChannels', 'slackAllow', 'slackApprovers', 'slackParallel', 'slackTriageSkills'].sort())
 })
 
 for (const field of FIELDS) {
@@ -77,5 +77,25 @@ describe('config field musicPlaylist', () => {
 
   test('any string is kept, a path and a URL too', () => {
     for (const value of ['/w/a.m3u', 'https://x/a.pls', 'nonsense']) expect(read('musicPlaylist', value)).toBe(value)
+  })
+})
+
+describe('config field slackParallel', () => {
+  test('B19 an absent value gives 2', () => {
+    expect(read('slackParallel', undefined)).toBe(2)
+  })
+
+  test('B21 config: slackParallel under 1 is read as 1', () => {
+    for (const value of [0, -3, Number.NaN, 'x', null, true]) expect(read('slackParallel', value)).toBe(1)
+  })
+
+  test('a whole number from 1 up is kept, a fraction is cut', () => {
+    expect([read('slackParallel', 1), read('slackParallel', 3), read('slackParallel', 2.9)]).toEqual([1, 3, 2])
+  })
+})
+
+describe('config field slackTriageSkills', () => {
+  test('an absent or wrong value gives the empty list text, a text is kept', () => {
+    expect([read('slackTriageSkills', undefined), read('slackTriageSkills', 7), read('slackTriageSkills', 'a,b')]).toEqual(['', '', 'a,b'])
   })
 })

@@ -4,9 +4,9 @@
  * recordGateStep. The record keeps one owner (testAnswer in health.mjs): this module never derives a test state itself.
  * health.mjs gives the functions that it owns as `kit`, so this module does not import health.mjs.
  */
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { closeSync, existsSync, fstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, rmSync, writeFileSync } from "node:fs";
-import { homedir, tmpdir } from "node:os";
+import { availableParallelism, freemem, homedir, loadavg, tmpdir, totalmem } from "node:os";
 import { join, resolve } from "node:path";
 import { hasPlaceholder, isNoneRow, PLACEHOLDER, repositories } from "./project.mjs";
 import { hash } from "./sarif.mjs";
@@ -36,17 +36,36 @@ class GateError extends Error {
 const isCd = (command) => /^cd(\s|$)/.test(command);
 const seconds = (ms) => `${(ms / 1000).toFixed(1)} s`;
 
-const SWITCHES = new Map([["--keep-going", "keepGoing"], ["--json", "json"]]);
-const OPTIONS = new Map([["--repo", "repo"], ["--timeout", "timeoutMin"]]);
+const SWITCHES = new Map([["--keep-going", "keepGoing"], ["--json", "json"], ["--no-cache", "noCache"]]);
+const OPTIONS = new Map([["--repo", "repo"], ["--timeout", "timeoutMin"], ["--from", "from"]]);
+
+/** Turns `timeoutMin` and `from` of the parsed flags into numbers; the text of the error for a value that is not usable, else null. */
+function numbersOf(out) {
+  out.timeoutMin = out.timeoutMin === null ? null : Number(out.timeoutMin);
+  if (out.timeoutMin !== null && !(out.timeoutMin > 0 && out.timeoutMin <= MAX_TIMEOUT_MIN)) return `--timeout is a number of minutes above 0 and at most ${MAX_TIMEOUT_MIN} min`;
+  if (out.from !== null && !/^[1-9]\d*$/.test(out.from)) return "--from is a whole number of 1 or more: the step to start at";
+  out.from = out.from === null ? null : Number(out.from);
+  return null;
+}
 
 /**
  * Reads the arguments after `gate`: the key, the values for a placeholder and the flags. A word that is no known flag is a value.
  *
+ * Flags: `--repo <name>`, `--timeout <minutes>`, `--keep-going` (run every step, D-20261204-5a0d), `--json`,
+ * `--no-cache` (run each test step, even when a green run of the same code, command and tool versions exists,
+ * D-20261216-c596) and `--from <n>` (start at step n of the row; the code must be the code of the last run of the key,
+ * D-20261216-5da2).
+ *
  * @param argv - The arguments after `gate`.
- * @returns `key`, `values`, `repo`, `timeoutMin`, `keepGoing` and `json`, or `{ error }` for a flag with no usable value.
+ * @returns `key`, `values`, `repo`, `timeoutMin`, `keepGoing`, `json`, `noCache` and `from` (a whole number of 1 or more, or null), or `{ error }` for a flag with no usable value.
+ *
+ * @example
+ * ```js
+ * parseGateArgs(["fast", "--from", "2"]); // { key: "fast", from: 2, ... }
+ * ```
  */
 export function parseGateArgs(argv) {
-  const out = { key: null, values: [], repo: null, timeoutMin: null, keepGoing: false, json: false };
+  const out = { key: null, values: [], repo: null, timeoutMin: null, keepGoing: false, json: false, noCache: false, from: null };
   const words = [];
   for (let i = 0; i < argv.length; i++) {
     const word = argv[i];
@@ -55,8 +74,8 @@ export function parseGateArgs(argv) {
     else if (argv[i + 1] === undefined) return { error: `${word} needs a value` };
     else out[OPTIONS.get(word)] = argv[++i];
   }
-  out.timeoutMin = out.timeoutMin === null ? null : Number(out.timeoutMin);
-  if (out.timeoutMin !== null && !(out.timeoutMin > 0 && out.timeoutMin <= MAX_TIMEOUT_MIN)) return { error: `--timeout is a number of minutes above 0 and at most ${MAX_TIMEOUT_MIN} min` };
+  const error = numbersOf(out);
+  if (error) return { error };
   [out.key, ...out.values] = words;
   return out.key ? out : { error: "give the key of a row: fast, full, scoped, test or gate:<name>" };
 }
@@ -108,16 +127,75 @@ const folderBase = (kit, project) => (project.gitDir ? join(kit.cacheDir(project
 const slugOf = (key) => key.replace(":", "-");
 const runFolders = (base, key) => (existsSync(base) ? readdirSync(base).filter((n) => new RegExp(`^${slugOf(key)}-\\d{8}T\\d{6}(-\\d+)?$`).test(n)).sort() : []);
 
-/** The newest run of a key that ended (`ms`, `result`, `limitMin`), or null when there is none. */
-function lastRun(kit, project, key) {
+/** The run.json of each run folder of a key that has a readable one, the newest first. */
+function runsOf(kit, project, key) {
   const base = folderBase(kit, project);
-  for (const name of runFolders(base, key).reverse()) {
+  return runFolders(base, key).reverse().flatMap((name) => {
     try {
-      const run = JSON.parse(readFileSync(join(base, name, "run.json"), "utf8"));
-      if (["passed", "failed", "timeout"].includes(run.result)) return run;
+      return [JSON.parse(readFileSync(join(base, name, "run.json"), "utf8"))];
     } catch {
-      /* a folder with no readable run.json is no finished run */
+      return []; // a folder with no readable run.json is no finished run
     }
+  });
+}
+
+/** The newest run of a key that ended (`ms`, `result`, `limitMin`), or null when there is none. */
+const lastRun = (kit, project, key) => runsOf(kit, project, key).find((run) => ["passed", "failed", "timeout"].includes(run.result)) ?? null;
+
+/**
+ * Refuses `--from` unless the code is the code of the last run of the key (D-20261216-5da2): steps before it are not
+ * run again, so their green runs must be runs of this code. The last run is the newest, whatever its result.
+ */
+function checkResume(kit, project, key, from, steps) {
+  if (from === null) return;
+  if (from > steps) throw new GateError(EXIT.USAGE, `--from ${from}: the row has ${steps} ${steps === 1 ? "step" : "steps"}.`);
+  const last = runsOf(kit, project, key)[0];
+  const code = kit.codeFingerprint(project);
+  if (!code) throw new GateError(EXIT.USAGE, "--from needs a git repository: the code of the last run cannot be told outside git.");
+  if (!last?.code) throw new GateError(EXIT.USAGE, `--from: no earlier run of ${key} that names its code. Run the row from step 1.`);
+  if (last.code !== code) throw new GateError(EXIT.USAGE, `--from: the code changed since the last run of ${key}. Run the row from step 1.`);
+}
+
+const TOOLS = new Map([["pytest", ["--version"]], ["go", ["version"]], ["cargo", ["--version"]], ["vitest", ["--version"]], ["jest", ["--version"]]]);
+
+/**
+ * The tool versions that a cached step depends on: the node version, and the version of a known test tool that the
+ * command names (pytest, go, cargo, vitest, jest). A tool that gives no version counts as "unknown".
+ *
+ * @param command - The command of the step.
+ * @param dir - The folder of the step.
+ * @param env - The environment of the step.
+ * @returns One text, for example `node v22.1.0; go go version go1.22 linux/amd64`.
+ */
+function toolsOf(command, dir, env) {
+  const named = [...TOOLS.keys()].filter((tool) => new RegExp(`(^|[\\s/&;|])${tool}(\\s|$)`).test(command));
+  const versions = named.map((tool) => {
+    const r = spawnSync(tool, TOOLS.get(tool), { cwd: dir, env, encoding: "utf8", timeout: 10_000 });
+    return `${tool} ${r.status === 0 ? r.stdout.trim().split("\n")[0] : "unknown"}`;
+  });
+  return [`node ${process.version}`, ...versions].join("; ");
+}
+
+/** Whether the test record holds a run of this command on this code: the earlier green run still stands for the code. */
+function recordStands(kit, project, command, code) {
+  try {
+    const { runs } = JSON.parse(readFileSync(join(kit.cacheDir(project), "tests.json"), "utf8"));
+    return Object.values(runs ?? {}).some((run) => run.code === code && run.base && command.includes(run.base));
+  } catch {
+    return false; // no record, or a broken one: nothing stands
+  }
+}
+
+/**
+ * The earlier green step that a step can stand on (D-20261216-c596), or null: the newest step of an earlier run with
+ * the same command, folder, code and tools decides, so a red or cut run on the same key is never a hit.
+ */
+function cachedStep(run, { command, dir, code, tool }) {
+  if (!code || run.noCache || !isTestRunner(command)) return null;
+  const same = (s) => s.command === command && s.dir === dir && s.code === code && s.tool === tool;
+  for (const old of run.history) {
+    const step = old.steps.find(same);
+    if (step) return step.status === "ok" && recordStands(run.kit, run.project, command, code) ? { ...step, at: step.cached?.at ?? old.at } : null;
   }
   return null;
 }
@@ -193,6 +271,27 @@ function execute(run, command, dir, logPath) {
   });
 }
 
+const MB = 1024 * 1024;
+
+/** The load of the machine now: the 1-minute load average, the CPU count, and the free and total memory in MB. */
+const machineLoad = () => ({ load1: loadavg()[0], cpus: availableParallelism(), freeMb: Math.round(freemem() / MB), totalMb: Math.round(totalmem() / MB) });
+
+/**
+ * The summary line that warns of a machine that was busy before the run (D-20261215-0fc0), or null. The end sample
+ * also holds the load of the run itself, so it does not count.
+ *
+ * @param load - The machine load at the `start` of the run, as machineLoad gives it.
+ * @returns The line when the load is above the CPU count, else null.
+ *
+ * @example
+ * ```js
+ * loadNote({ start: { load1: 96, cpus: 16 } }); // "  load: 96.0 on 16 CPUs before the run. A timeout ..."
+ * ```
+ */
+export function loadNote({ start }) {
+  return start.load1 > start.cpus ? `  load: ${start.load1.toFixed(1)} on ${start.cpus} CPUs before the run. A timeout or a slow test in this run can come from the load, not from the code.` : null;
+}
+
 /** The output of a log: the whole file up to MAX_READ, else its last MAX_READ bytes. */
 function readLog(path) {
   const fd = openSync(path, "r");
@@ -208,15 +307,27 @@ function readLog(path) {
 
 const contextOf = (commands, index, dir) => commands.filter((c, i) => i !== index && !isCd(c) && !isTestRunner(c)).map((command) => ({ command, dir }));
 
+/** The tool versions of a test step in git, else null: no other step is cached. */
+const toolFor = (run, { command, dir, code }) => (code && isTestRunner(command) ? toolsOf(command, dir, run.env) : null);
+
+/** The result of a step that a green run stands for, so the step is not run; null when there is no such run. */
+function cachedResult(run, { command, dir, code, tool }) {
+  const hit = tool ? cachedStep(run, { command, dir, code, tool }) : null;
+  return hit && { command, dir, exit: 0, ms: 0, log: null, recorded: false, status: "ok", code, tool, cached: { at: hit.at } };
+}
+
 /** Runs and records one step; the step as the result shows it. `at` is the place of the step in the row. */
 async function runStep(run, { command, index, at, dir }) {
   const logPath = join(run.folder, `step-${index + 1}.log`);
   const { kit } = run;
   const code = run.project.gitDir ? kit.codeFingerprint(kit.loadProject(dir)) : null;
+  const tool = toolFor(run, { command, dir, code });
+  const hit = cachedResult(run, { command, dir, code, tool });
+  if (hit) return hit;
   const started = Date.now();
   const status = await execute(run, command, dir, logPath);
   const ms = Date.now() - started;
-  const step = { command, dir, exit: status, ms, log: logPath, recorded: false, status: "failed" };
+  const step = { command, dir, exit: status, ms, log: logPath, recorded: false, status: "failed", code, tool };
   if (run.why) return { ...step, exit: null, status: run.why === "timeout" ? "timeout" : "interrupted" };
   step.status = status === 0 ? "ok" : "failed";
   if (!run.project.gitDir) return step;
@@ -227,6 +338,8 @@ async function runStep(run, { command, index, at, dir }) {
 
 /** The words that the summary uses for the end of a step. */
 function wordsOf(step, minutes, counts = true) {
+  if (step.cached) return `cached (green on ${step.code.slice(0, 8)} at ${step.cached.at})`;
+  if (step.status === "skipped") return `skipped (--from ${step.from})`;
   const detail = { ok: [seconds(step.ms)], failed: [`exit ${step.exit}`, seconds(step.ms)] }[step.status] ?? [];
   const found = counts ? countsOf(step) : null;
   if (found) detail.push(found);
@@ -258,7 +371,8 @@ function recordLines(run, tests) {
   if (!tests) return ["  not recorded: nothing is recorded outside git."];
   const lines = run.steps.flatMap((s, i) => (s.changed ? [`  not recorded: the source code changed during step ${i + 1}.`] : []));
   const { state, coverage } = tests;
-  return [...lines, `  tests: ${state}${coverage ? ` (${coverage})` : ""}. This is the test state of the code as it is now.`];
+  const line = run.kit.testsLine ? run.kit.testsLine(run.kit.loadProject(run.project.root), tests) : `tests: ${state}${coverage ? ` (${coverage})` : ""}. This is the test state of the code as it is now.`;
+  return [...lines, `  ${line}`];
 }
 
 /** The summary of a finished run: its `lines`, and the `failing` lines, the `log` and the `tests` answer that they show. */
@@ -269,7 +383,8 @@ function summaryOf(run, result) {
   const tests = run.project.gitDir ? run.kit.testAnswer(run.kit.loadProject(run.project.root), "working") : null;
   const steps = run.steps.map((s, i) => `  step ${i + 1}: ${wordsOf(s, run.timeoutMin)}: ${s.command}`);
   const failing = [...shown.map((line) => `  failing: ${line}`), ...(more ? [`  failing: and ${more} more, see the log`] : [])];
-  const lines = [`shark gate ${run.key}: ${RESULT_TEXT[result](run)}`, ...steps, ...failing, `  log: ${log}`, ...recordLines(run, tests)];
+  const note = loadNote(run.load);
+  const lines = [`shark gate ${run.key}: ${RESULT_TEXT[result](run)}`, ...steps, ...failing, ...(note ? [note] : []), `  log: ${log}`, ...recordLines(run, tests)];
   return { lines, failing: shown, log, tests };
 }
 
@@ -298,6 +413,11 @@ async function runPlan(run, plan, { keepGoing, progress }) {
       dir = cdTarget(dir, item.cd);
       continue;
     }
+    if (run.from && index + 1 < run.from) {
+      run.steps[index] = { ...run.steps[index], status: "skipped", from: run.from };
+      index++;
+      continue;
+    }
     if (run.deadline <= Date.now()) stopRun(run, "timeout");
     const stop = run.why || (!keepGoing && run.steps.some((s) => s.status === "failed"));
     if (stop) break;
@@ -308,8 +428,9 @@ async function runPlan(run, plan, { keepGoing, progress }) {
 }
 
 function writeRunJson(run, result, ms) {
-  const steps = run.steps.map(({ command, dir, exit, ms: stepMs, status }) => ({ command, dir, exit, ms: stepMs, status }));
-  writeFileSync(join(run.folder, "run.json"), `${JSON.stringify({ key: run.key, at: new Date().toISOString(), ms, limitMin: run.timeoutMin, result, steps })}\n`);
+  const steps = run.steps.map(({ command, dir, exit, ms: stepMs, status, code, tool, cached }) => ({ command, dir, exit, ms: stepMs, status, code, tool, ...(cached ? { cached } : {}) }));
+  const at = new Date().toISOString();
+  writeFileSync(join(run.folder, "run.json"), `${JSON.stringify({ key: run.key, at, ms, limitMin: run.timeoutMin, result, code: run.code, steps, load: run.load })}\n`);
 }
 
 /** The words for a last run that was longer than the default limit, or null: it took longer, or it stopped at a limit that long. */
@@ -332,8 +453,11 @@ function startRun(args, cwd, kit) {
   const commands = commandsOf(project, key, args.values);
   const plan = planOf(commands);
   checkLongRun(kit, project, key, args.timeoutMin);
+  checkResume(kit, project, key, args.from, plan.filter((item) => !item.cd).length);
   const timeoutMin = args.timeoutMin ?? DEFAULT_TIMEOUT_MIN;
-  const run = { kit, key, project, plan, commands, timeoutMin, deadline: Date.now() + timeoutMin * 60_000, env: stepEnv(), folder: newRunFolder(kit, project, key), why: null, child: null, killer: null, steps: [] };
+  const history = args.noCache ? [] : runsOf(kit, project, key);
+  const code = kit.codeFingerprint(project);
+  const run = { kit, key, project, plan, commands, history, noCache: args.noCache, from: args.from, code, timeoutMin, deadline: Date.now() + timeoutMin * 60_000, env: stepEnv(), folder: newRunFolder(kit, project, key), why: null, child: null, killer: null, steps: [], load: { start: machineLoad(), end: null } };
   return run;
 }
 
@@ -347,6 +471,7 @@ async function runGate(args, cwd, { kit, write }) {
   } finally {
     handlers.forEach(([name, handler]) => process.removeListener(name, handler));
   }
+  run.load.end = machineLoad();
   const result = resultOf(run);
   writeRunJson(run, result, Date.now() - started);
   return { run, result };
@@ -377,8 +502,8 @@ export async function gateMain(argv, kit, cwd = process.cwd()) {
   try {
     const { run, result } = await runGate(args, cwd, { kit, write });
     const { lines, failing, log, tests } = summaryOf(run, result);
-    const steps = run.steps.map(({ command, dir, status, exit, ms, run: counted, log: stepLog, recorded }) => ({ command, dir, status, exit, ms, passed: counted?.passed ?? null, failed: counted?.failed ?? null, log: stepLog, recorded }));
-    const gate = { key: run.key, result, steps, failing, log, tests };
+    const steps = run.steps.map(({ command, dir, status, exit, ms, run: counted, log: stepLog, recorded, cached }) => ({ command, dir, status, exit, ms, cached: Boolean(cached), passed: counted?.passed ?? null, failed: counted?.failed ?? null, log: stepLog, recorded }));
+    const gate = { key: run.key, result, steps, failing, log, tests, load: run.load };
     return finish(exitCodeOf(run, result), lines.join("\n"), gate);
   } catch (e) {
     if (e instanceof GateError) return finish(e.code, e.message);

@@ -300,13 +300,17 @@ test('spawn failure ends as failed', async () => {
   t.cleanEnv()
 })
 
-test('a non-zero decoder exit ends as failed and stops ffplay', async () => {
-  const t = setup({ FAKE_FF_SECONDS: '1', FAKE_FF_DECODE_EXIT: '1' })
+for (const [name, env] of /** @type {[string, Record<string, string>][]} */ ([
+  ['', {}],
+  [' before ffplay is up', { FAKE_FF_SECONDS: '0', FAKE_FFPLAY_START_DELAY_MS: '1500' }],
+])) test(`a non-zero decoder exit${name} ends as failed and stops ffplay`, async () => {
+  const t = setup({ FAKE_FF_SECONDS: '1', FAKE_FF_DECODE_EXIT: '1', ...env })
   const end = await new Promise((resolve) => {
     startTrack({ bins: t.bins, source: 'x.mp3', isLive: false, volume: 100, onEnd: resolve })
   })
   assert.deepEqual(end, { kind: 'failed', child: 'ffmpeg', code: 1, signal: null })
-  assert.equal(alive(t.starts('ffplay')[0].pid), false)
+  await sleep(Number(env.FAKE_FFPLAY_START_DELAY_MS ?? 0) + 300)
+  assert.deepEqual(t.starts('ffplay').filter((s) => alive(s.pid)), [])
   t.cleanEnv()
 })
 

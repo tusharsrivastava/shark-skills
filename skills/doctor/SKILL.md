@@ -38,3 +38,7 @@ shark-overdrive add-on (Claude Code), whose document reader typesets with it. Th
    A project or project-file fix (rules, rows, `.gitignore`, the baseline) is a `/shark:init` step: run init for it.
 4. Run the script again. Report the final table, each install with its version, and what is still not `ok`. Never
    call a tool ready when the last run did not show it as `ok`.
+5. When the project has a test row, suggest test ignore entries as `shark:code-health` ("What counts as code for the
+   tests") says: start from `health.mjs tests ignore candidates`, give each glob that no test can read with its
+   reason, and ask one time. After a yes, record one owner decision that names each approved glob, then run
+   `tests ignore add` for each. Suggest none when no candidate is clear.

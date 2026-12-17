@@ -5,13 +5,16 @@ import { registerSettings, startSettings } from './features/settings/register'
 import { registerDiagrams } from './features/diagrams/register'
 import { registerReader, startReader } from './features/reader/register'
 import { registerBoard, startBoard } from './features/board/register'
+import { registerTasks, startTasks } from './features/board/tasks'
 import { parseSections } from './model/board'
-import { FIELDS, valueOf } from './model/settings'
+import { FIELDS, parallelOf, valueOf } from './model/settings'
 import { refreshBoardIfOpen } from './features/board/open'
 import { makeColors } from './make-colors.js'
 import { operatorMarked, watchMarker } from './features/status/operator'
 import { registerStatus, startTips, type StatusLineMode } from './features/status/register'
 import { registerAgents } from './features/agents/register'
+import { registerAway, startAway } from './features/away/register'
+import { registerSlack, startSlack } from './features/slack/register'
 import { registerMusic, registerMusicOff, startMusic } from './features/music/register'
 
 /**
@@ -69,6 +72,14 @@ export const config = (options: PluginOptions) => {
     musicPlaylist: value('musicPlaylist') as string,
     musicCache: value('musicCache') as 'off' | '50' | '100' | '200',
     musicView: value('musicView') as 'full' | 'compact',
+    awayJudgeModel: value('awayJudgeModel') as string,
+    slack: value('slack') as boolean,
+    slackOwner: value('slackOwner') as string,
+    slackChannels: value('slackChannels') as string,
+    slackAllow: value('slackAllow') as string,
+    slackApprovers: value('slackApprovers') as string,
+    slackParallel: parallelOf(options.slackParallel),
+    slackTriageSkills: value('slackTriageSkills') as string,
   }
 }
 
@@ -79,6 +90,7 @@ export function register(on: On, options: PluginOptions) {
   registerReader(on, cfg.icons, cfg.reader, cfg.readerShowFiles)
   if (cfg.music) registerMusic(on, cfg.musicPlaylist, cfg.musicCache)
   else registerMusicOff(on)
+  registerTasks(on)
   registerBoard(on, { layout: cfg.layout, openAtStart: cfg.panesOnStartup, order: parseSections(cfg.dockSections), icons: cfg.icons, reader: cfg.reader, musicView: cfg.musicView })
 
   on('session.start', async ($, e, next) => {
@@ -98,8 +110,12 @@ export function register(on: On, options: PluginOptions) {
     await startSettings($)
     await startBoard($)
     await startReader($, cfg.readerShowFiles)
+    await startTasks($)
     await startTips($)
     await startMusic($, e.isInteractive)
+    await startAway($)
+    if (options.slackParallel !== undefined && parallelOf(options.slackParallel) !== options.slackParallel) $.ui.log('shark-overdrive: slackParallel must be 1 or more', { to: 'debug' })
+    await startSlack($)
     facts.operatorOn = facts.manualOperator === await $.session.id() || await operatorMarked($)
     watchMarker($)
     void refreshBoardIfOpen($)
@@ -109,4 +125,6 @@ export function register(on: On, options: PluginOptions) {
 
   registerStatus(on, cfg)
   registerAgents(on)
+  registerSlack(on, { ...cfg, judgeModel: cfg.awayJudgeModel })
+  registerAway(on, cfg.awayJudgeModel)
 }

@@ -1,6 +1,6 @@
 ---
 name: handoff
-description: Records and prunes the handoff file, the state that carries between sessions. Use at the end of a session, before a context reset, or when the user asks where things stand.
+description: Records and prunes the handoff file, the state that carries between sessions. Use at the end of a session, before a context reset, or when the user asks to record or prune the handoff. For where things stand now, use shark:status.
 ---
 
 # Handoff file
@@ -62,6 +62,8 @@ T="${CLAUDE_PLUGIN_ROOT:-<directory of this skill>/../..}/skills/handoff/scripts
 node "$T" add --list next --title "<what>" --path <file or folder that finishes it> --ref <decision id> [--top]
 node "$T" add --list queue --title "<name>" --detail "<the failure>" --path <where>   # a Queue item needs its failure
 node "$T" add --list backlog --title "<name>" --detail "<the wish>"
+node "$T" start <id>                                                                  # before the work on it
+node "$T" stop <id> --reason "<why the work pauses>"                                  # stays in Next
 node "$T" close <id> --reason "<why it is done>" --commit <sha>                      # done
 node "$T" drop <id> --reason "<why it no longer matters>"                             # dropped by the owner
 node "$T" edit <id> --detail "<new text>"        node "$T" move <id> --list next --top
@@ -73,8 +75,10 @@ node "$T" judge <id> --release blocks|later --reason "<why>" [--by owner]       
   Before a commit, the shark hook `stale-checks` compares them with the committed files and the added lines. When the
   commit touches an open item and the store is not in the commit, it refuses the first try and names the items: close
   each one that the commit finishes and stage the store, or run the commit again when none is done.
-- **The first Next item is the current one:** the side pane shows it as current. When you start an item, move it to
-  the top (`move <id> --list next --top`), so that the list says what is current.
+- **Start an item before you work on it** (D-20261216-56cc): `start <id>` moves a Next, Queue or Backlog item to the
+  top of Next and marks it started; the side pane shows each started item as current. A `close` of an item that was
+  never started writes the start line first. With shark-overdrive, the tools `task_start`, `task_stop`, `task_close`
+  and `task_list` run the same script, and the pane runs `start` when the user picks an item.
 - **Close, never delete:** a `close` line keeps the reason and the commit. The code-health grade counts the open Queue
   items; the side pane shows the open Next items as Todo and the Backlog.
 - A project with no store keeps its items in the handoff file sections, as before.

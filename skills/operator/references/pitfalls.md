@@ -36,6 +36,7 @@ Read this file before a parallel build or a fix round. The rules come from the W
 | Type check on the source only | Type errors in the tests pass | `typecheck` checks the source and the tests |
 | The default gate skips integration tests | An integration test stays red, not seen | `gate:full` includes them |
 | `until ! pgrep -f "<pattern>"` wait loop | The loop matches its own command line and never ends | Wait on the completion notice |
+| A wait loop that counts to a guessed number (46 files, 200 lines) | The real count differs; the loop never ends and runs for hours after the report | Take the count from a script that lists the work (for example `ls <dir>/*.json \| wc -l`), never from a guess; for a wait with no count, wait on the exit code or the completion notice |
 | A running worker after a deploy | It runs the old code against the new schema | Restart every worker type (§9) |
 | Stored display text ("$28.80") parsed back into money | Wrong values that pass the tests | Typed state; text only at the edge |
 | The same rule in two call sites | The copies drift | One rule, one place |

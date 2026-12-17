@@ -15,9 +15,11 @@
  *   health.mjs review [--base <ref>] [--status] [--json]
  *   health.mjs grade [--force | --cached] [--json]
  *   health.mjs tests dismiss <run> --reason <text> [--json]
+ *   health.mjs tests why [--json]
+ *   health.mjs tests ignore add <glob> --reason <text> --decision <id> | remove <glob> --reason <text> | list [--json]
  *   health.mjs handoff [--json]
  *   health.mjs project [--json]
- *   health.mjs gate <key> [<value> ...] [--repo <name>] [--timeout <minutes>] [--keep-going] [--json]
+ *   health.mjs gate <key> [<value> ...] [--repo <name>] [--timeout <minutes>] [--keep-going] [--no-cache] [--from <n>] [--json]
   health.mjs state [--scope session|live|<base>] [--base <session base>] [--json]
   health.mjs paths [--json]
   health.mjs tips [--json]
@@ -48,10 +50,12 @@ import { openTasks, readTasks, releaseOf, TASKS_STORE, taskText } from "./task-s
 import { nextVersion, shipState } from "./ship.mjs";
 import { COMPLEXITY_DEFAULTS, isBlocking, isWorse, metricsOf } from "./limits.mjs";
 import { scanMarkers } from "./markers.mjs";
-import { cells, findRoot, isNoneRow, projectFile, projectText, readCommands, repositories, sectionOf, unquote } from "./project.mjs";
+import { cells, findRoot, isNoneRow, LOCAL_FILES, localFileOf, projectFile, projectText, readCommands, repositories, sectionOf, unquote } from "./project.mjs";
 import { readReviewed, recordReviewed, reviewState, signatures } from "./reviewed.mjs";
 import { HAS_GROUPS, shq, WATCHER } from "./shell-group.mjs";
 import { stepsOf } from "./shell.mjs";
+import { cmdTestsIgnore, testInputOf } from "./test-inputs.mjs";
+export { testInputOf } from "./test-inputs.mjs";
 import { isOnlyStep, isTestKey, readTestSteps, rowsOf } from "./test-runs.mjs";
 import { foldAll, gateRunOf, isCounted, isCoveredSilence, isDismissable, isDismissed, isDoubt, isRed, isTestRun, reasonsOf, stateOf, verdictOf } from "./test-record.mjs";
 // Other skills reach languages.mjs through this shared file (.dependency-cruiser.cjs, SHARED): doctor uses them.
@@ -59,6 +63,7 @@ export { readCommands, repositories } from "./project.mjs";
 export { isGateRunner } from "./test-runs.mjs";
 export { coveredLanguages, isSource, LANGS, mainLanguages, SECURITY_TOOLS, securityProgram, STARTER_RULES } from "./languages.mjs";
 export { foldTasks, LISTS, openTasks, readTasks, releaseOf, TASKS_STORE, taskText, touchedTasks } from "./task-store.mjs";
+export { fold as foldDecisions, OPEN as DECISIONS_OPEN, STORE as DECISIONS_STORE } from "./decision-store.mjs";
 import { isLizard, lizardToSarif, parseLizard } from "./lizard2sarif.mjs";
 import { category, displayRule, fingerprint, flatten, functionsOf, hash, LEVELS, parseSarif, toSarif } from "./sarif.mjs";
 import { toolEnv } from "./toolenv.mjs";
@@ -74,10 +79,8 @@ export const DEFAULT_BUDGETS = {
   "hook.grade": "on",
   ...DEFAULT_GRADE_BUDGETS,
 };
-// A file of this machine, not committed: its `## Commands` rows and `## Quality budgets` win, key by key, over the
-// project file's. For a repository whose project file is shared text (a template), or a person who tries rows first.
-// This machine's rows and budgets: .shark/local/ (shark:init adds it to .gitignore), then the older names.
-export const LOCAL_FILES = [".shark/local/AGENTS.md", "AGENTS.local.md", "CLAUDE.local.md"];
+// The file of this machine: its `## Commands` rows and `## Quality budgets` win, key by key (LOCAL_FILES of project.mjs).
+export { LOCAL_FILES };
 const DIGEST_CHARS = 1500;
 const MESSAGE_CHARS = 120;
 
@@ -146,8 +149,7 @@ export function loadProject(cwd) {
   const text = projectText(root);
   const file = projectFile(root, ["Commands", "Quality budgets"]);
   const gitDir = top ? git(root, ["rev-parse", "--absolute-git-dir"])?.trim() : null;
-  const localFile = LOCAL_FILES.find((name) => existsSync(join(root, name))) ?? null;
-  const localText = localFile ? readFileSync(join(root, localFile), "utf8") : "";
+  const { file: localFile = null, text: localText = "" } = localFileOf(root) ?? {};
   const commands = { ...readCommands(text), ...readCommands(localText) };
   const budgets = { ...readBudgets(text), ...ownBudgets(localText) };
   return { root, text, file, localFile, localText, commands, budgets, gitDir };
@@ -642,12 +644,15 @@ function addArchRow({ project, files, baseline }, acc) {
   for (const f of files) acc.all.push(...delta({ findings: flat.filter((x) => x.file === f), functions: [] }, NOTHING, baseline, project.budgets, f));
 }
 
-export function cmdDiff(project, { base = "HEAD" } = {}) {
+/** The files of a diff run: `only` when the review names them, else each file changed since `base`. */
+const filesToReview = (project, base, only) => only ?? changedFiles(project, base);
+
+export function cmdDiff(project, { base = "HEAD", only } = {}) {
   if (!commitOf(project, base)) return badBase(base);
   const fileCmds = project.commands["analyze:file"];
   const diffCmds = project.commands["analyze:diff"];
   if (!fileCmds && !diffCmds) return { code: EXIT.MISSING, findings: [], notVerified: ["analyze:file and analyze:diff rows missing"], text: "" };
-  const files = changedFiles(project, base);
+  const files = filesToReview(project, base, only);
   const acc = { all: [], notVerified: [], crashed: 0 };
   const ctx = { project, base, files, fileCmds, diffCmds, baseline: loadBaseline(project.root) };
   if (diffCmds) addDiffRow(ctx, acc);
@@ -781,21 +786,74 @@ const NEXT_STEP = {
   clean: "",
 };
 
+/**
+ * Splits the changed files of a review into the ones to analyze (stale, or recorded against another base) and the open
+ * findings to carry forward. A finding is new against its own base: one that an older base recorded may be old against
+ * this base, so that file is analyzed again. An `analyze:diff` row reads the whole diff in one run, so with it a stale
+ * file makes every changed file analyzed again.
+ */
+function reviewPlan(project, commit, before, inputs) {
+  const reviewed = readReviewed(reviewedFile(project));
+  const state = reviewState(reviewed, before, coversOf(project, commit), inputs);
+  const changed = Object.keys(before);
+  const otherBase = changed.filter((f) => !state.stale.includes(f) && reviewed[f].base !== commit);
+  const analyzed = project.commands["analyze:diff"] && state.stale.length ? changed : [...state.stale, ...otherBase];
+  return { analyzed, carried: state.findings.filter((f) => !analyzed.includes(f.file)) };
+}
+
+/** Reviews the changes since `commit`: analyzes the files of `reviewPlan` and reports them with the carried findings. */
 function runReview(project, commit) {
   const t0 = Date.now();
   const inputs = reviewInputs(project);
   const before = signatures(project.root, changedFiles(project, commit), inputs);
-  const r = cmdDiff(project, { base: commit });
+  const changed = Object.keys(before);
+  const { analyzed, carried } = reviewPlan(project, commit, before, inputs);
+  const r = analyzed.length ? cmdDiff(project, { base: commit, only: analyzed }) : { code: EXIT.CLEAN, findings: [], notVerified: [], text: "" };
   const isComplete = [EXIT.CLEAN, EXIT.NEW].includes(r.code) && r.notVerified.every((x) => x === ARCH_MISSING);
-  if (isComplete) recordReviewed(reviewedFile(project), { before, after: signatures(project.root, Object.keys(before), inputs), base: commit, findings: r.findings, covers: coversOf(project, commit), inputs });
-  const kind = reviewKind(r, isComplete);
-  logEvent(project, { event: "review", kind, files: Object.keys(before), ms: Date.now() - t0, ...(r.text ? { text: r.text } : {}) });
-  const result = isComplete ? `no new findings in ${Object.keys(before).length} changed files` : `not verified: ${r.notVerified.join("; ")}`;
-  return { ...r, text: (r.text || `code-health: ${result}.`) + NEXT_STEP[kind], files: Object.keys(before), review: reviewStatus(project, commit).review };
+  const findings = [...r.findings, ...carried];
+  if (isComplete) recordReviewed(reviewedFile(project), { before: Object.fromEntries(analyzed.map((f) => [f, before[f]])), after: signatures(project.root, analyzed, inputs), base: commit, findings: r.findings, covers: coversOf(project, commit), inputs });
+  if (isComplete) saveLast(project, findings);
+  const kind = reviewKind({ findings }, isComplete);
+  const digestText = digest(findings, { scope: "the diff", budgets: project.budgets, notVerified: r.notVerified });
+  logEvent(project, { event: "review", kind, files: changed, analyzed, ms: Date.now() - t0, ...(digestText ? { text: digestText } : {}) });
+  const result = isComplete ? `no new findings in ${changed.length} changed files (${analyzed.length} analyzed)` : `not verified: ${r.notVerified.join("; ")}`;
+  return { ...r, findings, code: findings.length && isComplete ? EXIT.NEW : r.code, text: (digestText || `code-health: ${result}.`) + NEXT_STEP[kind], files: changed, analyzed, review: reviewStatus(project, commit).review };
 }
 
 function trackedSources(project) {
   return withoutGenerated(project.root, listed(project, ["ls-files", "-z"]).filter(isSource));
+}
+
+/**
+ * Gives the nested working tree of each file: the nearest folder below the root that holds its own `.git`, such as a
+ * lane worktree or a nested repository. Its files are not code of this project.
+ *
+ * @param {string} root The project root.
+ * @param {string[]} files Paths relative to the root.
+ * @returns {Map<string, string>} Each file in a nested working tree, with the folder of that tree.
+ * @example nestedTrees("/r", ["a.py", ".claude/worktrees/w1/a.py"]) // Map { ".claude/worktrees/w1/a.py" => ".claude/worktrees/w1" }
+ */
+export function nestedTrees(root, files) {
+  const known = new Map();
+  const treeOf = (dir) => {
+    if (dir === "." || dir === "") return null;
+    if (!known.has(dir)) known.set(dir, existsSync(join(root, dir, ".git")) ? dir : treeOf(dirname(dir)));
+    return known.get(dir);
+  };
+  const out = new Map();
+  for (const file of files) {
+    const tree = treeOf(dirname(file));
+    if (tree) out.set(file, tree);
+  }
+  return out;
+}
+
+/** The note that the duplicate rate of a scan that read nested working trees is not verified, or null. */
+function nestedNote(nested) {
+  if (!nested.size) return null;
+  const trees = [...new Set(nested.values())];
+  const files = nested.size === 1 ? "1 file" : `${nested.size} files`;
+  return `duplicate rate not verified: the scan read ${files} in a nested working tree (${trees.slice(0, 3).join(", ")}); exclude it in the analyze:full row (lizard -x)`;
 }
 
 /** The result of the full scan, or null without a row. `timeLeft` gives the limit in ms of the next run; undefined is the default. */
@@ -806,9 +864,12 @@ function fullFindings(project, timeLeft = () => undefined) {
     const run = runRow(full, {}, { cwd: project.root, budgets: project.budgets, timeoutMs: timeLeft() });
     const fns = functionKeys(functionsOf(run.log, { root: project.root }), read);
     const flat = fingerprint(flatten(run.log, { root: project.root }), read, fns);
-    const marked = generatedPaths(project.root, [...new Set([...flat, ...fns].map((x) => x.file))]);
-    const kept = (x) => !marked.has(x.file);
-    return { findings: flat.filter(kept), functions: fns.filter(kept), errors: run.errors, failedCmds: run.failedCmds, duplicateRate: run.duplicateRate, failed: run.failed, isMeasured: isMeasured(run.log) };
+    const files = [...new Set([...flat, ...fns].map((x) => x.file))];
+    const marked = generatedPaths(project.root, files);
+    const nested = nestedTrees(project.root, files);
+    const kept = (x) => !marked.has(x.file) && !nested.has(x.file);
+    const note = nestedNote(nested);
+    return { findings: flat.filter(kept), functions: fns.filter(kept), errors: run.errors, notes: note ? [note] : [], failedCmds: run.failedCmds, duplicateRate: note ? null : run.duplicateRate, failed: run.failed, isMeasured: isMeasured(run.log) };
   }
   const cmds = project.commands["analyze:file"];
   if (!cmds) return null;
@@ -978,16 +1039,21 @@ function listItems(text) {
 function storeItems(root) {
   const { tasks } = readTasks(root);
   if (!tasks.length) return null;
-  const items = (list) => openTasks(tasks, list).map(taskText);
-  return { next: items("next"), queued: items("queue"), backlog: items("backlog") };
+  const entries = (list) => openTasks(tasks, list).map((t) => ({ id: t.id, text: taskText(t), started: t.started !== undefined }));
+  const items = { next: entries("next"), queue: entries("queue"), backlog: entries("backlog") };
+  const texts = (list) => items[list].map((t) => t.text);
+  return { next: texts("next"), queued: texts("queue"), backlog: texts("backlog"), items };
 }
 
-/** The Next items, Queue size and items, and Backlog items: of the task store when it has items, else of the handoff file; null without both. The side pane reads these. */
+/**
+ * The Next items, Queue size and items, and Backlog items: of the task store when it has items, else of the handoff
+ * file; null without both. The side pane reads these. A store also gives `items`: each open item as { id, text, started }.
+ */
 export function handoffFacts(project) {
   const path = handoffPath(project);
   const p = join(project.root, path);
   const store = storeItems(project.root);
-  if (store) return { path: existsSync(p) ? path : TASKS_STORE, next: store.next, queue: store.queued.length, queued: store.queued, backlog: store.backlog };
+  if (store) return { path: existsSync(p) ? path : TASKS_STORE, next: store.next, queue: store.queued.length, queued: store.queued, backlog: store.backlog, items: store.items };
   if (!existsSync(p)) return null;
   const text = readFileSync(p, "utf8");
   const queued = listItems(sectionOf(text, "Queue"));
@@ -1161,12 +1227,13 @@ const queuedItems = (project) => handoffFacts(project)?.queue ?? null;
 /** The NUL-separated lines of a git command. */
 const listed = (project, args) => (git(project.root, args) ?? "").split("\0").filter(Boolean);
 
-/** Each source file of the index with its blob id. */
+/** Each file of the index that counts for the tests (test-inputs.mjs, D-20261216-1bbc) with its blob id. */
 function stagedBlobs(project) {
+  const counts = testInputOf(project.root);
   const blobs = new Map();
   for (const line of listed(project, ["ls-files", "-s", "-z"])) {
     const [meta, path] = line.split("\t");
-    if (isSource(path)) blobs.set(path, meta.split(" ")[1]);
+    if (counts(path)) blobs.set(path, meta.split(" ")[1]);
   }
   return blobs;
 }
@@ -1176,11 +1243,15 @@ const fingerprintOf = (blobs) => hash([...blobs].sort().join("\n"), 24);
 /** The fingerprint of the source code that the next commit will hold: sourceFingerprint of the index. */
 export const stagedFingerprint = (project) => (project.gitDir ? fingerprintOf(stagedBlobs(project)) : null);
 
-/** The short rules of the kit that a display shows in turn, from `skills/operator/references/tips.json`. */
+/**
+ * The tips of the kit that a display shows, from `skills/operator/references/tips.json`: `entries` in the shape of a
+ * spinner tip (`id`, `text`, `priority`, `cooldownSessions`, `category`), and `tips`, their texts in the same order.
+ */
 export function cmdTips() {
   const file = fileURLToPath(new URL("../../operator/references/tips.json", import.meta.url));
-  const tips = JSON.parse(readFileSync(file, "utf8"));
-  return { code: EXIT.CLEAN, tips, text: tips.join("\n") };
+  const entries = JSON.parse(readFileSync(file, "utf8"));
+  const tips = entries.map((e) => e.text);
+  return { code: EXIT.CLEAN, tips, entries, text: tips.join("\n") };
 }
 
 /**
@@ -1241,9 +1312,9 @@ function settleBackground(project) {
 }
 
 /**
- * A fingerprint of the source code as it is in the working tree: each source file with its blob id. It is the same
- * before and after a commit or a `git add`, and the same for a text file that changes. Null outside a git repository.
- * `skip`: a pattern of the paths to leave out, or null for none.
+ * A fingerprint of the code as it is in the working tree: each file that counts for the tests (test-inputs.mjs) with
+ * its blob id. It is the same before and after a commit or a `git add`, and the same when a Markdown file or a file in
+ * .shark/ changes. Null outside a git repository. `skip`: a pattern of the paths to leave out, or null for none.
  */
 function sourceFingerprint(project, skip = null) {
   if (!project.gitDir) return null;
@@ -1252,11 +1323,11 @@ function sourceFingerprint(project, skip = null) {
   return fingerprintOf(blobs);
 }
 
-/** Each source file of the working tree with its blob id: the index, with the edited and new files as they are now. */
+/** Each file of the working tree that counts for the tests, with its blob id: the index, with the edited and new files as they are now. */
 function workingBlobs(project) {
   const list = (args) => listed(project, args);
   const blobs = stagedBlobs(project);
-  const edited = [...list(["diff", "--name-only", "-z"]), ...list(["ls-files", "--others", "--exclude-standard", "-z"])].filter(isSource);
+  const edited = [...list(["diff", "--name-only", "-z"]), ...list(["ls-files", "--others", "--exclude-standard", "-z"])].filter(testInputOf(project.root));
   for (const path of new Set(edited)) if (!existsSync(join(project.root, path))) blobs.delete(path);
   const present = [...new Set(edited)].filter((p) => existsSync(join(project.root, p)));
   const ids = present.length ? (git(project.root, ["hash-object", "--stdin-paths"], { input: present.join("\n") }) ?? "").trim().split("\n") : [];
@@ -1631,13 +1702,81 @@ const rootOf = (dir) => (dir === null || !existsSync(dir) ? null : realRoot(find
 /** Adds the runs of one repository to its record. A step that ran no test clears only its own red run. */
 function recordRuns(project, found, ms) {
   if (!found.length) return null;
-  const code = sourceFingerprint(project);
+  const blobs = workingBlobs(project);
+  const code = fingerprintOf(blobs);
+  writeJson(inputsFile(project), { code, files: Object.fromEntries(blobs) });
   const fresh = found.map(({ root: _root, ...run }) => ({ ms, ...run, at: Date.now(), code }));
   const before = new Map(Object.entries(readRecord(project)?.runs ?? {}).filter(([, old]) => old.code === code && old.key));
   const { runs, cleared } = foldAll(before, fresh);
   const tests = fresh.filter((run) => isTestRun(run) && !isCoveredSilence(run, before));
   if (!tests.length) return cleared.length ? showAfter(project, runs) : null;
   return saveRecord(project, shownRun(tests), runs);
+}
+
+/** The file that keeps the files of the code of the test record, for `tests why`. */
+const inputsFile = (project) => join(cacheDir(project), "test-inputs.json");
+
+/** The files that count for the tests and changed since the code of the test record: [{ path, change, isSource }]. */
+function changedSinceRecord(project) {
+  let before;
+  try {
+    before = new Map(Object.entries(JSON.parse(readFileSync(inputsFile(project), "utf8")).files));
+  } catch {
+    return null; // no run recorded with its files yet
+  }
+  const now = workingBlobs(project);
+  const paths = [...new Set([...before.keys(), ...now.keys()])].sort();
+  const change = (path) => (!before.has(path) ? "new" : !now.has(path) ? "deleted" : before.get(path) !== now.get(path) ? "changed" : null);
+  return paths.flatMap((path) => (change(path) ? [{ path, change: change(path), isSource: isSource(path) }] : []));
+}
+
+/** Why the tests are stale when no file changed since the last test run: the reason of the answer, else the kind of the runs. */
+const STALE_REASONS = [
+  ["unread", "the last test run on this code gave no result that shark could read (a background run, or its output was cut or went to a file)"],
+  ["ranNoTest", "the last test run on this code ran no test"],
+  ["notGate", "the tests that ran on this code are not the gate row"],
+];
+
+/** The line of `tests why` for a stale state with no changed file. */
+function staleReason(project, answer) {
+  const named = STALE_REASONS.find(([key]) => answer[key]);
+  if (named) return `stale: ${named[1]}. Run the gate.`;
+  if (currentRuns(project, readRecord(project)).length) return "stale: the runs on this code are not a run of the gate row (a step of the row alone with no test summary, or a run with no test). Run the gate.";
+  return "stale: no test run on this code. Run the gate.";
+}
+
+/** The lines of `tests why` for a stale state. */
+function staleWhy(project, answer) {
+  const changed = changedSinceRecord(project);
+  if (!changed?.length) return [staleReason(project, answer)];
+  const health = fileURLToPath(import.meta.url);
+  const lines = changed.map(({ path, change, isSource: source }) => `  ${change}: ${path}${source ? "" : `  (no source file; if no test reads it: node "${health}" tests ignore add ${path} --reason "<why>" --decision <owner decision id>)`}`);
+  return [`stale: ${changed.length} ${changed.length === 1 ? "file" : "files"} changed since the last test run:`, ...lines];
+}
+
+/**
+ * `tests why`: why the test state of the code as it is now is what it is. Red names the red runs; stale names each
+ * file that counts for the tests and changed since the last recorded run, with the ignore command for a file that is no
+ * source file (D-20261216-1bbc).
+ */
+export function cmdTestsWhy(project) {
+  if (!project.gitDir) return { code: EXIT.CLEAN, text: "code-health: no test state outside git." };
+  const answer = testAnswer(project, "working");
+  const { state, coverage } = answer;
+  if (state === "red") return { code: EXIT.CLEAN, state, text: redRuns(project, "working").map(({ command }) => `red: \`${command}\` failed on this code.`).join("\n") || "red." };
+  if (state === "stale") return { code: EXIT.CLEAN, state, changed: changedSinceRecord(project), text: staleWhy(project, answer).join("\n") };
+  return { code: EXIT.CLEAN, state, text: state === "green" ? `green (${coverage}): the tests ran on this code.` : "none: the project has no test row and no test run." };
+}
+
+/** The short tests line of a gate run: the state, the count of changed files when stale, and the command for the details. */
+export function testsLine(project, { state, coverage }) {
+  const why = `Details: node "${fileURLToPath(import.meta.url)}" tests why`;
+  if (state === "stale") {
+    const n = changedSinceRecord(project)?.length;
+    return `tests: stale${n ? ` (${n} ${n === 1 ? "file" : "files"} changed since the last test run)` : ""}. ${why}`;
+  }
+  if (state === "red") return `tests: red: ${redRuns(project, "working").map(({ command }) => `\`${command}\``).join(", ") || "a run"} failed on this code. ${why}`;
+  return `tests: ${state}${coverage ? ` (${coverage})` : ""}. This is the test state of the code as it is now.`;
 }
 
 /** Saves the runs that are left when a step without a test cleared a red one; the record shows one of them, or nothing. */
@@ -1922,7 +2061,7 @@ function addFullScan(project, inputs, notVerified, timeLeft) {
   const hasSecurity = project.commands[key].some((c) => checksOf(c).security);
   const reason = [...new Set(full.errors)].slice(0, 2).join("; ");
   const hasFailed = (check) => full.failed || full.failedCmds.some((c) => checksOf(c)[check]);
-  notVerified.push(...full.errors);
+  notVerified.push(...full.errors, ...(full.notes ?? []));
   if (hasFailed("complexity")) inputs.failures.quality = reason;
   else if (!full.isMeasured) inputs.absent.quality = `add a complexity command (Lizard) to the ${key} row`;
   else {
@@ -2040,6 +2179,8 @@ const USAGE = `usage:
   health.mjs review [--base <ref>] [--status] [--json]
   health.mjs grade [--force | --cached] [--json]
   health.mjs tests dismiss <run> --reason <text> [--json]
+  health.mjs tests why [--json]
+  health.mjs tests ignore add <glob> --reason <text> --decision <id> | remove <glob> --reason <text> | list [--json]
   health.mjs handoff [--json]
   health.mjs ship [--json]
   health.mjs project [--json]
@@ -2047,7 +2188,7 @@ const USAGE = `usage:
   health.mjs paths [--json]
   health.mjs tips [--json]
   health.mjs operator status --session <id> [--json]
-  health.mjs gate <key> [<value> ...] [--repo <name>] [--timeout <minutes>] [--keep-going] [--json]
+  health.mjs gate <key> [<value> ...] [--repo <name>] [--timeout <minutes>] [--keep-going] [--no-cache] [--from <n>] [--json]
   health.mjs rules add`;
 
 /** `file <path>`: the path made relative to the project root. */
@@ -2071,6 +2212,8 @@ const COMMANDS = {
   "baseline allow": (p, opt, arg) => cmdBaselineAllow(p, arg, { reason: opt.reason, lane: opt.lane }),
   "baseline fold": (p) => cmdBaselineFold(p),
   "tests dismiss": (p, opt, arg) => cmdTestsDismiss(p, arg, { reason: opt.reason }),
+  "tests why": (p) => cmdTestsWhy(p),
+  "tests ignore": (p, opt, verb, rest) => cmdTestsIgnore(p.root, verb, rest[0], { reason: opt.reason, decision: opt.decision }),
   "rules add": (p) => cmdRulesAdd(p),
   sarif: (p, opt) => cmdSarif(p, { out: opt.out, only: opt.only }),
   grade: (p, opt) => cmdGrade(p, { force: opt.force === true, cachedOnly: opt.cached === true }),
@@ -2096,19 +2239,19 @@ export function main(argv, cwd = process.cwd()) {
   if (cmd === "file" && sub) return fileCommand(project, cwd, sub, opt);
   const own = (key) => (Object.hasOwn(COMMANDS, key) ? COMMANDS[key] : null);
   const run = (sub ? own(`${cmd} ${sub}`) : null) ?? own(String(cmd));
-  return run ? run(project, opt, arg) : { code: EXIT.USAGE, text: USAGE };
+  return run ? run(project, opt, arg, pos.slice(3)) : { code: EXIT.USAGE, text: USAGE };
 }
 
 if (isMain(import.meta.url) && process.argv[2] === "gate") {
-  const kit = { loadProject, codeFingerprint, recordGateStep, testAnswer, cacheDir };
+  const kit = { loadProject, codeFingerprint, recordGateStep, testAnswer, testsLine, cacheDir };
   import("./gate-runner.mjs").then(({ gateMain }) => gateMain(process.argv.slice(3), kit)).then((code) => {
     process.exitCode = code;
   });
 } else if (isMain(import.meta.url)) {
   const argv = process.argv.slice(2);
   const r = main(argv);
-  const { code, notVerified = [], findings = [], text = "", files, review, grade: graded, handoff, ship, info, dismissed, status, paths, operator, tips, state } = r;
-  if (argv.includes("--json")) process.stdout.write(JSON.stringify({ code, notVerified, findings, text, files, review, grade: graded ?? undefined, handoff, ship, info, dismissed, status, paths, operator, tips, state }) + "\n");
+  const { code, notVerified = [], findings = [], text = "", files, review, grade: graded, handoff, ship, info, dismissed, status, paths, operator, tips, entries, state, changed, candidates, groups } = r;
+  if (argv.includes("--json")) process.stdout.write(JSON.stringify({ code, notVerified, findings, text, files, review, grade: graded ?? undefined, handoff, ship, info, dismissed, status, paths, operator, tips, entries, state, changed, candidates, groups }) + "\n");
   else if (r.text) (r.code === EXIT.USAGE ? process.stderr : process.stdout).write(r.text + "\n");
   else if (r.code === EXIT.ANALYZER || r.code === EXIT.MISSING) process.stderr.write(`code-health: not verified: ${(r.notVerified ?? []).join("; ")}\n`);
   process.exit(r.code);
