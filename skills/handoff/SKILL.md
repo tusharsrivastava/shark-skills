@@ -82,7 +82,8 @@ node "$T" judge <id> --release blocks|later --reason "<why>" [--by owner]       
 - **Close, never delete:** a `close` line keeps the reason and the commit. The code-health grade counts the open Queue
   items; the side pane shows the open Next items as Todo and the Backlog.
 - A project with no store keeps its items in the handoff file sections, as before.
-- **Judge each open Todo and Backlog item for the release** (the ship status, D-20261203-e2ee). `blocks`: the release
+- **Judge each open Todo item for the release** (the ship status, D-20261203-e2ee, D-20261217-5d38). The Backlog
+  never blocks the release; move an item to Todo to count it. `blocks`: the release
   is not ready for users without it. `later`: it can come in a later release. Give the reason in one line. An item
   that no one judged counts as a missing feature. Judge a new item when you add it, and judge each item that
   `health.mjs ship --json` lists in `missingItems` with no judgement. The owner's judgement (`--by owner`) wins over

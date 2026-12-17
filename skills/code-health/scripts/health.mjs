@@ -1102,10 +1102,9 @@ function qualityOf(project) {
   return dimension ? { score: dimension.score, grade: dimension.grade } : null;
 }
 
-/** The open Todo and Backlog items that block the release or that no one judged (D-20261203-e2ee), with the judgement that counts. */
+/** The open Todo items that block the release or that no one judged, with the judgement that counts. The Backlog never blocks (D-20261217-5d38). */
 function missingItems(tasks) {
-  const items = [...openTasks(tasks, "next"), ...openTasks(tasks, "backlog")];
-  return items.filter((t) => releaseOf(t) !== "later").map((t) => {
+  return openTasks(tasks, "next").filter((t) => releaseOf(t) !== "later").map((t) => {
     const by = t.judged?.owner ? "owner" : t.judged?.model ? "model" : null;
     return { id: t.id, title: t.title, release: releaseOf(t), ...(by ? { by, reason: t.judged[by].reason } : {}) };
   });
