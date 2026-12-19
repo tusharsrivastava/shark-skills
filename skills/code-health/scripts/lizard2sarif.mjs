@@ -48,6 +48,9 @@ function csvRows(text) {
 }
 
 const clean = (p) => String(p).replace(/^\.\//, "");
+
+/** The NLOC of a Lizard cell; 0 when Lizard writes a negative count. */
+const nlocOf = (cell) => Math.max(0, Number(cell));
 const paramsOf = (sig) => {
   const m = String(sig).match(/\(([\s\S]*)\)/);
   if (!m || !m[1].trim()) return 0;
@@ -94,13 +97,13 @@ const parseWarnings = (t) =>
 
 /** The default table format. */
 const parseTable = (t) =>
-  [...t.matchAll(/^\s*(\d+)\s+(\d+)\s+\d+\s+(\d+)\s+\d+\s+(.+)@(\d+)-(\d+)@(.+?)\s*$/gm)].map((m) => ({
+  [...t.matchAll(/^\s*(-?\d+)\s+(\d+)\s+\d+\s+(\d+)\s+\d+\s+(.+)@(\d+)-(\d+)@(.+?)\s*$/gm)].map((m) => ({
     file: clean(m[7]),
     name: m[4].trim(),
     start: Number(m[5]),
     end: Number(m[6]),
     ccn: Number(m[2]),
-    nloc: Number(m[1]),
+    nloc: nlocOf(m[1]),
     params: Number(m[3]),
   }));
 
@@ -109,14 +112,14 @@ function parseCsv(t) {
   const rows = csvRows(t);
   if (!rows.length) return /no function|^\s*$/i.test(t) ? [] : null;
   const body = /^nloc$/i.test(rows[0][0]?.trim()) ? rows.slice(1) : rows;
-  if (body.some((r) => r.length < 11 || !/^\d+$/.test(r[0].trim()))) return null;
+  if (body.some((r) => r.length < 11 || !/^-?\d+$/.test(r[0].trim()))) return null;
   return body.map((r) => ({
     file: clean(r[6]),
     name: r[7],
     start: Number(r[9]),
     end: Number(r[10]),
     ccn: Number(r[1]),
-    nloc: Number(r[0]),
+    nloc: nlocOf(r[0]),
     params: Number(r[3]),
   }));
 }
@@ -140,7 +143,7 @@ export function isLizard(text) {
   if (/<cppncss/.test(t) || / warning: .+ has \d+ NLOC, \d+ CCN/.test(t)) return true;
   if (/NLOC\s+CCN\s+token\s+PARAM/.test(t)) return true;
   const firstLine = t.split(/\r?\n/).find((l) => l.trim()) ?? "";
-  return /^NLOC,CCN,token,PARAM/i.test(firstLine) || /^\d+,\d+,\d+,\d+,\d+,"?[^,]*@\d+-\d+@/.test(firstLine);
+  return /^NLOC,CCN,token,PARAM/i.test(firstLine) || /^-?\d+,\d+,\d+,\d+,\d+,"?[^,]*@\d+-\d+@/.test(firstLine);
 }
 
 /** The over-budget results for one function, as absolute checks (no baseline). */

@@ -50,6 +50,21 @@ describe("CSV cells", () => {
   });
 });
 
+// Seen 2026-12-19: Lizard wrote NLOC -5 for a function that holds a shell script in an f-string, and the whole file parsed as null.
+describe("negative NLOC", () => {
+  const ok = `3,1,10,0,3,"f@1-3@tests/a.py","tests/a.py","f","f( )",1,3\n`;
+  test("a CSV row with a negative NLOC parses with NLOC 0, and the other rows stay", () => {
+    const bad = `-5,1,42,1,16,"install_curl@561-576@tests/checks/test_promotion.py","tests/checks/test_promotion.py","install_curl","install_curl( host )",561,576\n`;
+    const fns = parseLizard(ok + bad);
+    assert.deepEqual(fns?.map((f) => [f.name, f.nloc, f.ccn, f.start]), [["f", 3, 1, 1], ["install_curl", 0, 1, 561]]);
+    assert.ok(isLizard(bad + ok));
+  });
+  test("a table row with a negative NLOC parses with NLOC 0", () => {
+    const fns = parseLizard("      -5      1     42      1      16 install_curl@561-576@tests/checks/test_promotion.py\n");
+    assert.deepEqual(fns.map((f) => [f.name, f.nloc, f.ccn]), [["install_curl", 0, 1]]);
+  });
+});
+
 describe("budgets", () => {
   const fn = { file: "a.py", name: "f", start: 1, end: 9, ccn: 21, nloc: 70, params: 6 };
   test("one result per budget that the function passes, CCN over the block level is an error", () => {
