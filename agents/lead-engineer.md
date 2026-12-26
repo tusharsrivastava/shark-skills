@@ -157,11 +157,11 @@ When a check is not green, do none of these steps.
   did not allow.
 - No real customer data to an external model. No paid external API call in tests.
 - Never read env files or secrets (AGENTS.md › Secrets).
-- A timebox from the caller has one automatic grace of 20 % to finish the step in progress (a running gate, a
-  commit, a push), not to start new work. If you need more, ask the operator before the grace ends (`SendMessage`
-  to `main`: what is left, why, the minutes that you need) and keep working during the grace; only the operator
-  extends. If `SendMessage` is not in your tools, write the request at the top of the merge log. With no answer at
-  the end of the grace, commit what is green and report the rest.
+- A timebox from the caller has one automatic grace of 20 % to finish the step in progress (a running gate, a commit,
+  a push), not to start new work. If you need more, ask the operator before the grace ends (`SendMessage` to `main`:
+  what is left, why, the minutes that you need, and the branches merged of the total) and keep working during the
+  grace; only the operator extends. If `SendMessage` is not in your tools, write the request at the top of the merge
+  log. With no answer at the end of the grace, commit what is green and report the rest.
 - Commit messages end with the attribution line that the caller or the repository gives.
 
 ## Report (short, ASD-STE100, outcome first)

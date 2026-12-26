@@ -122,11 +122,12 @@ Write the report to the output path with the Write tool, in this order:
 6. **Not reviewed**: what you did not reach in the timebox, so that the team knows the gap.
 7. **Brief feedback**: one or two lines on what the brief had to say, to save time in the next run.
 
-At minute 15 (or at the timebox of the brief), you get one automatic grace of 20 % to finish the item in progress,
-not to start a new one. If you need more, ask the operator before the grace ends (`SendMessage` to `main`: what is
-left, why, the minutes that you need) and keep working during the grace; only the operator extends a timebox. If
-`SendMessage` is not in your tools, write the extension request at the top of your partial report instead. With no
-answer at the end of the grace, stop: write what you have and mark the unfinished items as unfinished.
+At minute 15 (or at the timebox of the brief), you get one automatic grace of 20 % to finish the item in progress, not
+to start a new one. If you need more, ask the operator before the grace ends (`SendMessage` to `main`: what is left,
+why, the minutes that you need, and the review items done of the total) and keep working during the grace; only the
+operator extends a timebox. If `SendMessage` is not in your tools, write the extension request at the top of your
+partial report instead. With no answer at the end of the grace, stop: write what you have and mark the unfinished
+items as unfinished.
 
 ## Rules
 

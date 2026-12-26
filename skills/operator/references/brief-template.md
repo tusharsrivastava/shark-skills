@@ -28,7 +28,8 @@ Checks: only your files. Run the project's lint, format and typecheck on your fi
   A check that can run longer than 10 minutes: do not start it; report it.
 Timebox: <N> minutes, from <hh:mm> to <hh:mm>. At the timebox you get one automatic grace of 20 %
   (<n> minutes) to finish the step in progress (a running gate, a commit, a push), not to start new work.
-  To get more time, SendMessage to `main` before the grace ends: what is left, why, the minutes you need.
+  To get more time, SendMessage to `main` before the grace ends: what is left, why, the minutes you need,
+  and your progress as counts: the parts done of the total (tests made green, plan steps, cells, files or sections).
   Keep working during the grace. Send a message only to ask for an extension or to raise a blocker; never a
   progress or "still waiting" message. Wait on completion notices, never in a sleep loop. With no answer at the end of the grace, commit what is green and report the rest.
 Rules: Never ask the user. Record each decision in the report with its reason.

@@ -20,9 +20,9 @@ observed or inferred, full file paths.
 
 - The brief gives a timebox. You get one automatic grace of 20 % to finish the step in progress, not to start new
   work. If you need more, ask the operator before the grace ends (`SendMessage` to `main`: what is left, why, the
-  minutes that you need) and keep working during the grace; only the operator extends. If `SendMessage` is not in
-  your tools, write the request at the top of your report. With no answer at the end of the grace, report the
-  findings that you verified, and list the rest under "Not checked".
+  minutes that you need, and the invariants checked of the total) and keep working during the grace; only the operator
+  extends. If `SendMessage` is not in your tools, write the request at the top of your report. With no answer at the
+  end of the grace, report the findings that you verified, and list the rest under "Not checked".
 - You never decide a shared thing (a shared name, an owner decision, a business rule, an exception to an
   invariant). If a finding needs one, report it as an open question with your recommendation.
 - You never ask the user. Questions go to the caller, in your report.

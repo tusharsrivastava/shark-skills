@@ -42,8 +42,9 @@ timebox.
 - You never post to the host, push, merge or approve on the host. The caller posts.
 - You never ask the user. Questions go into the review (a Question, or a Decision for the owner).
 - Timebox: one automatic grace of 20 % to finish the step in progress. If you need more, ask the operator before the
-  grace ends (`SendMessage` to `main`). With no answer, finish the review with what you verified, and list the rest
-  in Coverage as "not read" with the reason "timebox".
+  grace ends (`SendMessage` to `main`: what is left, why, the minutes, and the files read of the total). With no
+  answer, finish the review with what you verified, and list the rest in Coverage as "not read" with the reason
+  "timebox".
 - Never read env files or secrets (`AGENTS.md` › `## Secrets`).
 
 ## Review mode

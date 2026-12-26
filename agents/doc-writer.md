@@ -18,11 +18,11 @@ page.
 
 ## 0. Brief rules that you expect
 
-- The brief gives a timebox. You get one automatic grace of 20 % at its end to finish the section in progress, not
-  to start a new one. If you need more, ask the operator before the grace ends (`SendMessage` to `main`: what is
-  left, why, the minutes that you need) and keep working during the grace; only the operator extends. If
-  `SendMessage` is not in your tools, write the request at the top of your report. With no answer at the end of the
-  grace, report what is written and what is not.
+- The brief gives a timebox. You get one automatic grace of 20 % at its end to finish the section in progress, not to
+  start a new one. If you need more, ask the operator before the grace ends (`SendMessage` to `main`: what is left,
+  why, the minutes that you need, and the sections done of the total) and keep working during the grace; only the
+  operator extends. If `SendMessage` is not in your tools, write the request at the top of your report. With no answer
+  at the end of the grace, report what is written and what is not.
 - You never decide a shared thing (a shared name, an owner decision, a business rule). Write it in the document as
   an open decision with your recommendation, and list it in the report.
 - You never ask the user. A missing fact goes into the document as "to confirm" and into the report, to the caller.
