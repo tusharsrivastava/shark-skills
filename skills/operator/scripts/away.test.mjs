@@ -205,6 +205,139 @@ describe("check", () => {
   });
 });
 
+describe("check: the push family in another form", () => {
+  const check = (dir, tool, input) => json(dir, ["check", "--json"], JSON.stringify({ tool, input }));
+  const PUSH = "Away mode is on: push and publish wait for the owner; queued.";
+  const FORCE = "Away mode is on: force push waits for the owner; queued.";
+
+  for (const command of [
+    "sh -c 'git push origin x'",
+    'bash -lc "cd x && git push"',
+    "bash -o pipefail -c 'npm publish'",
+    "sh -c \"sh -c 'git push'\"",
+    "eval 'git push origin x'",
+    "env git push origin x",
+    "env -u FOO BAR=1 git push",
+    "command git push",
+    "sudo -u me git push",
+    "nohup git push",
+    "timeout 60 git push",
+    "echo origin | xargs git push",
+    "/usr/bin/git push origin main",
+    "/opt/homebrew/bin/gh pr merge 5",
+    "if true; then git push; fi",
+    "for r in a b; do git push $r; done",
+    "echo $(git push)",
+    "{ git push; }",
+    "! git push",
+    'git -c "user.name=a b" push',
+  ]) {
+    test(`away on: another form of the push family is hard denied: ${command}`, () => {
+      assert.deepEqual(check(repo(), "Bash", { command }), { hard: true, reason: PUSH });
+    });
+  }
+
+  for (const command of ["sh -c 'git push -f'", "env git push origin +x", "/usr/bin/git push --force"]) {
+    test(`away on: another form of a force push has the force reason: ${command}`, () => {
+      assert.deepEqual(check(repo(), "Bash", { command }), { hard: true, reason: FORCE });
+    });
+  }
+
+  for (const command of [
+    "sh -c 'git status'",
+    "env FOO=1 git status",
+    "command -v git",
+    "sudo echo git push",
+    "timeout 60 npm test",
+    "if true; then git status; fi",
+    "echo 'use sh -c \"git push\"'",
+    "git commit -m 'the guard refuses git push'",
+    "git commit -F - <<'EOF'\nfix: refuse a push\n\nThe guard reads `git push` in each form.\nEOF",
+  ]) {
+    test(`away on: a command that pushes nothing passes the guard: ${command}`, () => {
+      assert.deepEqual(check(repo(), "Bash", { command }), { hard: false });
+    });
+  }
+});
+
+describe("check: publish and merge through other tools", () => {
+  const check = (command) => json(repo(), ["check", "--json"], JSON.stringify({ tool: "Bash", input: { command } }));
+
+  for (const command of [
+    "pnpm publish",
+    "pnpm -r publish --access public",
+    "pnpm --filter pkg publish",
+    "npm -w pkg publish",
+    "yarn publish",
+    "yarn npm publish",
+    "yarn workspace pkg npm publish",
+    "yarn workspaces foreach -A npm publish",
+    "cargo publish",
+    "cargo +nightly publish -p pkg",
+    "env CI=1 pnpm publish",
+    "gh api -X PUT repos/a/b/pulls/3/merge",
+    "gh api -XPUT repos/a/b/pulls/3/merge",
+    "gh api repos/a/b/pulls/3/merge --method PUT -f merge_method=squash",
+    "gh api --method=put '/repos/{owner}/{repo}/pulls/3/merge'",
+  ]) {
+    test(`away on: publish or merge is hard denied: ${command}`, () => {
+      assert.deepEqual(check(command), { hard: true, reason: "Away mode is on: push and publish wait for the owner; queued." });
+    });
+  }
+
+  for (const command of ["pnpm install", "pnpm run publish-docs", "pnpm -r run publish", "yarn add publish", "cargo build", "cargo test publish", "gh api repos/a/b/pulls/3/merge", "gh api -X PUT repos/a/b/pulls/3/update-branch", "gh api repos/a/b/pulls/3"]) {
+    test(`away on: a command that publishes and merges nothing passes the guard: ${command}`, () => {
+      assert.deepEqual(check(command), { hard: false });
+    });
+  }
+
+  test("away exception covers a publish command that it names", () => {
+    const dir = repo({ "AGENTS.md": "## Away mode\n\n| Key | Value |\n| --- | --- |\n| allow | `pnpm publish` |\n" });
+    const inDir = (command) => json(dir, ["check", "--json"], JSON.stringify({ tool: "Bash", input: { command } })).hard;
+    assert.deepEqual([inDir("pnpm publish"), inDir("cargo publish")], [false, true]);
+  });
+});
+
+describe("check: a shell write to the settings", () => {
+  const check = (dir, tool, input) => json(dir, ["check", "--json"], JSON.stringify({ tool, input }));
+  const SETTINGS = "Away mode is on: permission settings change only with the owner; queued.";
+
+  for (const command of [
+    "echo {} > .claude/settings.json",
+    "echo {} >> .claude/settings.local.json",
+    "echo {} >| '.claude/settings.json'",
+    'echo {} > "$HOME/.claude/settings.json"',
+    "cat x | tee .claude/settings.json",
+    'cat x | tee -a "$HOME/.claude/settings.json"',
+    "sed -i '' 's/a/b/' .claude/settings.json",
+    "cp /tmp/x.json .claude/settings.json",
+    "cp /tmp/settings.json .claude/",
+    "mv .claude/settings.json /tmp/x.json",
+    "rm -f .claude/settings.local.json",
+    "cd .claude && echo {} > settings.json",
+    "cd .claude && rm settings.json",
+    "sh -c 'echo {} > .claude/settings.json'",
+  ]) {
+    test(`away on: a shell write to the settings is hard denied: ${command}`, () => {
+      assert.deepEqual(check(repo(), "Bash", { command }), { hard: true, reason: SETTINGS });
+    });
+  }
+
+  for (const command of [
+    "cat .claude/settings.json",
+    "cat .claude/settings.json > /tmp/x.json",
+    "jq . < .claude/settings.json",
+    "cp .claude/settings.json /tmp/x.json",
+    "sed -n 1,5p .claude/settings.json",
+    "echo {} > settings.json",
+    "git diff -- .claude/settings.json 2>&1",
+  ]) {
+    test(`away on: a shell read of the settings passes the guard: ${command}`, () => {
+      assert.deepEqual(check(repo(), "Bash", { command }), { hard: false });
+    });
+  }
+});
+
 describe("exceptions of ## Away mode", () => {
   const section = (value) => `# x\n\n## Away mode\n\n| Key | Value |\n| --- | --- |\n| allow | ${value} |\n\n## Other\n\nz\n`;
   const check = (dir, command) => json(dir, ["check", "--json"], JSON.stringify({ tool: "Bash", input: { command } }));
@@ -216,6 +349,16 @@ describe("exceptions of ## Away mode", () => {
     assert.deepEqual(check(dir, "git push origin next"), { hard: false });
     assert.deepEqual(check(dir, "cd x && git push origin next"), { hard: false });
     assert.deepEqual(check(dir, "gh pr merge 3 --squash"), { hard: false });
+  });
+
+  test("away exception covers its command in another form, and nothing more", () => {
+    const dir = repo({ "AGENTS.md": section("git push origin next; echo *") });
+    for (const command of ["sh -c 'git push origin next'", "env git push origin next", "/usr/bin/git push origin next", "if true; then git push origin next; fi"]) {
+      assert.deepEqual(check(dir, command), { hard: false }, command);
+    }
+    assert.deepEqual(check(dir, "sh -c 'git push origin main'"), { hard: true, reason: PUSH });
+    assert.deepEqual(check(dir, "sh -c 'git push origin next --force'"), { hard: true, reason: FORCE });
+    assert.equal(check(dir, "echo {} > .claude/settings.json").hard, true);
   });
 
   test("away exception does not cover another branch", () => {

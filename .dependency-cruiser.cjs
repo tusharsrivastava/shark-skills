@@ -15,6 +15,7 @@ const SHARED = [
   "^skills/code-health/scripts/project\\.mjs$",
   "^skills/code-health/scripts/junit\\.mjs$",
   "^skills/code-health/scripts/main\\.mjs$",
+  "^skills/code-health/scripts/shell\\.mjs$",
   "^skills/solution-spec/scripts/spec-check\\.mjs$",
   "^skills/commit-blocks/scripts/split-check\\.mjs$",
 ].join("|");

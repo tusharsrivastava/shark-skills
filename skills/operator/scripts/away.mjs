@@ -25,6 +25,7 @@ import { homedir, tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { findRoot, findWorkspace, hasPlaceholder, keyValueRows, localFileOf, projectSection, projectText, repositories, unquote } from "../../code-health/scripts/project.mjs";
 import { isMain } from "../../code-health/scripts/main.mjs";
+import { commandsOf, lineOf, writesOf } from "./away-commands.mjs";
 
 export const AWAY_DIR = ".shark/local/away";
 export const PREFIX = "Away mode is on: ";
@@ -45,7 +46,19 @@ export const REASONS = {
 
 const PREFIX_WORDS = /^(?:\w+=\S*\s+|sudo\s+)*/;
 const GIT_OPTIONS = String.raw`(?:-\S+\s+(?:[^\s-]\S*\s+)?)*`;
-const PUSH_FAMILY = new RegExp(`^(?:git\\s+${GIT_OPTIONS}push\\b|gh\\s+pr\\s+merge\\b|gh\\s+release\\s+create\\b|npm\\s+publish\\b)`);
+const PACKAGE_OPTIONS = String.raw`(?:-\S+\s+(?:(?!run\s)[^\s-]\S*\s+)?)*`;
+const PUSH_FAMILY = new RegExp(
+  `^(?:${[
+    `git\\s+${GIT_OPTIONS}push`,
+    String.raw`gh\s+pr\s+merge`,
+    String.raw`gh\s+release\s+create`,
+    String.raw`gh\s+api\s(?=.*\s?(?:-X|--method)[\s=]*["']?put\b).*\bpulls/[^/\s]+/merge`,
+    `p?npm\\s+${PACKAGE_OPTIONS}publish`,
+    `yarn\\s+(?:workspace\\s+\\S+\\s+|workspaces\\s+foreach\\s+)?${PACKAGE_OPTIONS}(?:npm\\s+)?publish`,
+    `cargo\\s+(?:\\+\\S+\\s+)?${PACKAGE_OPTIONS}publish`,
+  ].join("|")})(?![\\w-])`,
+  "i",
+);
 const FORCE_PUSH = /\s(?:-f|--force(?:-with-lease)?(?:=\S*)?|\+\S+)(?=\s|$)/;
 const FILE_TOOLS = { Edit: "file_path", MultiEdit: "file_path", Write: "file_path", NotebookEdit: "notebook_path" };
 const SETTINGS_FILES = ["settings.json", "settings.local.json"];
@@ -160,18 +173,21 @@ const matchesPattern = (words, pattern) => {
 export function checkCall({ tool, input }, { home = homedir(), allow = [] } = {}) {
   if (tool === "AskUserQuestion") return { hard: true, reason: REASONS.ask };
   if (tool === "ExitPlanMode") return { hard: true, reason: REASONS.plan };
-  if (tool === "Bash") return checkCommand(String(input?.command ?? ""), allow);
+  if (tool === "Bash") return checkCommand(String(input?.command ?? ""), { home, allow });
   const path = input?.[FILE_TOOLS[tool]];
   if (typeof path === "string" && isSettingsFile(path, home)) return { hard: true, reason: REASONS.settings };
   return { hard: false };
 }
 
-function checkCommand(command, allow) {
-  const parts = command.split(/[;&|\n]+/).map((part) => part.replace(/^[\s(]+/, "").replace(PREFIX_WORDS, ""));
+function checkCommand(command, { home, allow }) {
+  const cwd = process.cwd();
+  const typed = command.split(/[;&|\n]+/).map((part) => part.replace(/^[\s(]+/, "").replace(PREFIX_WORDS, ""));
+  const parts = [...typed, ...commandsOf(command, cwd).map(({ words }) => lineOf(words))];
   const pushes = parts.filter((part) => PUSH_FAMILY.test(part));
   if (pushes.some((part) => /^git\b/.test(part) && FORCE_PUSH.test(part))) return { hard: true, reason: REASONS.force };
   const open = pushes.filter((part) => !allow.some((pattern) => matchesPattern(part.split(/\s+/), pattern)));
-  return open.length ? { hard: true, reason: REASONS.push } : { hard: false };
+  if (open.length) return { hard: true, reason: REASONS.push };
+  return writesOf(command, cwd).some((path) => isSettingsFile(path, home)) ? { hard: true, reason: REASONS.settings } : { hard: false };
 }
 
 function isSettingsFile(path, home) {

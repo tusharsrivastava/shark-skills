@@ -156,8 +156,8 @@ Examples (keep the ones that apply):
 
 ## Away mode
 
-> Optional. Away mode is on for one session (`away.mjs on`); another session of the repository is not away. While it is on, the shark away guard refuses `git push`, `gh pr merge`,
-> `gh release create` and `npm publish`. Name here the commands that stay allowed. Delete the section to keep the
+> Optional. Away mode is on for one session (`away.mjs on`); another session of the repository is not away. While it is on, the shark away guard refuses `git push`, `gh pr merge`
+> (also through `gh api`), `gh release create`, and the `publish` command of `npm`, `pnpm`, `yarn` and `cargo`. Name here the commands that stay allowed. Delete the section to keep the
 > full list. Force push, permission settings files, questions and plan approval never have an exception. A row in
 > `.shark/local/AGENTS.md` wins over this row.
 
