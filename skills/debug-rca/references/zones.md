@@ -52,7 +52,8 @@ a report with three or four symptoms.
 
 ## 3. The zone brief (the operator, step 3)
 
-Start all zones in one message, each a `shark:code-debugger` in the foreground. Give each zone its own tree, so that
+Start all zones in one message, each a `shark:code-debugger` in the background. Wait for the completion notice
+of every zone before the merge. Give each zone its own tree, so that
 test runs and test databases do not collide:
 
 ```bash
