@@ -69,7 +69,8 @@ A design fork (two sensible designs) gets the same interview, also in a fast ses
 6. **Gate.** Run the gate after the last change with the gate runner, in the background (or with a Bash timeout of 600000 ms): `gate:scoped <paths>`, or `gate:full` on the
    conditions of `## Test scope`. **Done when** it passes. Do not run the full gate again on a change that the
    scoped gate covers. A gate that can run longer than 10 minutes needs the owner's yes (`## Owner rules`).
-7. **Commit** through `shark:commit-blocks` when the gate passes. Do not ask first. Ask before a push.
+7. **Commit** through `shark:commit-blocks` when the gate passes. The yes of the user to the
+   spec (step 1) is the permission to commit: do not ask again. Ask before a push.
 8. **Finish each worktree** (`references/parallel-builds.md` §5). After the merge into the main branch, run
    `gate:full` once.
 
