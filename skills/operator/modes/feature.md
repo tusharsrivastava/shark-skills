@@ -30,6 +30,8 @@ Cover these items before you stop:
 
 A design fork (two sensible designs) gets the same interview, also in a fast session (operator §9).
 
+While away mode is on, do not ask: follow `references/orchestration.md` §12 for each question and for the yes to the spec.
+
 **Done when** you can write the spec below with no open question in it.
 
 ## Workflow

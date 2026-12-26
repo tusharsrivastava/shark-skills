@@ -21,7 +21,8 @@ Ask only for what the request does not give, in one message:
 - **Intent**: what the change is for, filled in from the pull request and the commits, for the owner to confirm
   (`/shark:review` step 1).
 
-**Done when** the user or the defaults set both items.
+**Done when** the user or the defaults set both items. While away mode is on, take the defaults and follow
+`references/orchestration.md` §12.
 
 ## Specialists, only where the diff goes
 

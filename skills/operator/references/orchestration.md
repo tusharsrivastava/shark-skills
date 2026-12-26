@@ -150,3 +150,16 @@ Details: [`agent-hygiene.md`](agent-hygiene.md). Pitfalls of lanes, test databas
 - Name each file that is changed but not committed.
 - Name each background agent that still runs, with its timebox.
 - Record state that the code and the commits do not hold in the handoff file (`shark:handoff`).
+
+## 12. While away mode is on
+
+`away.mjs status` (operator §11) tells you if away mode is on. The owner cannot answer, so a question in your text
+stops the work, the same as a question tool. Never end a turn to wait for an answer.
+
+- **A question with a safe default** (an interview question, the yes to a spec, a missing intake item): take your
+  recommended answer, record it with `decisions.mjs ask --default` (shark:handoff, "The decisions store"), and continue.
+- **An ask-first case** (operator §9 and `## Owner rules`): record it with `decisions.mjs ask`, without `--default`. Do
+  not build the part that depends on it. Continue with the other parts.
+- **A commit** needs a spec that the owner approved. Leave work on a spec that you took by default uncommitted, and
+  name its files in the report.
+- **Each part that is left waits for an open question:** end the turn with the report and the list of the open questions.

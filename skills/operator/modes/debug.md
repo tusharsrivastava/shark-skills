@@ -21,7 +21,8 @@ The reporter knows the answers already. Ask for all missing items in one message
 - **What makes it stop**, if anything: a restart, a retry, time.
 
 A failing test or a stack trace answers most of these items. Ask only for what it does not answer. **Done when**
-`shark:code-debugger` can write a reproduction from what you have.
+`shark:code-debugger` can write a reproduction from what you have. While away mode is on, do not ask: follow
+`references/orchestration.md` §12.
 
 ## Workflow
 
