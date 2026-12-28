@@ -34,7 +34,7 @@ Timebox: <N> minutes, from <hh:mm> to <hh:mm>. At the timebox you get one automa
   progress or "still waiting" message. Wait on completion notices, never in a sleep loop. With no answer at the end of the grace, commit what is green and report the rest.
 Rules: Never ask the user. Record each decision in the report with its reason.
   Never read env or secret files (AGENTS.md › Secrets).
-  Never `git stash`, `--no-verify`, a force push, or `git branch -D` (the lead may, after a `git cherry` check). Push only if this brief says so.
+  Never `git stash`, `--no-verify`, a force push, or `git branch -D` (the lead may, after the check of Working rules 4). Push only if this brief says so.
   Every wait loop has an end condition and a time limit. A fixed count comes from a script, never a guess; a wait
   with no fixed end gets a snooze (a check every n min). Stop your shells, monitors and wait loops before you report.
 Report: in ASD-STE100, outcome first, in this order:

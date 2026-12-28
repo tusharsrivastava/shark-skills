@@ -226,7 +226,7 @@ remove the worktree and drop its test databases.
 | Never `git stash`. | A stash in a shared tree takes the work of another agent. |
 | Never `--no-verify`. | The hooks are the gate. |
 | Never force push. | Other worktrees build on the shared branch. |
-| `git branch -d`. Use `-D` only when `git cherry <target> <branch>` prints no `+` line. | `-d` refuses a branch that is not merged. A branch that landed by cherry-pick or rebase is not merged for git, but `git cherry` shows that each of its commits is on the target. |
+| `git branch -d`. Use `-D` only when `git cherry <target> <branch>` prints no `+` line and `git rev-list --merges <target>..<branch>` prints nothing. | `-d` refuses a branch that is not merged. A branch that landed by cherry-pick or rebase is not merged for git, but `git cherry` shows that each of its commits is on the target. It does not see an edit in a merge commit, so a branch with its own merge commit stays. |
 | `git worktree remove --force` only on a temporary worktree that you made in this run, or when the only extra files are known leftovers that the merge queue names. | `--force` deletes the work that is not committed in that worktree. |
 | Push only when the owner asks. | Push is an owner decision ("Owner rules"). |
 | Each commit passes the gate on its own. | `git bisect` stays reliable. |
