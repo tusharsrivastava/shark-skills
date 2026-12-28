@@ -96,6 +96,14 @@ describe("PreToolUse", () => {
     assert.equal(logLines(dir)[0].queued, true);
   });
 
+  test("the backup row lifts the hard deny for the push of a temp branch only", () => {
+    const dir = repo();
+    writeFileSync(join(dir, "AGENTS.md"), "## Away mode\n\n| Key | Value |\n| --- | --- |\n| backup | `origin` |\n");
+    const ok = pre(dir, "Bash", { command: "git push -u origin temp/D-20261225-0836" });
+    assert.deepEqual([ok.status, ok.out], [0, ""]);
+    assert.equal(pre(dir, "Bash", { command: "git push origin next" }).json.hookSpecificOutput.permissionDecision, "deny");
+  });
+
   test("away on: plain command passes the guard", () => {
     const dir = repo();
     const r = pre(dir, "Bash", { command: "git status" });

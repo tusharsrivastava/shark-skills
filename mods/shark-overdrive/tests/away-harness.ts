@@ -23,7 +23,7 @@ export type Fake = ReturnType<typeof away>
  * `judge` answers each model call in turn; `isOn` is the away state the kit reports; `core` is the verdict beneath the mod.
  */
 export function away(on: Use, judge: (n: number) => Reply, isOn = true, core: 'ask' | 'allow' | 'deny' = 'ask') {
-  const state = { isOn, isOldKit: false }
+  const state = { isOn, isOldKit: false, notice: '' }
   const runs: { args: string[]; session?: string; stdin?: string }[] = []
   const entries: Record<string, unknown>[] = []
   const prompts: string[] = []
@@ -52,7 +52,7 @@ export function away(on: Use, judge: (n: number) => Reply, isOn = true, core: 'a
     status: () => JSON.stringify(state.isOn ? { on: true, since: SINCE, counts: COUNTS } : { on: false, counts: COUNTS }),
     context: () => JSON.stringify(CONTEXT),
     log: stdin => (entries.push(JSON.parse(stdin ?? '{}') as Record<string, unknown>), ''),
-    on: () => ((state.isOn = true), JSON.stringify({ on: true, since: SINCE })),
+    on: () => ((state.isOn = true), JSON.stringify({ on: true, since: SINCE, ...(state.notice === '' ? {} : { notice: state.notice }) })),
     off: (_stdin, args = []) => ((state.isOn = false), args.includes('--json') && !state.isOldKit ? JSON.stringify({ ...OFF_REPORT, digest: '# Away mode digest\n\nallow 2' }) : '# Away mode digest\n\nallow 2'),
   }
   on('process.run', (_, e) => {

@@ -160,6 +160,30 @@ stops the work, the same as a question tool. Never end a turn to wait for an ans
   recommended answer, record it with `decisions.mjs ask --default` (shark:handoff, "The decisions store"), and continue.
 - **An ask-first case** (operator §9 and `## Owner rules`): record it with `decisions.mjs ask`, without `--default`. Do
   not build the part that depends on it. Continue with the other parts.
-- **A commit** needs a spec that the owner approved. Leave work on a spec that you took by default uncommitted, and
-  name its files in the report.
-- **Each part that is left waits for an open question:** end the turn with the report and the list of the open questions.
+- **Work on a spec that you took by default** goes to its own branch `temp/<decision id>`, with the id that
+  `decisions.mjs ask --default` printed. Make the branch before the build (`git switch -c`; in a worktree when the tree
+  holds other changes). Commit there after a green gate (`shark:commit-blocks`). Never put it on another branch.
+- **The backup push:** when `away.mjs on` gave a remote in `backup`, push after each commit with
+  `git push <remote> temp/<decision id>`, as its own command. The row is the owner's yes to this push only. With no
+  remote, keep the commits local.
+- **Each part that is left waits for an open question:** end the turn with the report, the list of the open questions and
+  each `temp/` branch, with its remote or "local only".
+
+When you turn away mode on, give the user the `notice` of its answer: it tells if the backup push is on, and how to turn
+it on.
+
+### The cleanup, when the owner is back
+
+List the `temp/` branches, local and remote (`git fetch`, then `git branch -a --list '*temp/D-*'`), and ask the owner about the
+spec of each one. Never delete one while away mode is on, or because of its age.
+
+- **The owner approves the spec:** land the commits on the target branch. When the target has a remote, push it first,
+  with the owner's yes. Then delete the temp branch, local and remote, when one of these checks proves that the work landed:
+  1. `git merge-base --is-ancestor <temp branch> <target>` exits 0.
+  2. `git rev-list --merges <target>..<temp branch>` prints nothing, and `git cherry <target> <temp branch>` prints no
+     `+` line. `git cherry` does not see an edit in a merge commit, so it proves nothing when the branch has one.
+
+  Run the check on the local and on the remote temp branch. With no proof (for example after a squash merge), keep the
+  branch and ask.
+- **The owner rejects the spec:** say that the delete removes the only copy, and delete after a yes.
+- **No answer:** keep the branch, and name it in the report.

@@ -224,5 +224,6 @@ you cannot trust.
    files in `AGENTS.md`, section `## Secrets`, and the build output are ignored on purpose.
 8. **Never `git stash`, never `--no-verify`, never a force push.** Use a temporary worktree or a scratch copy.
 9. **Do not commit unless the user asked.** A yes to a feature spec (operator, feature mode) is that request, for the
-   work of the spec. The split and the messages are the work. The user decides when
+   work of the spec. In away mode, work on a spec taken by default goes only to its `temp/` branch (operator
+   `references/orchestration.md` §12). The split and the messages are the work. The user decides when
    `git commit` runs, unless they said otherwise. Push only when the user asks.

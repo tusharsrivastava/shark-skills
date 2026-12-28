@@ -539,3 +539,84 @@ describe("context", () => {
     assert.equal(c.invariants, "");
   });
 });
+
+const awaySection = (...rows) => ({ "AGENTS.md": `## Away mode\n\n| Key | Value |\n| --- | --- |\n${rows.map(([key, value]) => `| \`${key}\` | \`${value}\` |\n`).join("")}` });
+
+describe("check: the backup push of a temp branch", () => {
+  const PUSH = { hard: true, reason: "Away mode is on: push and publish wait for the owner; queued." };
+  const FORCE = { hard: true, reason: "Away mode is on: force push waits for the owner; queued." };
+  const check = (rows, command) => json(repo(awaySection(...rows)), ["check", "--json"], JSON.stringify({ tool: "Bash", input: { command } }));
+  const BACKUP = [["backup", "origin"]];
+
+  for (const command of [
+    "git push origin temp/D-20261225-0836",
+    "git push -u origin temp/D-20261225-0836",
+    "git push --set-upstream origin temp/D-20261225-0836",
+    "git push origin temp/D-20261225-0836 2>&1 | tail -3",
+    "git status && git push origin temp/D-20261225-0836",
+  ]) {
+    test(`with a backup row it passes: ${command}`, () => assert.deepEqual(check(BACKUP, command), { hard: false }));
+    test(`with no backup row it is refused: ${command}`, () => assert.deepEqual(check([["allow", "gh pr create"]], command), PUSH));
+  }
+
+  for (const command of [
+    "git push",
+    "git push origin next",
+    "git push origin temp/D-20261225-0836 main",
+    "git push origin temp/D-20261225-0836:main",
+    "git push origin main:temp/D-20261225-0836",
+    "git push origin temp/other",
+    "git push origin temp/D-20261225-0836x",
+    "git push upstream temp/D-20261225-0836",
+    "git push origin --delete temp/D-20261225-0836",
+    "git push -d origin temp/D-20261225-0836",
+    "git push origin :temp/D-20261225-0836",
+    "git push --all origin temp/D-20261225-0836",
+    "git push --no-verify origin temp/D-20261225-0836",
+    "git push origin temp/D-20261225-0836 && git push origin main",
+    "git push origin temp/D-20261225-0836 $EXTRA",
+  ]) {
+    test(`another push stays refused: ${command}`, () => assert.deepEqual(check(BACKUP, command), PUSH));
+  }
+
+  for (const command of ["git push -f origin temp/D-20261225-0836", "git push origin +temp/D-20261225-0836", "git push --force-with-lease origin temp/D-20261225-0836"]) {
+    test(`a force push stays refused: ${command}`, () => assert.deepEqual(check(BACKUP, command), FORCE));
+  }
+
+  for (const value of ["none", "<a git remote, or none>", "origin main", "--all"]) {
+    test(`a backup value that is no remote name turns nothing on: ${value}`, () => {
+      assert.deepEqual(check([["backup", value]], "git push origin temp/D-20261225-0836"), PUSH);
+    });
+  }
+
+  test("the judge reads the backup push as allowed", () => {
+    assert.deepEqual(json(repo(awaySection(["allow", "gh pr create"], ["backup", "origin"])), ["context", "--json"]).allow, ["gh pr create", "git push origin temp/<decision id>"]);
+  });
+
+  test("the local row wins", () => {
+    const dir = repo({ ...awaySection(["backup", "origin"]), ".shark/local/AGENTS.md": awaySection(["backup", "none"])["AGENTS.md"] });
+    assert.deepEqual(json(dir, ["check", "--json"], JSON.stringify({ tool: "Bash", input: { command: "git push origin temp/D-20261225-0836" } })), PUSH);
+  });
+});
+
+describe("on: the user learns about the backup push", () => {
+  test("off: the answer names the feature, the row and the public risk", () => {
+    const { on, backup, notice } = json(repo(), ["on"]);
+    assert.deepEqual([on, backup], [true, null]);
+    assert.match(notice, /backup push is off/i);
+    assert.match(notice, /`backup` row of `## Away mode`/);
+    assert.match(notice, /public/);
+  });
+
+  test("on: the answer names the remote", () => {
+    const { backup, notice } = json(repo(awaySection(["backup", "origin"])), ["on"]);
+    assert.equal(backup, "origin");
+    assert.match(notice, /temp\/<decision id>.*origin/);
+  });
+
+  test("the notice is not in the state file", () => {
+    const dir = repo();
+    json(dir, ["on"]);
+    assert.deepEqual(Object.keys(JSON.parse(readFileSync(join(dir, ".shark/local/away/S1.json"), "utf8"))), ["on", "since"]);
+  });
+});

@@ -161,6 +161,13 @@
     "text": "Away mode records the period and prepares a digest. Review it when you return to understand what happened."
   },
   {
+    "id": "shark.c12",
+    "category": "guards",
+    "priority": 1,
+    "cooldownSessions": 0,
+    "text": "Worried about losing away-mode work in a crash? Set a git remote in the `backup` row of `## Away mode`, and Shark pushes it to a `temp/` branch."
+  },
+  {
     "id": "shark.c09",
     "category": "guards",
     "priority": 1,

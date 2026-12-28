@@ -158,18 +158,21 @@ Examples (keep the ones that apply):
 
 > Optional. Away mode is on for one session (`away.mjs on`); another session of the repository is not away. While it is on, the shark away guard refuses `git push`, `gh pr merge`
 > (also through `gh api`), `gh release create`, and the `publish` command of `npm`, `pnpm`, `yarn` and `cargo`. Name here the commands that stay allowed. Delete the section to keep the
-> full list. Force push, permission settings files, questions and plan approval never have an exception. A row in
+> full list. With a git remote in `backup`, a session can push work on a spec that you did not approve to a `temp/<decision id>` branch,
+> so the work survives a crash. On a public repository, everyone can read it. Force push, permission settings files, questions and plan approval never have an exception. A row in
 > `.shark/local/AGENTS.md` wins over this row.
 
 | Key | Value |
 | --- | --- |
 | `allow` | `<command patterns split by ;>` |
+| `backup` | `<a git remote, or none>` |
 
 Example (`*` is one word; a pattern matches the start of a command, and the rest of the command may follow):
 
 | Key | Value |
 | --- | --- |
 | `allow` | `git push origin next; gh pr create` |
+| `backup` | `origin` |
 
 ## Session harness
 

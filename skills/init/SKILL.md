@@ -106,7 +106,7 @@ Read only the build and configuration files. Each value that you find is a sugge
 | Docs layout | The `docs/` tree, a decisions log, a handoff file |
 | Invariants | Do not guess. Suggest the template examples that fit the code (for example "Money" when the code has prices), and ask. |
 | Owner rules | Do not guess. Suggest the template defaults ("Push only when the owner asks", the 10-minute rule for long checks). |
-| Away mode | Do not guess. Ask which push or publish commands stay allowed while away mode is on, for example `git push origin next`. With no answer, keep the template placeholder: the away guard then refuses the full push family. |
+| Away mode | Do not guess. Ask which push or publish commands stay allowed while away mode is on, for example `git push origin next`. With no answer, keep the template placeholder: the away guard then refuses the full push family. Also explain the backup push and ask if the user wants it: work on a spec that the user did not approve goes to a `temp/<decision id>` branch on the remote, so it survives a crash; on a public repository, everyone can read it. Yes: write the remote in `backup`. No answer or no: write `none`. |
 | `analyze:file`, `analyze:full` | Take the rows that `doctor.mjs` gives (step 6). Keep existing analyzer rows. |
 | `analyze:diff` | `none`, unless the project has its own diff scanner. |
 | `arch:check` | The row that `doctor.mjs` gives when the project configures import-linter, dependency-cruiser or depguard. Else `none`. |

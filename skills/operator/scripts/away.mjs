@@ -4,7 +4,8 @@
 // these files. Away mode is for one session: state `.shark/local/away/<session>.json`, log
 // `.shark/local/away/<session>.log.jsonl` (append-only, gitignored). Another session of the same repository is not away.
 //
-//   away.mjs on [--until <ISO time>]   turn away mode on; print {"on":true,"since","until"?}
+//   away.mjs on [--until <ISO time>]   turn away mode on; print {"on":true,"since","until"?,"backup","notice"}: the remote
+//                                      of the backup push or null, and one text about it for the user
 //   away.mjs off [--json]              turn it off; print the Markdown digest of the period, or with --json
 //                                      {"since"?,"endedAt","counts","queued","escalated","digest"}
 //   away.mjs status [--json]           print {"on","since"?,"until"?,"counts":{allow,deny,reconsider,escalate,hard-deny,queued}}
@@ -60,6 +61,9 @@ const PUSH_FAMILY = new RegExp(
   "i",
 );
 const FORCE_PUSH = /\s(?:-f|--force(?:-with-lease)?(?:=\S*)?|\+\S+)(?=\s|$)/;
+const REMOTE_NAME = /^\w[\w.-]*$/;
+const TEMP_BRANCH = /^temp\/D-\d{8}-[0-9a-f]{4}$/;
+const REDIRECTS = /(?:\s+\d*>\S*)+\s*$/;
 const FILE_TOOLS = { Edit: "file_path", MultiEdit: "file_path", Write: "file_path", NotebookEdit: "notebook_path" };
 const SETTINGS_FILES = ["settings.json", "settings.local.json"];
 
@@ -147,6 +151,18 @@ export function turnOn(root, session, until, now = new Date()) {
   return state;
 }
 
+/** One value of `## Away mode`; "" for a missing row, `none` or a placeholder. A row of the local file wins. */
+function awayValue(root, key) {
+  let rows = {};
+  try {
+    rows = { ...keyValueRows(projectText(root), "Away mode"), ...keyValueRows(localFileOf(root)?.text ?? "", "Away mode") };
+  } catch (e) {
+    process.stderr.write(`shark away.rows_unreadable: ${root}: ${e.message}\n`);
+  }
+  const value = rows[key] ?? "";
+  return /^none$/i.test(value) || hasPlaceholder(value) ? "" : value;
+}
+
 /**
  * The command patterns of the owner's exceptions: the `allow` row of `## Away mode`. A row of the local file wins.
  *
@@ -154,38 +170,56 @@ export function turnOn(root, session, until, now = new Date()) {
  * @returns The patterns, in order. A missing section, a `none` value or a placeholder gives an empty list.
  */
 export function readAllow(root) {
-  let rows = {};
-  try {
-    rows = { ...keyValueRows(projectText(root), "Away mode"), ...keyValueRows(localFileOf(root)?.text ?? "", "Away mode") };
-  } catch (e) {
-    process.stderr.write(`shark away.rows_unreadable: ${root}: ${e.message}\n`);
-  }
-  const value = rows.allow ?? "";
-  return /^none$/i.test(value) || hasPlaceholder(value) ? [] : value.split(";").map((p) => unquote(p.trim())).filter(Boolean);
+  return awayValue(root, "allow").split(";").map((p) => unquote(p.trim())).filter(Boolean);
 }
+
+/**
+ * The remote that gets the backup push of a `temp/<decision id>` branch: the `backup` row of `## Away mode`.
+ *
+ * @param root - The project root.
+ * @returns The remote name, or null when the row is missing, `none`, a placeholder or no remote name.
+ */
+export function readBackup(root) {
+  const value = awayValue(root, "backup");
+  return REMOTE_NAME.test(value) ? value : null;
+}
+
+const backupNotice = (remote) =>
+  remote
+    ? `Backup push is on: work on a spec that you did not approve goes to a temp/<decision id> branch on ${remote}. You approve or reject it when you are back.`
+    : "Backup push is off: work on a spec that you did not approve stays in local commits on a temp/<decision id> branch, so a disk failure loses it. To turn the push on, write a git remote in the `backup` row of `## Away mode` in AGENTS.md. On a public repository, everyone can read the pushed work.";
 
 const matchesPattern = (words, pattern) => {
   const wanted = pattern.split(/\s+/);
   return words.length >= wanted.length && wanted.every((w, i) => w === "*" || w === words[i]);
 };
 
+/** Tells if a command pushes one temp branch to the backup remote under its own name, and nothing else. */
+function isBackupPush(command, remote) {
+  const [git, push, ...args] = command.replace(REDIRECTS, "").split(/\s+/);
+  const [target, branch, ...rest] = /^(?:-u|--set-upstream)$/.test(args[0]) ? args.slice(1) : args;
+  return git === "git" && push === "push" && target === remote && TEMP_BRANCH.test(branch) && rest.length === 0;
+}
+
 /** The decision of the hard-deny rules for one call: `{ hard: true, reason }` or `{ hard: false }`. */
-export function checkCall({ tool, input }, { home = homedir(), allow = [] } = {}) {
+export function checkCall({ tool, input }, options = {}) {
+  const rules = { home: homedir(), allow: [], backup: null, ...options };
   if (tool === "AskUserQuestion") return { hard: true, reason: REASONS.ask };
   if (tool === "ExitPlanMode") return { hard: true, reason: REASONS.plan };
-  if (tool === "Bash") return checkCommand(String(input?.command ?? ""), { home, allow });
+  if (tool === "Bash") return checkCommand(String(input?.command ?? ""), rules);
   const path = input?.[FILE_TOOLS[tool]];
-  if (typeof path === "string" && isSettingsFile(path, home)) return { hard: true, reason: REASONS.settings };
+  if (typeof path === "string" && isSettingsFile(path, rules.home)) return { hard: true, reason: REASONS.settings };
   return { hard: false };
 }
 
-function checkCommand(command, { home, allow }) {
+function checkCommand(command, { home, allow, backup }) {
   const cwd = process.cwd();
   const typed = command.split(/[;&|\n]+/).map((part) => part.replace(/^[\s(]+/, "").replace(PREFIX_WORDS, ""));
   const parts = [...typed, ...commandsOf(command, cwd).map(({ words }) => lineOf(words))];
   const pushes = parts.filter((part) => PUSH_FAMILY.test(part));
   if (pushes.some((part) => /^git\b/.test(part) && FORCE_PUSH.test(part))) return { hard: true, reason: REASONS.force };
-  const open = pushes.filter((part) => !allow.some((pattern) => matchesPattern(part.split(/\s+/), pattern)));
+  const isAllowed = (part) => (backup !== null && isBackupPush(part, backup)) || allow.some((pattern) => matchesPattern(part.split(/\s+/), pattern));
+  const open = pushes.filter((part) => !isAllowed(part));
   if (open.length) return { hard: true, reason: REASONS.push };
   return writesOf(command, cwd).some((path) => isSettingsFile(path, home)) ? { hard: true, reason: REASONS.settings } : { hard: false };
 }
@@ -326,13 +360,15 @@ function gitWorktrees(root) {
   }
 }
 
+const backupPatterns = (root) => [readBackup(root)].filter(Boolean).map((remote) => `git push ${remote} temp/<decision id>`);
+
 /** What the judge reads: the owner rules and invariants text of the project, and the folders that count as places. */
 export function contextOf(root, env = process.env) {
   const section = (name) => projectSection(root, name)?.text.trim() ?? "";
   const workspace = findWorkspace(root);
   const members = workspace ? repositories(projectText(workspace), workspace).map((r) => r.path) : [];
   const places = [root, ...gitWorktrees(root), ...members, ...(env.CLAUDE_SCRATCHPAD ? [env.CLAUDE_SCRATCHPAD] : []), tmpdir()];
-  return { ownerRules: section("Owner rules"), invariants: section("Invariants"), allow: readAllow(root), places: [...new Set(places.filter(isAbsolute))] };
+  return { ownerRules: section("Owner rules"), invariants: section("Invariants"), allow: [...readAllow(root), ...backupPatterns(root)], places: [...new Set(places.filter(isAbsolute))] };
 }
 
 function flag(args, name) {
@@ -363,7 +399,7 @@ export function run(args, root, env = process.env) {
   const json = (value) => `${JSON.stringify(value)}\n`;
   switch (command) {
     case "on":
-      return json(turnOn(root, session(), flag(rest, "--until")));
+      return json({ ...turnOn(root, session(), flag(rest, "--until")), backup: readBackup(root), notice: backupNotice(readBackup(root)) });
     case "off":
       return rest.includes("--json") ? json(turnOffReport(root, session())) : turnOff(root, session());
     case "status": {
@@ -372,7 +408,7 @@ export function run(args, root, env = process.env) {
     }
     case "check": {
       const call = parseStdin("check");
-      return json(checkCall({ tool: call?.tool, input: call?.input }, { allow: readAllow(root) }));
+      return json(checkCall({ tool: call?.tool, input: call?.input }, { allow: readAllow(root), backup: readBackup(root) }));
     }
     case "log":
       record(root, session(), parseStdin("log"));

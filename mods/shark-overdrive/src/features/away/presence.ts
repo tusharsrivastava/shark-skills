@@ -33,8 +33,8 @@ async function goAway($: Engine, kitArgs: string[]): Promise<PresenceChange> {
   if (out === null) return { isOk: false, text: `/${PRESENCE_COMMAND} away failed; see the debug log.` }
   await leaveStandby($)
   away.on = true
-  const since = (JSON.parse(out) as Partial<AwayStatus>).since
-  return { isOk: true, text: `Presence: away since ${since ?? 'now'}.` }
+  const { since, notice } = JSON.parse(out) as Partial<AwayStatus>
+  return { isOk: true, text: [`Presence: away since ${since ?? 'now'}.`, notice].filter(Boolean).join(' ') }
 }
 
 async function goHere($: Engine): Promise<PresenceChange> {

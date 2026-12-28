@@ -61,6 +61,13 @@ describe('presence command and status badge', () => {
     expect(fake.runs.some(run => run.args.join(' ') === 'on --until 2026-12-11T06:00:00Z')).toBe(true)
   })
 
+  test('D-20261228-0561 away shows the backup notice of the kit', async ($, on) => {
+    const fake = away(on, () => say('allow', 'ok'), false)
+    fake.state.notice = 'Backup push is off.'
+    await $.session.start(START)
+    expect((await $.command.run({ ...TYPED, args: 'away' })).text).toBe('Presence: away since 2026-12-10T20:00:00.000Z. Backup push is off.')
+  })
+
   test('B17 a wrong word gives the usage', async ($, on) => {
     const fake = away(on, () => say('allow', 'ok'), false)
     await $.session.start(START)

@@ -644,7 +644,7 @@ describe("tips --json", () => {
   test("each entry has the shape and the limits of a spinner tip, with a unique id", () => {
     const { code, entries } = tips();
     assert.equal(code, 0);
-    assert.equal(entries.length, 44);
+    assert.equal(entries.length, 45);
     for (const e of entries) {
       assert.match(e.id, /^shark\.[a-e]\d\d$/, e.id);
       assert.ok(e.text.length > 0 && e.text.length <= 500 && !/[\n\r\t\u001b]/.test(e.text), e.id);
@@ -670,7 +670,7 @@ describe("tips --json", () => {
   test("it works outside a git repository", () => {
     const dir = mkdtempSync(join(tmpdir(), "health-nogit-"));
     dirs.push(dir);
-    assert.equal(JSON.parse(spawnSync("node", [SCRIPT, "tips", "--json"], { cwd: dir, encoding: "utf8" }).stdout).entries.length, 44);
+    assert.equal(JSON.parse(spawnSync("node", [SCRIPT, "tips", "--json"], { cwd: dir, encoding: "utf8" }).stdout).entries.length, 45);
   });
 });
 
