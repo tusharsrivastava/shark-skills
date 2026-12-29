@@ -101,7 +101,7 @@
     "reader": {
       "type": "string",
       "title": "Document reader",
-      "description": "auto: typeset pictures in kitty and Ghostty (when Typst is installed), text elsewhere. typeset: pictures in any terminal; iTerm2 asks once to allow them (tick Remember my choice). text: always text.",
+      "description": "auto: typeset pictures in kitty and Ghostty (when Typst is installed), text elsewhere. typeset: pictures in any terminal except iTerm2, which cannot scroll them and gets text. text: always text.",
       "options": [
         "auto",
         "typeset",

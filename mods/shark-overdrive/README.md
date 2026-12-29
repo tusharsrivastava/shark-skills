@@ -68,7 +68,7 @@ Code does not read a mod's options from the project or local settings, so the pa
 | `icons` | `nerd` | `nerd` (a Nerd Font) or `plain`. |
 | `layout` | `auto` | `auto`, `compact`, `wide` or `mini`. |
 | `renderDiagrams` | on | Draws diagrams in replies. Off: the source shows as code. |
-| `reader` | `auto` | `auto` (pictures in kitty and Ghostty), `typeset` (pictures in any terminal) or `text`. |
+| `reader` | `auto` | `auto` (pictures in kitty and Ghostty), `typeset` (pictures in any terminal except iTerm2, which cannot scroll them and gets text) or `text`. |
 | `readerShowFiles` | on | "Show me X.md" opens X.md in the reader (inside the project or an added directory). |
 | `awayJudgeModel` | `opus` | The model that answers each permission prompt while away mode or standby is on (`/shark-presence away`, `/shark-presence standby`): a model alias such as `opus` or `sonnet`, or a full model ID. |
 | `music` | off | A lofi player under the SESSION rows of the board (needs `ffmpeg` and `ffplay` on `PATH`). Off: no player process starts and no `/shark-music` command exists. |

@@ -7,7 +7,7 @@ import { drawDoc } from '../../views/reader/doc'
 import { rowId, rowOf, splitBlocks } from '../../model/doc-parts'
 import { type Block, parseMarkdown } from '../../model/markdown'
 import { docPath, isMarkdown } from '../../model/path'
-import { picturesAllowed, type ReaderMode } from '../../model/pictures'
+import { isIterm, pagesAllowed, type ReaderMode, type Terminal } from '../../model/pictures'
 import { fitsDrawing, type PngInfo, type TypesetPart } from '../../model/png'
 import { imagesOf } from './images'
 import { readReading, updateReading } from './state'
@@ -101,12 +101,16 @@ async function showTool($: Engine, path: unknown) {
   return opened.ok ? { result: `${opened.text} It is open in the transcript; do not repeat it.` } : { deny: opened.text }
 }
 
-/** Tells whether pictures may go out in this terminal, by the reader setting. */
-async function picturesOut($: Engine): Promise<boolean> {
-  const program = (await $.env.get('TERM_PROGRAM')) ?? ''
-  const term = (await $.env.get('TERM')) ?? ''
-  return picturesAllowed(mode, program, term)
+async function terminalOf($: Engine): Promise<Terminal> {
+  return {
+    program: (await $.env.get('TERM_PROGRAM')) ?? '',
+    term: (await $.env.get('TERM')) ?? '',
+    lcTerminal: (await $.env.get('LC_TERMINAL')) ?? '',
+  }
 }
+
+/** Tells whether pictures may go out in this terminal, by the reader setting. */
+const picturesOut = async ($: Engine) => pagesAllowed(mode, await terminalOf($))
 
 type Pictures = { images: Record<string, PngInfo>; typeset: TypesetPart[] | null }
 
@@ -128,10 +132,7 @@ async function picturesOf($: Engine, doc: { path: string; file?: string }, block
 }
 
 async function itermNote($: Engine) {
-  const program = ((await $.env.get('TERM_PROGRAM')) ?? '').toLowerCase()
-  return mode === 'typeset' && program === 'iterm.app'
-    ? ' iTerm2 asks "Allow Terminal-Initiated Display?": tick Remember my choice, then press Yes, once.'
-    : ''
+  return mode === 'typeset' && isIterm(await terminalOf($)) ? ' It is drawn as text: iTerm2 cannot scroll page pictures.' : ''
 }
 
 /**

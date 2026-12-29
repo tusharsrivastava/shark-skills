@@ -6,7 +6,7 @@ const CHARS_PER_PAGE = 1800
 const PNG_HEAD = 'iVBORw0KGgoAAAANSUhEUgAABjAAAAPW'
 
 /** A session in a terminal with pictures: `source` is the document, and each Typst page or image is `pageBytes` long. */
-const session = (on: On, source: string, pageBytes: number) => {
+const session = (on: On, source: string, pageBytes: number, env: Record<string, string> = { TERM: 'xterm-kitty' }) => {
   const rows: string[] = []
   const logs: string[] = []
   const files = new Map<string, string>()
@@ -15,7 +15,7 @@ const session = (on: On, source: string, pageBytes: number) => {
   on('session.root', () => ({ value: '/w' }))
   on('session.cwd', () => ({ value: '/w' }))
   on('process.hookEnv', () => ({ value: {} }))
-  on('env.get', (_, e) => ({ value: e.name === 'TERM' ? 'xterm-kitty' : '/h' }))
+  on('env.get', (_, e) => ({ value: e.name in env ? env[e.name] : /TERM/.test(e.name) ? undefined : '/h' }) as never)
   on('ui.log', (_, e) => { logs.push(e.text); return { value: undefined } })
   on('state.get', (_, e) => ({ value: { value: state[e.key], version: 1 } }) as never)
   on('state.set', (_, e) => { state[e.key] = (e as { value: unknown }).value; return { value: { isSet: true, version: 2 } } as never })
@@ -86,5 +86,32 @@ describe('the picture limit of one drawing', () => {
     expect(row.images).toBe(0)
     expect(row.text).toContain('Paragraph 1')
     expect(logs.join('\n')).toContain('drawn as text')
+  })
+})
+
+// iTerm2 gets a whole page picture again on each scroll step, and shows a blank page while it is partly in view (measured 2026-12-29).
+describe('typeset in iTerm2', () => {
+  const TYPESET = { options: { reader: 'typeset' } }
+  const terminals: [string, Record<string, string>][] = [
+    ['iTerm2', { TERM: 'xterm-256color', TERM_PROGRAM: 'iTerm.app' }],
+    ['tmux inside iTerm2', { TERM: 'tmux-256color', TERM_PROGRAM: 'tmux', LC_TERMINAL: 'iTerm2' }],
+  ]
+  for (const [name, env] of terminals) {
+    test(`${name} gets one row of text, and the answer says why`, TYPESET, async ($, on) => {
+      const { rows } = session(on, long, 300_000, env)
+      const answer = await read($)
+      expect(rows.length).toBe(1)
+      const row = await drawn($, rows[0] ?? '')
+      expect(row.images).toBe(0)
+      expect(row.text).toContain('Paragraph 57')
+      expect(JSON.stringify(answer)).toContain('iTerm2 cannot scroll page pictures')
+    })
+  }
+
+  test('another terminal still gets the page pictures', TYPESET, async ($, on) => {
+    const { rows } = session(on, long, 300_000, { TERM: 'xterm-256color', TERM_PROGRAM: 'WezTerm' })
+    const answer = await read($)
+    expect((await drawn($, rows[0] ?? '')).images).toBeGreaterThan(0)
+    expect(JSON.stringify(answer)).not.toContain('iTerm2')
   })
 })
