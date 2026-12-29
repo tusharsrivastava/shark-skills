@@ -179,6 +179,8 @@ type DocView = {
   words: number
   images: Record<string, PngInfo>
   typeset: TypesetPart[] | null
+  part: number
+  parts: number
 }
 
 function typesetBody(c: Ctx, parts: TypesetPart[]): RenderChildren {
@@ -191,7 +193,8 @@ function typesetBody(c: Ctx, parts: TypesetPart[]): RenderChildren {
 }
 
 /**
- * Draws a document as one bordered transcript row. A `typeset` view draws page pictures, else the blocks as text.
+ * Draws one part of a document as a bordered transcript row; the first part has the section list.
+ * A `typeset` view draws page pictures, else the blocks as text.
  *
  * @param width - The drawing width in terminal columns.
  */
@@ -202,10 +205,10 @@ export function drawDoc(el: El, I: Icons, d: DocView, width: number): RenderElem
     <Box flexDirection="column" borderStyle="round" borderColor={GREEN} paddingX={1} marginY={1}>
       <Box flexDirection="row" justifyContent="space-between">
         <Text weight="bold" color={GREEN} wrap="truncate-end">{`${I.next} ${d.title !== '' ? d.title : d.path}`}</Text>
-        <Text dimColor>{`${d.sections.length} sections · ${d.words} words`}</Text>
+        <Text dimColor>{d.part === 0 ? `${d.sections.length} sections · ${d.words} words` : `part ${d.part + 1} of ${d.parts}`}</Text>
       </Box>
       <Text dimColor wrap="truncate-end">{d.path}</Text>
-      {contents(el, d.sections)}
+      {d.part === 0 ? contents(el, d.sections) : null}
       {rule(el, 'head-rule', width)}
       {d.typeset !== null
         ? typesetBody({ el, I, width, images: d.images }, d.typeset)

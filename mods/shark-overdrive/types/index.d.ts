@@ -94,7 +94,7 @@ export type Grades = {
 // The document reader: the files placed in the transcript, by row id, and the
 // one the review band works on.
 export type Reading = {
-  docs: Record<string, { path: string; source: string; file?: string }> // path: as typed; file: absolute (readings before 2026-11-29 have none)
+  docs: Record<string, { path: string; source: string; file?: string; parts?: number }> // path: as typed; file: absolute (readings before 2026-11-29 have none); parts: the transcript rows it takes, absent for one
   active: string | null // the row id of the open document
   selected: number // the section the band points at
 }

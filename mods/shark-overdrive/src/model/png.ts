@@ -27,4 +27,11 @@ export const pngSize = (bytes: number[]) => {
 export const rowsFor = (columns: number, info: { width: number; height: number }) =>
   Math.max(2, Math.min(255, Math.round((columns * info.height) / info.width / 2)))
 
+/** The most decoded picture bytes that the engine accepts in one drawing. It refuses the whole drawing above this. */
+export const MAX_DRAWING_BYTES = 2 * 1024 * 1024
+
+/** Tells whether the pictures fit in one drawing together. A picture that the terminal reads from a file counts as 0 bytes. */
+export const fitsDrawing = (sources: ImageSrc[]) =>
+  sources.reduce((sum, s) => sum + ('png' in s ? Math.ceil((s.png.length * 3) / 4) : 0), 0) <= MAX_DRAWING_BYTES
+
 export type TypesetPart = ({ kind: 'image' } & NonNullable<PngInfo>) | { kind: 'block'; block: Block }
