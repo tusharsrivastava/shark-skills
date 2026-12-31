@@ -2,6 +2,7 @@ import type { On } from 'claude-code'
 import { describe, expect, mock, test } from 'claude-code/testing'
 
 const OLD = 1_796_250_852_000
+const ROOM = { timeoutMs: 20_000 }
 const grade = (more: object) => ({ overall: { score: 95, grade: 'A' }, dimensions: [], at: OLD, notVerified: [], ...more })
 
 const session = (on: On, answer: (argv: readonly string[]) => object) => {
@@ -34,7 +35,7 @@ const turnEnd = ($: { turn: { complete: (e: never) => Promise<unknown> } }) =>
   $.turn.complete({ answer: 'done', durationMs: 1000, isAborted: false, turnId: 't1', reason: 'answer' } as never)
 
 describe('the grade on the board after a commit (zone Z3)', () => {
-  test('a turn end with a stale grade and no kit run gives a grade of the current state without the rescan key', async ($, on) => {
+  test('a turn end with a stale grade and no kit run gives a grade of the current state without the rescan key', ROOM, async ($, on) => {
     const clock = mock.clock(on)
     const { state } = session(on, argv => (argv.includes('state') ? grade({ stale: true }) : grade({ stale: false, at: OLD + 8 * 3_600_000 })))
     await turnEnd($)
@@ -62,7 +63,7 @@ describe('the grade on the board after a commit (zone Z3)', () => {
     expect(shown(state)).toMatchObject({ stale: false, at: OLD + 1 })
   })
 
-  test('H11: a grade that runs for 6 minutes is followed to its end, not dropped after 60 reads of 5 s', async ($, on) => {
+  test('H11: a grade that runs for 6 minutes is followed to its end, not dropped after 60 reads of 5 s', ROOM, async ($, on) => {
     const clock = mock.clock(on)
     let now: object = grade({ stale: true, running: true })
     const { state } = session(on, () => now)

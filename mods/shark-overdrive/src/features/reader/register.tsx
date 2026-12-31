@@ -2,11 +2,13 @@ import type { CommandRunInput, EngineInterface as Engine, On } from 'claude-code
 import { iconSet, type Icons } from '../../ui/icons'
 import { GREEN } from '../../ui/palette'
 import { type El, widthFor } from '../../ui/panel'
-import { typesetDoc } from './typeset-run'
+import { hasTypst, typesetDoc } from './typeset-run'
 import { drawDoc } from '../../views/reader/doc'
-import { parseMarkdown } from '../../model/markdown'
+import { rowId, rowOf, splitBlocks } from '../../model/doc-parts'
+import { type Block, parseMarkdown } from '../../model/markdown'
 import { docPath, isMarkdown } from '../../model/path'
-import { picturesAllowed, type ReaderMode } from '../../model/pictures'
+import { isIterm, pagesAllowed, type ReaderMode, type Terminal } from '../../model/pictures'
+import { fitsDrawing, type PngInfo, type TypesetPart } from '../../model/png'
 import { imagesOf } from './images'
 import { readReading, updateReading } from './state'
 
@@ -62,8 +64,9 @@ async function openFile($: Engine, arg: string): Promise<{ ok: boolean; text: st
   const source = await $.fs.read(path)
   if (source.length > MAX_CHARS) return { ok: false, text: `${arg} is over ${MAX_CHARS / 1000}k characters; open a smaller file.` }
   const id = `doc-${Date.now()}`
-  await updateReading($, r => ({ docs: { ...r.docs, [id]: { path: shown, source, file: path } }, active: id, selected: 0 }))
-  await $.ui.place({ id })
+  const parts = (await picturesOut($)) && (await hasTypst($)) ? splitBlocks(parseMarkdown(source).blocks).length : 1
+  await updateReading($, r => ({ docs: { ...r.docs, [id]: { path: shown, source, file: path, parts } }, active: id, selected: 0 }))
+  for (let part = 0; part < parts; part += 1) await $.ui.place({ id: rowId(id, part) })
   return { ok: true, text: `reading ${shown}. The band above the prompt picks a section; c starts a comment.${await itermNote($)}` }
 }
 
@@ -98,18 +101,38 @@ async function showTool($: Engine, path: unknown) {
   return opened.ok ? { result: `${opened.text} It is open in the transcript; do not repeat it.` } : { deny: opened.text }
 }
 
+async function terminalOf($: Engine): Promise<Terminal> {
+  return {
+    program: (await $.env.get('TERM_PROGRAM')) ?? '',
+    term: (await $.env.get('TERM')) ?? '',
+    lcTerminal: (await $.env.get('LC_TERMINAL')) ?? '',
+  }
+}
+
 /** Tells whether pictures may go out in this terminal, by the reader setting. */
-async function picturesOut($: Engine): Promise<boolean> {
-  const program = (await $.env.get('TERM_PROGRAM')) ?? ''
-  const term = (await $.env.get('TERM')) ?? ''
-  return picturesAllowed(mode, program, term)
+const picturesOut = async ($: Engine) => pagesAllowed(mode, await terminalOf($))
+
+type Pictures = { images: Record<string, PngInfo>; typeset: TypesetPart[] | null }
+
+/** Drops the pictures that do not fit in one drawing: first the typeset pages, then the images of the text view. */
+function fitPictures($: Engine, path: string, { images, typeset }: Pictures): Pictures {
+  if (typeset !== null && fitsDrawing(typeset.flatMap(p => (p.kind === 'image' ? [p.source] : [])))) return { images, typeset }
+  if (typeset !== null) $.ui.log(`shark-overdrive: the pages of ${path} are over the picture limit of one drawing; drawn as text`, { to: 'debug' })
+  if (fitsDrawing(Object.values(images).flatMap(info => (info === null ? [] : [info.source])))) return { images, typeset: null }
+  $.ui.log(`shark-overdrive: the images of ${path} are over the picture limit of one drawing; drawn as labels`, { to: 'debug' })
+  return { images: {}, typeset: null }
+}
+
+/** Reads the images of the blocks and typesets them, as far as the pictures fit in one drawing. */
+async function picturesOf($: Engine, doc: { path: string; file?: string }, blocks: Block[], width: number): Promise<Pictures> {
+  if (!(await picturesOut($))) return { images: {}, typeset: null }
+  const images = await imagesOf($, doc.file ?? docPath(doc.path, await $.session.root()), blocks)
+  const paths = Object.fromEntries(Object.entries(images).map(([src, info]) => [src, info?.path ?? null]))
+  return fitPictures($, doc.path, { images, typeset: await typesetDoc($, blocks, width, paths) })
 }
 
 async function itermNote($: Engine) {
-  const program = ((await $.env.get('TERM_PROGRAM')) ?? '').toLowerCase()
-  return mode === 'typeset' && program === 'iterm.app'
-    ? ' iTerm2 asks "Allow Terminal-Initiated Display?": tick Remember my choice, then press Yes, once.'
-    : ''
+  return mode === 'typeset' && isIterm(await terminalOf($)) ? ' It is drawn as text: iTerm2 cannot scroll page pictures.' : ''
 }
 
 /**
@@ -135,17 +158,17 @@ export const registerReader = (on: On, icons: string, readerMode: ReaderMode, sh
   )
 
   on('ui.render', { component: 'Placed' }, async ($, e, next) => {
-    if (e.props.plugin !== 'shark-overdrive' || !e.props.id.startsWith('doc-')) return next(e)
-    const doc = (await readReading($)).docs[e.props.id]
+    const row = rowOf(e.props.id)
+    if (e.props.plugin !== 'shark-overdrive' || row === null) return next(e)
+    const doc = (await readReading($)).docs[row.doc]
     if (doc === undefined) return next(e)
     const parsed = parseMarkdown(doc.source)
     const words = doc.source.split(/\s+/).filter(w => w !== '').length
-    const pictures = await picturesOut($)
-    const images = pictures ? await imagesOf($, doc.file ?? docPath(doc.path, await $.session.root()), parsed.blocks) : {}
+    const parts = doc.parts ?? 1
+    const blocks = parts > 1 ? (splitBlocks(parsed.blocks)[row.part] ?? []) : parsed.blocks
     const width = widthOf(e.viewport?.columns)
-    const paths = Object.fromEntries(Object.entries(images).map(([src, info]) => [src, info?.path ?? null]))
-    const typeset = pictures ? await typesetDoc($, parsed.blocks, width, paths) : null
-    const view = { path: doc.path, title: parsed.title, blocks: parsed.blocks, sections: parsed.sections, words, images, typeset }
+    const pictures = await picturesOf($, doc, blocks, width)
+    const view = { path: doc.path, title: parsed.title, blocks, sections: parsed.sections, words, part: row.part, parts, ...pictures }
     return drawDoc($.ui.resolve(e) as El, I, view, width)
   })
 

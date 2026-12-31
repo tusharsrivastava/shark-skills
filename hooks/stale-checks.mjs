@@ -14,6 +14,7 @@
  * - Open tasks (D-20261202-d19c): when a commit touches an open task of the task store (a path of the task covers a
  *   committed file, or its decision id is in the added lines) and the store is not in the commit, the first try is
  *   refused with the tasks; the same state again passes. It runs also with no code-health rows.
+ * - The same state: nothing new since a refusal at this HEAD. For tasks, only the files that touch them count.
  * - A commit of a part: the tests must have passed on the staged source itself (skills/commit-blocks verify-staged.mjs),
  *   not only on the working folder, which still holds the rest.
  * - A folder that the command does not give (`cd "$WT"`): each repository that the command can mean is checked, and the
@@ -97,8 +98,11 @@ const HEALTH = fileURLToPath(new URL("../skills/code-health/scripts/health.mjs",
 /** The key that the gate runner takes for a project: its first `gate:*` row that needs no values, else `test`. */
 const gateKeyOf = (project) => Object.entries(project.commands).find(([key, commands]) => key.startsWith("gate:") && !commands.some(hasPlaceholder))?.[0].slice("gate:".length) ?? "test";
 
+const hasScopedRow = (project) => Object.entries(project.commands).some(([key, commands]) => key.startsWith("gate:") && commands.some(hasPlaceholder));
+
 const todoOf = (project) => {
-  const run = `Run the gate: node "${HEALTH}" gate ${gateKeyOf(project)}`;
+  const scoped = hasScopedRow(project) ? `, or for a change in a part: node "${HEALTH}" gate scoped <the test paths of your change>` : "";
+  const run = `Run the gate: node "${HEALTH}" gate ${gateKeyOf(project)}${scoped}`;
   return {
     code: `no test run since the last edit. ${run}`,
     codeNoTest: `the last test run on this code ran no test. ${run}`,
@@ -118,9 +122,12 @@ function staleText({ isPart, ranNoTest, unread, notGate }, project) {
   return todoOf(project)[`${isPart ? "part" : "code"}${reason}`];
 }
 
-/** What the tests say about the commit: of the staged part, or of the whole folder when the command stages all of it. */
+/** The test answer for the code of the commit: of the staged part, or of the whole folder when the command stages all of it. */
+const commitTestAnswer = (h, project, staging) => (staging === "all" ? { ...h.testAnswer(project, "working"), isPart: false } : h.testAnswer(project, "staged"));
+
+/** What the tests say about the commit. */
 function testParts(h, project, staging) {
-  const answer = staging === "all" ? { ...h.testAnswer(project, "working"), isPart: false } : h.testAnswer(project, "staged");
+  const answer = commitTestAnswer(h, project, staging);
   const { state, isPart } = answer;
   if (state === "none") return { todo: [], open: [] };
   if (staging === "part") return { todo: [todoOf(project).unknown], open: [] };
@@ -171,11 +178,11 @@ function addedPaths({ args, dir }, root) {
   return named.map((word) => relative(root, resolve(here, word)));
 }
 
-/** What a commit command stages: "staged" (the index as it is), "all" (every changed source file) or "part" (not known). */
-function stagingOf(staging, root, isSource) {
+/** What a commit command stages: "staged" (the index as it is), "all" (every changed file that counts for the tests) or "part" (not known). */
+function stagingOf(staging, root, counts) {
   if (!staging.length) return "staged";
-  const untracked = untrackedPaths(root).filter(isSource);
-  const changed = [...changedPaths(root).filter(isSource), ...untracked];
+  const untracked = untrackedPaths(root).filter(counts);
+  const changed = [...changedPaths(root).filter(counts), ...untracked];
   const added = staging.filter(isAdd).map((step) => addedPaths(step, root));
   if (added.includes(null)) return "part";
   const rest = changed.filter((path) => !isAdded(path, added.flat()));
@@ -183,25 +190,56 @@ function stagingOf(staging, root, isSource) {
   return left.length ? "part" : "all";
 }
 
-/** Whether this state of the project is new here; it is remembered, so the second try of the same state is not new. */
-function isNewState(project, text) {
-  const file = join(project.gitDir, "shark-health", "commit-gate");
-  const sum = createHash("sha256").update(text).digest("hex");
+/** Each file that exists, with the hash of its content in the working folder. */
+function contentMarks(root, files) {
+  const here = files.filter((file) => existsSync(join(root, file))).slice(0, 200);
+  const hashes = here.length ? git(root, ["hash-object", "--", ...here]).split("\n") : [];
+  return here.map((file, i) => `${file} ${hashes[i]}`);
+}
+
+/** What the gate told at this HEAD, as hashes; nothing after another commit. */
+function toldMarks(file, head) {
   try {
-    if (readFileSync(file, "utf8") === sum) return false;
+    const [at, ...told] = readFileSync(file, "utf8").split("\n");
+    return at === head ? told : [];
   } catch {
-    // no state yet
+    return [];
   }
+}
+
+/**
+ * Whether one of the marks was not told at this HEAD; all are remembered. A try that brings nothing new is not new, also
+ * when the command has another form (`git add x && git commit`, then `git commit`).
+ */
+function isNewState(project, marks) {
+  const file = join(project.gitDir, "shark-health", "commit-gate");
+  const head = `HEAD ${git(project.root, ["rev-parse", "--verify", "-q", "HEAD"])}`;
+  const told = toldMarks(file, head);
+  const sums = marks.map((mark) => createHash("sha256").update(mark).digest("hex"));
+  if (sums.every((sum) => told.includes(sum))) return false;
   mkdirSync(dirname(file), { recursive: true });
-  writeFileSync(file, sum);
+  writeFileSync(file, [head, ...new Set([...told, ...sums])].join("\n"));
   return true;
 }
 
-/** What review and tests say about the source files of a commit; nothing when the project has no code-health rows. */
-function codeParts(h, project, staging, files, isOptedIn) {
-  if (!isOptedIn || !files.length) return { todo: [], open: [] };
-  const review = reviewParts(h, project, "commit", () => new Set(files));
-  const tests = testParts(h, project, stagingOf(staging, project.root, h.isSource));
+/**
+ * What review and tests say about a commit; nothing when the project has no code-health rows. The review reads its
+ * source files; the tests count each file that counts for them (D-20261216-1bbc), so a commit of only a .yaml file is
+ * tested too.
+ */
+/** A commit with no test input: only a red result on its code counts (D-20261216-8f21). */
+function redOnly(h, project, staging) {
+  const answer = staging === "part" ? null : commitTestAnswer(h, project, staging);
+  return answer?.state === "red" ? redParts(h, project, answer.isPart) : { todo: [], open: [] };
+}
+
+function codeParts(h, project, staging, all, isOptedIn) {
+  const counts = h.testInputOf(project.root);
+  const sources = all.filter(h.isSource);
+  if (!isOptedIn) return { todo: [], open: [] };
+  if (!all.some(counts)) return redOnly(h, project, stagingOf(staging, project.root, counts));
+  const review = sources.length ? reviewParts(h, project, "commit", () => new Set(sources)) : { todo: [], open: [] };
+  const tests = testParts(h, project, stagingOf(staging, project.root, counts));
   return { open: [...tests.open, ...review.open], todo: [...review.todo, ...tests.todo] };
 }
 
@@ -215,25 +253,60 @@ const addedText = (root, staging) =>
     .join("\n");
 
 /** The open tasks that a commit touches, when the task store is not in it (D-20261202-d19c). */
-function taskParts(h, project, staging, all) {
+function tasksOf(h, project, staging, all) {
   const { tasks } = h.readTasks(project.root);
-  if (!tasks.length || all.includes(h.TASKS_STORE)) return [];
-  const touched = h.touchedTasks(tasks, all, addedText(project.root, staging));
+  return !tasks.length || all.includes(h.TASKS_STORE) ? [] : h.touchedTasks(tasks, all, addedText(project.root, staging));
+}
+
+/** What the gate says about the touched tasks. */
+function taskParts(h, touched) {
   if (!touched.length) return [];
   const named = touched.map((t) => `${t.list} ${t.id} "${t.title}" (${t.why.slice(0, 3).join(", ")})`).join(", ");
   return [`it touches open tasks: ${named}. If it finishes one, close it (node "${TASKS}" close <id> --reason <why>) and stage ${h.TASKS_STORE}; if not, run the commit again`];
 }
 
-/** The answer before a commit, or null. A refusal for tasks only lets the same state pass the second time. */
-function commitAnswer(h, project, steps, dir, isOptedIn) {
+/** What a refusal tells: each text with all files of the commit, and each task with only the files that touch it. */
+function marksOf(root, { todo, all, touched }) {
+  const touching = [...new Set(touched.flatMap(({ why }) => why))];
+  return [...todo, ...touched.flatMap(({ id, why }) => why.map((what) => `${id} ${what}`)), ...contentMarks(root, todo.length ? all : touching)];
+}
+
+/** The task ids that the gate told in a session; they stay told after a commit. One line for each: `<session> <id>`. */
+const sessionFile = (project) => join(project.gitDir, "shark-health", "commit-gate-tasks");
+
+function toldInSession(project, session) {
+  try {
+    return readFileSync(sessionFile(project), "utf8").split("\n").filter((line) => line.startsWith(`${session} `)).map((line) => line.slice(session.length + 1));
+  } catch {
+    return [];
+  }
+}
+
+function rememberInSession(project, session, ids) {
+  if (!session || !ids.length) return;
+  const file = sessionFile(project);
+  const lines = existsSync(file) ? readFileSync(file, "utf8").split("\n").filter(Boolean) : [];
+  mkdirSync(dirname(file), { recursive: true });
+  writeFileSync(file, [...new Set([...lines, ...ids.map((id) => `${session} ${id}`)])].join("\n"));
+}
+
+/** The touched tasks that this session was not told about yet; all of them without a session. */
+const untoldTasks = (project, session, touched) => {
+  if (!session) return touched;
+  const told = toldInSession(project, session);
+  return touched.filter(({ id }) => !told.includes(id));
+};
+
+/** The answer before a commit, or null. A refusal for tasks only lets the same state pass the second time; in a session, a task that was told once is not told again. */
+function commitAnswer(h, project, steps, { dir, isOptedIn, session }) {
   const staging = stagingSteps(steps, { dir, root: project.root });
   const all = commitFiles(staging, project.root);
-  const { open, todo } = codeParts(h, project, staging, all.filter(h.isSource), isOptedIn);
-  const tasks = taskParts(h, project, staging, all);
-  if (!open.length && !todo.length && !tasks.length) return null;
-  const reason = [...open, ...todo, ...tasks, ...(isOptedIn ? dismissedNotes(h, project) : [])].join("; ");
-  const code = git(project.root, ["hash-object", "--", ...all.filter((f) => existsSync(join(project.root, f))).slice(0, 200)]);
-  const isNew = !open.length && isNewState(project, `${reason}\n${code}`);
+  const { open, todo } = codeParts(h, project, staging, all, isOptedIn);
+  const touched = tasksOf(h, project, staging, all);
+  if (!open.length && !todo.length && !untoldTasks(project, session, touched).length) return null;
+  const reason = [...open, ...todo, ...taskParts(h, touched), ...(isOptedIn ? dismissedNotes(h, project) : [])].join("; ");
+  const isNew = !open.length && isNewState(project, marksOf(project.root, { todo, all, touched }));
+  rememberInSession(project, session, touched.map(({ id }) => id));
   if (isNew) return { decision: "deny", reason };
   return open.length || todo.length ? { decision: "ask", reason } : null;
 }
@@ -251,11 +324,11 @@ function pushAnswer(h, project, steps, { dir, kind }) {
 const isChecked = (h, project) => isReviewed(h, project) && Boolean(project.gitDir);
 
 /** The answer for a checked step in a folder, or null. A step with a folder that is not known counts for this folder. */
-function answerIn({ h, steps }, kind, dir) {
+function answerIn({ h, steps, session }, kind, dir) {
   const project = h.loadProject(dir);
   if (!project.gitDir) return null;
   const here = steps.map((step) => (step.dir === null ? { ...step, dir } : step));
-  if (kind === "commit") return commitAnswer(h, project, here, dir, isChecked(h, project));
+  if (kind === "commit") return commitAnswer(h, project, here, { dir, isOptedIn: isChecked(h, project), session });
   return isChecked(h, project) ? pushAnswer(h, project, here, { dir, kind }) : null;
 }
 
@@ -322,7 +395,7 @@ export async function decide(input, { now = () => performance.now() } = {}) {
   const steps = gitStepsOf(shellSteps);
   const checked = checkedSteps(steps);
   if (!checked.length) return null;
-  const gate = { h: await import("../skills/code-health/scripts/health.mjs"), shellSteps, steps, cwd, isLate };
+  const gate = { h: await import("../skills/code-health/scripts/health.mjs"), shellSteps, steps, cwd, isLate, session: input.session_id };
   for (const step of checked) {
     const answer = answerFor(gate, step);
     if (answer) return answer;

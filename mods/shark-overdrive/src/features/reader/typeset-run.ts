@@ -22,7 +22,8 @@ async function findTypst($: Engine): Promise<{ bin: string; cache: string } | nu
   return null
 }
 
-async function hasTypst($: Engine) {
+/** Tells whether Typst runs on this machine. The lookup runs once for each module load. */
+export async function hasTypst($: Engine) {
   if (typst === undefined) typst = await findTypst($)
   return typst !== null
 }

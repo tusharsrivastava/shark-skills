@@ -26,7 +26,7 @@ one time and recommends to add the section here.
 | --- | --- | --- |
 | `setup` | `<command>` | Makes the environment from zero (dependencies, local services). |
 | `gate:fast` | `<command>` | Lint, types, unit tests, wiring smoke tests. At most 5 min. |
-| `gate:scoped <paths>` | `<command>` | `gate:fast` static checks plus the tests in `<paths>`. |
+| `gate:scoped <paths>` | `<command>` | `gate:fast` static checks plus the tests in `<paths>`. The command must contain the `<paths>` placeholder: the gate runner puts the paths there, and a row without it refuses paths. |
 | `gate:full` | `<command>` | All CI gates, integration tests included. |
 | `test <paths>` | `<command>` | Runs only the given test paths. |
 | `lint` | `<command>` | |
@@ -154,6 +154,26 @@ Examples (keep the ones that apply):
 | Deploy | `<who deploys, and the restart order>` |
 | Approvals | `<new permissions, new runtime dependencies, business-rule changes>` |
 
+## Away mode
+
+> Optional. Away mode is on for one session (`away.mjs on`); another session of the repository is not away. While it is on, the shark away guard refuses `git push`, `gh pr merge`
+> (also through `gh api`), `gh release create`, and the `publish` command of `npm`, `pnpm`, `yarn` and `cargo`. Name here the commands that stay allowed. Delete the section to keep the
+> full list. With a git remote in `backup`, a session can push work on a spec that you did not approve to a `temp/<decision id>` branch,
+> so the work survives a crash. On a public repository, everyone can read it. Force push, permission settings files, questions and plan approval never have an exception. A row in
+> `.shark/local/AGENTS.md` wins over this row.
+
+| Key | Value |
+| --- | --- |
+| `allow` | `<command patterns split by ;>` |
+| `backup` | `<a git remote, or none>` |
+
+Example (`*` is one word; a pattern matches the start of a command, and the rest of the command may follow):
+
+| Key | Value |
+| --- | --- |
+| `allow` | `git push origin next; gh pr create` |
+| `backup` | `origin` |
+
 ## Session harness
 
 > The one skill that runs first in each session. Keep exactly one start rule in this file. If the project already
@@ -206,7 +226,7 @@ remove the worktree and drop its test databases.
 | Never `git stash`. | A stash in a shared tree takes the work of another agent. |
 | Never `--no-verify`. | The hooks are the gate. |
 | Never force push. | Other worktrees build on the shared branch. |
-| `git branch -d`. Use `-D` only when `git cherry <target> <branch>` prints no `+` line. | `-d` refuses a branch that is not merged. A branch that landed by cherry-pick or rebase is not merged for git, but `git cherry` shows that each of its commits is on the target. |
+| `git branch -d`. Use `-D` only when `git cherry <target> <branch>` prints no `+` line and `git rev-list --merges <target>..<branch>` prints nothing. | `-d` refuses a branch that is not merged. A branch that landed by cherry-pick or rebase is not merged for git, but `git cherry` shows that each of its commits is on the target. It does not see an edit in a merge commit, so a branch with its own merge commit stays. |
 | `git worktree remove --force` only on a temporary worktree that you made in this run, or when the only extra files are known leftovers that the merge queue names. | `--force` deletes the work that is not committed in that worktree. |
 | Push only when the owner asks. | Push is an owner decision ("Owner rules"). |
 | Each commit passes the gate on its own. | `git bisect` stays reliable. |

@@ -22,6 +22,8 @@ export const DEEP = '#1d4f56'
 export const BASELINE = '#1f3236'
 /** Healthy code. */
 export const GREEN = '#4f9a6a'
+/** Standby: the session serves the team. */
+export const ORANGE = '#d9822b'
 /** Agents. */
 export const VIOLET = '#8f7fd6'
 /** The dull line between blocks. */

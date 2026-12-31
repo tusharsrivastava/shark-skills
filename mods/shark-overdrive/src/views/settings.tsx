@@ -19,6 +19,8 @@ export type SettingRow = {
   isChanged: boolean
   source: Source
   onPress: () => void
+  /** Set on a text field: the pane draws an Input, and each change or Enter calls it with the whole text. */
+  onText?: (value: string) => void
 }
 
 const GROUPS: Record<GroupName, { title: string; icon: keyof Icons; colour: string; note: string }> = {
@@ -67,10 +69,20 @@ function stepper(el: El, row: SettingRow, colour: string): RenderChildren {
   )
 }
 
+function textField(el: El, row: SettingRow, onText: (value: string) => void): RenderChildren {
+  const { Input } = el
+  return <Input key={`text-${row.key}`} value={row.picked} placeholder="type, then Enter" submitLabel="keep" onInput={onText} onSubmit={onText} />
+}
+
+function valueOf(el: El, row: SettingRow, colour: string, valueWidth: number): RenderChildren {
+  if (row.onText !== undefined) return textField(el, row, row.onText)
+  return segmentsWidth(row.choices) <= valueWidth ? segments(el, row, colour) : stepper(el, row, colour)
+}
+
 function settingRow(el: El, row: SettingRow, colour: string, width: number): RenderChildren {
   const { Box, Text, Button } = el
   const valueWidth = Math.max(10, width - LABEL_W - BADGE_W - 2)
-  const value = segmentsWidth(row.choices) <= valueWidth ? segments(el, row, colour) : stepper(el, row, colour)
+  const value = valueOf(el, row, colour, valueWidth)
   const badge = SOURCE_LOOK[row.source]
   return (
     <Box key={`row-${row.key}`} flexDirection="row" hover={rowHover(`row-${row.key}`)}>

@@ -2,11 +2,15 @@ import { switchScope, nextTab, openTab, overviewTab } from './health'
 import { openBoard, refreshBoardIfOpen, resumeOnDraw } from './open'
 import { layoutNow, sectionsNow, setBoardOptions } from './options'
 import { countCall, refreshBoard, refreshIfTested, rescanHealth } from './refresh'
-import { facts, modeWord } from '../session-facts'
+import { away, currentState, facts, modeWord } from '../session-facts'
 import { liveAgents } from '../../kit/agents'
 import { playerArtPixels, playerPlay, playerSend } from '../../kit/player'
+import { PRESENCE_COMMAND } from '../../kit/presence'
+import type { PresenceInput } from '../../model/presence'
+import { parsePreview, previewInput } from '../../model/presence-preview'
 import { gitFacts } from '../../kit/git'
-import { answerLine, appended, backlogOf, explainAllLine, explainLine, layoutOf, shipLine, startLine, todoOf, touchesStore, type Layout, type Section } from '../../model/board'
+import { answerLine, appended, backlogOf, explainAllLine, explainLine, layoutOf, shipLine, startLine, todoOf, touchesStore, type Layout, type Section, type TodoItem } from '../../model/board'
+import { runTasks } from '../../kit/tasks'
 import { prettyModel } from '../../model/format'
 import { artDraw, keyAction, musicRows, musicView, type ArtDraw, type MusicKey, type MusicViewSetting } from '../../model/music'
 import { picturesAllowed, type ReaderMode } from '../../model/pictures'
@@ -17,7 +21,7 @@ import { ACCENT, AMBER, MUTED, STEEL, VIOLET } from '../../ui/palette'
 import { panel, type El, type PanelSpec } from '../../ui/panel'
 import { fixIssueLine, healthModel, healthPanel } from '../../views/board/health'
 import { lanesPanel } from '../../views/board/lanes'
-import { projectPanel, type ProjectTab } from '../../views/board/project'
+import { projectPanel, todoKey, type ProjectTab } from '../../views/board/project'
 import { sessionPanel, shipText, sonarRow } from '../../views/board/session'
 import { topHeader, widgetLine } from '../../views/board/top'
 import type { CommandRunInput, EngineInterface as Engine, On, RenderInput } from 'claude-code'
@@ -40,6 +44,9 @@ const STARTUP_TRIES = 3
 const TEST_RECORD_WAIT_MS = 800
 
 let selectedQuestion = 0
+let selectedTodo: string | null = null
+let todoTimer: { cancel(): void } | null = null
+const SELECTION_MS = 3_000
 let projectTab: ProjectTab = 'questions'
 let startupPending = false
 let startupTries = STARTUP_TRIES
@@ -62,7 +69,7 @@ async function openAtStartup($: Engine) {
   }
 }
 
-/** Registers the `/shark-pane` command. */
+/** Registers the `/shark-pane` and `/shark-preview` commands. */
 export async function startBoard($: Engine) {
   try {
     await $.command.register({
@@ -70,9 +77,21 @@ export async function startBoard($: Engine) {
       description: 'Open a shark pane: board (default), or close',
       argumentHint: '[board|close]',
     })
+    await $.command.register({ name: PREVIEW_COMMAND, description: 'Show a sample case of a board row with dummy data; changes no real state', argumentHint: 'presence <1-9|off>' })
   } catch (error) {
     $.ui.log(`shark-overdrive: /${PANE_COMMAND} not registered: ${String(error)}`)
   }
+}
+
+const PREVIEW_COMMAND = 'shark-preview'
+
+/** Answers `/shark-preview presence <1-9|off>`: draws a sample case in the presence row, or the live data again. */
+async function answerPreview($: Engine, e: CommandRunInput) {
+  const asked = parsePreview(e.args)
+  if ('error' in asked) return { text: `Usage: /${PREVIEW_COMMAND} presence <1-9|off>` }
+  facts.presencePreview = asked.case
+  await refreshBoardIfOpen($)
+  return { text: asked.case === null ? 'presence row: live data again.' : `presence row: preview case ${asked.case}. /${PREVIEW_COMMAND} presence off goes back to live data.` }
 }
 
 const answerPane = async ($: Engine, e: CommandRunInput) => {
@@ -135,6 +154,55 @@ async function pressMusic($: Engine, key: MusicKey) {
   $.ui.invalidate('ui.render')
 }
 
+/** Runs tasks.mjs steps in order until one fails; refreshes the board when all ran, else logs the failure. */
+async function writeTasks($: Engine, id: string, steps: string[][]): Promise<boolean> {
+  for (const args of steps) {
+    const ran = await runTasks($, args).catch(error => ({ ok: false, text: String(error) }))
+    if (!ran.ok) {
+      $.ui.log(`shark-overdrive: ${args[0]} ${id} failed: ${ran.text}`, { to: 'debug' })
+      return false
+    }
+  }
+  void refreshBoardIfOpen($)
+  return true
+}
+
+/**
+ * The press of a row (D-20261217-a477). A Backlog item with an id moves to Todo. The first press on a Todo item selects
+ * it for 3 s and fills nothing, so the board keeps the focus for `k`; a press on the selected item starts it. Starting marks an
+ * item with an id started in the task store, then fills the start line.
+ */
+async function pressItem($: Engine, item: TodoItem) {
+  if (item.kind === 'backlog' && item.id !== undefined) {
+    await writeTasks($, item.id, [['move', item.id, '--list', 'next']])
+    return
+  }
+  if (item.kind !== 'backlog' && selectedTodo !== todoKey(item)) {
+    selectTodo($, todoKey(item))
+    return
+  }
+  selectTodo($, null)
+  if (item.id !== undefined) await writeTasks($, item.id, [['start', item.id]])
+  await addLine($, startLine(item))
+}
+
+/** Sets the selected Todo item and redraws; a selection ends after SELECTION_MS. */
+function selectTodo($: Engine, key: string | null) {
+  todoTimer?.cancel()
+  todoTimer = null
+  selectedTodo = key
+  $.ui.invalidate('ui.render')
+  if (key !== null) todoTimer = $.clock.after(SELECTION_MS, () => selectTodo($, null))
+}
+
+/** The `k` key: the selected Todo item goes back to the Backlog; a started item is stopped first. */
+async function toBacklog($: Engine, todo: TodoItem[]) {
+  const item = todo.find(t => t.id !== undefined && todoKey(t) === selectedTodo)
+  if (item?.id === undefined) return
+  const stop = item.kind === 'current' ? [['stop', item.id, '--reason', 'moved to the Backlog from the board']] : []
+  if (await writeTasks($, item.id, [...stop, ['move', item.id, '--list', 'backlog']])) selectTodo($, null)
+}
+
 async function addLine($: Engine, line: string) {
   let box = ''
   try {
@@ -143,6 +211,21 @@ async function addLine($: Engine, line: string) {
     box = ''
   }
   await $.prompt.fill({ text: appended(box, line), mode: 'append' })
+}
+
+/** Writes the command for the next presence state into the prompt box with the `p` key: from here `away`, else `off`. It changes nothing itself. */
+async function togglePresence($: Engine) {
+  await addLine($, `/${PRESENCE_COMMAND} ${currentState() === 'here' ? 'away' : 'off'}`)
+}
+
+/** Gives the input of the presence row: the preview case when one is set, else the live state. */
+function presenceInput(): PresenceInput {
+  const now = Date.now()
+  const preview = facts.presencePreview === null ? null : previewInput(facts.presencePreview, now)
+  if (preview !== null) return preview
+  const state = currentState()
+  const counts = state === 'standby' ? away.tally : (facts.presence.away?.counts ?? null)
+  return { state, since: facts.presence.away?.since, counts, threads: facts.presence.threads, now }
 }
 
 function drawPane($: Engine, e: PaneInput, data: PaneData) {
@@ -180,6 +263,7 @@ function drawPane($: Engine, e: PaneInput, data: PaneData) {
         width,
         height: lay.heightOf('waiting'),
         selected: selectedQuestion,
+        selectedTodo,
         onTab: tab => () => {
           projectTab = tab
           $.ui.invalidate('ui.render')
@@ -187,7 +271,8 @@ function drawPane($: Engine, e: PaneInput, data: PaneData) {
         onExplain,
         onExplainAll: () => void $.prompt.submit({ text: explainAllLine(qs) }),
         onAnswer,
-        onStart: text => () => void addLine($, startLine(text)),
+        onStart: item => () => void pressItem($, item),
+        onToBacklog: () => void toBacklog($, todoOf(board)),
       }),
     lanes: () => lanesPanel(el, I, { lanes, now: Date.now(), width }),
     session: () =>
@@ -196,6 +281,8 @@ function drawPane($: Engine, e: PaneInput, data: PaneData) {
         lastGate,
         look,
         width,
+        presence: presenceInput(),
+        onTogglePresence: () => void togglePresence($),
         sonar: sonarRow(el, I, { activity, width, isRaster: e.surface === 'terminal' }),
         refresh: <el.Button key="refresh" hotkey="r" plain dimColor label="refresh" onPress={() => void refreshBoard($)} />,
         onShip: () => {
@@ -272,6 +359,7 @@ export const registerBoard = (on: On, { layout, openAtStart, order, icons, reade
     })
   }
 
+  on('command.run', { command: PREVIEW_COMMAND }, answerPreview).catch(() => ({ text: `/${PREVIEW_COMMAND} failed; see the debug log.` }))
   on('command.run', { command: PANE_COMMAND }, answerPane).catch(($, e, next) =>
     next.called ? next(e) : { text: `/${PANE_COMMAND} failed; see the debug log.` },
   )

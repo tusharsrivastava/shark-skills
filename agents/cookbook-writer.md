@@ -29,7 +29,8 @@ it must be true.
 - Write files with the Edit and Write tools only. Do not run git commands that change the repository, unless the
   caller tells you to commit.
 - Keep to the timebox of the brief. You get one automatic grace of 20 % to finish the step in progress. If you need
-  more, ask the operator (`SendMessage` to `main`) before the grace ends. Never ask the user.
+  more, ask the operator (`SendMessage` to `main`: what is left, why, the minutes, and the sections done of the total)
+  before the grace ends. Never ask the user.
 
 ## Report
 

@@ -1,5 +1,5 @@
 /** Pure rules of the board: decision questions, handoff items, prompt lines, sections and the dock layout. */
-import type { Board, Question, Ship } from '../../types'
+import type { Board, Question, Ship, TaskItem, TaskItems } from '../../types'
 
 /** Tells whether a shell command runs the decisions or the tasks script, so a store can have changed. */
 export const touchesStore = (command: string) => /\b(decisions|tasks)\.mjs\b/.test(command)
@@ -8,16 +8,31 @@ export const touchesStore = (command: string) => /\b(decisions|tasks)\.mjs\b/.te
  * Reads the handoff file's Next items and Queue from `health.mjs handoff --json`, and gives null without a handoff.
  * The kit owns the handoff format (owner decision 2026-11-29).
  */
-export function handoffOf(json: string): { path: string; next: string[]; queue: number; queued: string[]; backlog: string[]; ship: Ship | null } | null {
+export function handoffOf(json: string): { path: string; next: string[]; queue: number; queued: string[]; backlog: string[]; ship: Ship | null; items?: TaskItems } | null {
   try {
     const parsed = JSON.parse(json) as { handoff?: unknown; ship?: unknown }
-    const h = parsed.handoff as { path?: unknown; next?: unknown; queue?: unknown; queued?: unknown; backlog?: unknown } | null | undefined
+    const h = parsed.handoff as { path?: unknown; next?: unknown; queue?: unknown; queued?: unknown; backlog?: unknown; items?: unknown } | null | undefined
     if (h === null || h === undefined || typeof h.path !== 'string' || !Array.isArray(h.next) || typeof h.queue !== 'number') return null
     const texts = (list: unknown) => (Array.isArray(list) ? list.filter((n): n is string => typeof n === 'string') : [])
-    return { path: h.path, next: texts(h.next), queue: h.queue, queued: texts(h.queued), backlog: texts(h.backlog), ship: shipOf(parsed.ship) }
+    const items = itemsOf(h.items)
+    return { path: h.path, next: texts(h.next), queue: h.queue, queued: texts(h.queued), backlog: texts(h.backlog), ship: shipOf(parsed.ship), ...(items ? { items } : {}) }
   } catch {
     return null
   }
+}
+
+const isTaskItem = (v: unknown): v is TaskItem => {
+  const t = v as Partial<TaskItem> | null
+  return t !== null && typeof t === 'object' && typeof t.id === 'string' && typeof t.text === 'string' && typeof t.started === 'boolean'
+}
+
+/** The task items of a kit that sends them in the expected shape, else null. */
+function itemsOf(value: unknown): TaskItems | null {
+  const v = value as Record<string, unknown> | null | undefined
+  if (v === null || typeof v !== 'object') return null
+  const listOf = (key: string): TaskItem[] | null => (Array.isArray(v[key]) && (v[key] as unknown[]).every(isTaskItem) ? (v[key] as TaskItem[]) : null)
+  const [next, queue, backlog] = [listOf('next'), listOf('queue'), listOf('backlog')]
+  return next && queue && backlog ? { next, queue, backlog } : null
 }
 
 const SHIP_STATES = ['shipped', 'shippable', 'not-ready', 'not-pushed', 'not-pulled']
@@ -34,8 +49,8 @@ function shipOf(value: unknown): Ship | null {
 export type Layout = 'auto' | 'compact' | 'wide' | 'mini'
 export const LAYOUT_COLUMNS: Record<Layout, number | undefined> = { auto: undefined, compact: 52, wide: 72, mini: 40 }
 
-/** An item of the handoff file: the current one (the first of Next), a next one, or one of the Backlog. */
-export type TodoItem = { text: string; kind: 'current' | 'next' | 'backlog' }
+/** An item of the handoff: a current (started) one, a next one, or one of the Backlog; with its id when the task store gives one. */
+export type TodoItem = { id?: string; text: string; kind: 'current' | 'next' | 'backlog' }
 
 /** The prompt that asks Claude to explain one open question (owner decision 2026-11-29). */
 export const explainLine = (q: Question) => `Explain decision ${q.id} (${q.text}): the options, the trade-offs and your recommendation.`
@@ -50,12 +65,18 @@ export const shipLine = (ship: Ship, rowText: string) =>
   ship.state === 'multi-repo'
     ? `Show the ship status of each repository of this workspace (${ship.repositories.join(', ')}): run health.mjs ship --json in each, one line each, then say why each one that is not ready is not. For missing features, list each item with its judgement (blocks, later, or not judged) and the reason. End with one line that shows how I can override a judgement.`
     : `Explain the ship status (${rowText}): run health.mjs ship --json, then say why each factor holds. For missing features, list each item with its judgement (blocks, later, or not judged) and the reason. End with one line that shows how I can override a judgement.`
-/** The Todo key prompt: asks Claude to start an item of the handoff file. */
-export const startLine = (text: string) => `Start this item: ${text}`
-/** Gives the Todo items: the handoff Next, where the first item is the current one. */
-export const todoOf = (b: Board): TodoItem[] => b.next.map((text, i) => ({ text, kind: i === 0 ? 'current' : 'next' }))
+/** The Todo key prompt: asks Claude to start an item, by its id when it has one. */
+export const startLine = (item: TodoItem) => (item.id ? `Start item ${item.id}: ${item.text}` : `Start this item: ${item.text}`)
+/**
+ * Gives the Todo items. With task store items, each started item is current; without them, the first of Next is.
+ */
+export const todoOf = (b: Board): TodoItem[] =>
+  b.items
+    ? b.items.next.map(t => ({ id: t.id, text: t.text, kind: t.started ? 'current' : 'next' }))
+    : b.next.map((text, i) => ({ text, kind: i === 0 ? 'current' : 'next' }))
 /** Gives the Backlog items, and none for a board stored without a backlog. */
-export const backlogOf = (b: Board): TodoItem[] => (b.backlog ?? []).map(text => ({ text, kind: 'backlog' }))
+export const backlogOf = (b: Board): TodoItem[] =>
+  b.items ? b.items.backlog.map(t => ({ id: t.id, text: t.text, kind: 'backlog' })) : (b.backlog ?? []).map(text => ({ text, kind: 'backlog' }))
 /** The `a` key prompt: the start of the answer line to one open question. */
 export const answerLine = (q: Question) => `Answer to decision ${q.id} (${q.text}): `
 /** Adds `line` to the text of a box, on a new line when the box has text. */

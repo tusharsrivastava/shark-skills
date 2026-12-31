@@ -27,7 +27,7 @@ function repo() {
   dirs.push(dir);
   git(dir, "init", "-q", "-b", "main");
   for (const [k, v] of [["user.email", "t@example.com"], ["user.name", "t"], ["commit.gpgsign", "false"]]) git(dir, "config", k, v);
-  write(dir, { "AGENTS.md": AGENTS, "src/a.mjs": "export const a = 1;\n" });
+  write(dir, { "AGENTS.md": AGENTS, "src/a.mjs": "export const a = 1;\n", ".gitignore": ".out/\n" });
   git(dir, "add", "-A");
   git(dir, "commit", "-qm", "base");
   const out = join(dir, ".out");

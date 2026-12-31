@@ -21,7 +21,8 @@ The reporter knows the answers already. Ask for all missing items in one message
 - **What makes it stop**, if anything: a restart, a retry, time.
 
 A failing test or a stack trace answers most of these items. Ask only for what it does not answer. **Done when**
-`shark:code-debugger` can write a reproduction from what you have.
+`shark:code-debugger` can write a reproduction from what you have. While away mode is on, do not ask: follow
+`references/orchestration.md` §12.
 
 ## Workflow
 
@@ -39,9 +40,10 @@ the reports are in its reference `zones.md`. Read it before step 1.
    direct attempt is one zone: send it to one `shark:code-debugger` in single mode, with what the direct attempt
    observed, and continue at step 4 with its RCA. Never fan out zones for a one-symptom report.
 3. **Fan out (you).** Make a tree for each zone (`zone-tree.mjs create <zone id>`). Start one `shark:code-debugger`
-   for each zone, **all in one message and in the foreground**, each with the zone brief of `zones.md` § 3: the
+   for each zone, **all in one message and in the background**, each with the zone brief of `zones.md` § 3: the
    report word for word, its property, axis and cells, its tree, its own test file, the test command, and a timebox
-   of 25 minutes. Its effort is medium; ask for `higher` for a zone on concurrency, timing or data order.
+   of 25 minutes. Its effort is medium; ask for `high` for a zone on concurrency, timing or data order.
+   Answer each request for more time while the zones run. Start step 4 only after the completion notice of every zone.
 4. **Merge (`shark:code-debugger`, merge mode).** Send it the zone reports and the trees. It applies the zone
    tests, combines the causes, writes the RCA with the Properties and Rounds tables, closes the spec with
    `shark:solution-spec`, runs `rca-gate.mjs check` and `run --phase before`, and removes the trees.

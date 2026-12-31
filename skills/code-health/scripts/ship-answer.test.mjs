@@ -42,7 +42,7 @@ const benched = (dir, passed = true, cases = []) =>
   write(dir, { [BENCH_RESULT]: `${JSON.stringify({ code: codeFingerprint(loadProject(dir)), passed, cases, missing: [] })}\n` });
 const ship = (dir) => shipAnswer(loadProject(dir));
 
-// T-20261202-5970, D-20261203-8d93: one reason (not ready) and its factors, from the other owners and git.
+// T-20261202-5970, D-20261203-8d93, D-20261217-5d38: one reason (not ready) and its factors, from the other owners and git.
 describe("shipAnswer", () => {
   test("the main tag with no commit after it is shipped", () => {
     const dir = repo([]);
@@ -56,18 +56,20 @@ describe("shipAnswer", () => {
     assert.equal(ship(dir).state, "shippable");
   });
 
-  test("Queue items are known defects; Todo and Backlog items count as the model or the owner judged them", () => {
+  test("Queue items are known defects; Todo items count as the model or the owner judged them; Backlog items never block", () => {
     const dir = repo(["fix: a"]);
-    benched(dir);
     const q = tasks(dir, "add", "--list", "queue", "--title", "Bug", "--detail", "fails");
-    const b = tasks(dir, "add", "--list", "backlog", "--title", "Player");
+    const b = tasks(dir, "add", "--list", "backlog", "--title", "Wish");
+    tasks(dir, "judge", b, "--release", "blocks", "--reason", "promised", "--by", "owner");
+    const t = tasks(dir, "add", "--list", "next", "--title", "Player");
+    benched(dir);
     assert.deepEqual(ship(dir).factors.map((f) => [f.text, f.count, f.unjudged]), [["known defects", 1, undefined], ["missing features", 1, 1]]);
-    assert.deepEqual(ship(dir).missingItems, [{ id: b, title: "Player", release: null }]);
+    assert.deepEqual(ship(dir).missingItems, [{ id: t, title: "Player", release: null }]);
     tasks(dir, "close", q, "--reason", "fixed");
-    tasks(dir, "judge", b, "--release", "blocks", "--reason", "promised");
+    tasks(dir, "judge", t, "--release", "blocks", "--reason", "promised");
     assert.deepEqual([ship(dir).firstFactor.text, ship(dir).firstFactor.unjudged], ["missing features", 0]);
-    assert.deepEqual(ship(dir).missingItems, [{ id: b, title: "Player", release: "blocks", by: "model", reason: "promised" }]);
-    tasks(dir, "judge", b, "--release", "later", "--reason", "next release", "--by", "owner");
+    assert.deepEqual(ship(dir).missingItems, [{ id: t, title: "Player", release: "blocks", by: "model", reason: "promised" }]);
+    tasks(dir, "judge", t, "--release", "later", "--reason", "next release", "--by", "owner");
     assert.equal(ship(dir).state, "shippable");
   });
 

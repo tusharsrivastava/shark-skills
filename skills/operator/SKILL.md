@@ -114,3 +114,4 @@ Write in ASD-STE100 (the kit output style `shark:asd-ste100`). Each mode file ad
 - State what is not verified.
 - Name each file that is changed but not committed.
 - On the orchestrated path, also follow `references/orchestration.md` §11.
+- Before unattended time, turn away mode on with `node "${CLAUDE_PLUGIN_ROOT}/skills/operator/scripts/away.mjs" on`. Away mode is for this session only: the command reads the session id from the environment, and another session of the repository is not away. When you are back, run `away.mjs off` to read what happened.

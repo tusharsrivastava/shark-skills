@@ -125,8 +125,8 @@ the item works. Write these parts, in this order, and nothing more:
 
 - Do not write how the item works: no algorithm, no line-by-line description, no history, no TODO, no author or
   license text.
-- **No notes in brackets.** "Rounded half up (away from zero on a tie)" is wrong. Write "Rounded half up." and add
-  an example line that shows the tie.
+- **No notes in brackets.** "The timeout in seconds (0 turns the limit off)." is wrong. Write "The timeout in
+  seconds." and add an example line that shows 0.
 - **No wrong-use errors.** Do not list `TypeError` for an argument of the wrong type, or an error for `None` where
   the signature does not allow `None`. The signature already gives the types.
 - A contract note is allowed only when a caller cannot see it from the signature and an example: a side effect (the
@@ -220,18 +220,18 @@ pub fn to_minor_units(amount: &str, currency: &str) -> Result<i64, AmountError>
 Not this. Each marked line breaks a rule:
 
 ```python
-def convert_to_cents(amount, currency):
-    """This function basically handles the conversion of amounts.   # vague, filler, says nothing
+def parse_duration(text):
+    """This function basically handles duration strings.            # vague, filler, says nothing
 
-    It strips the string, matches a regex, then calls Decimal.scaleb # how it works, not how to use it
-    and quantize; added in v2 by the payments team.                  # history, author
-    Ties are rounded away from zero, so -12.345 gives -1235.         # an edge case as prose: put it in the example
+    It splits the text on the unit letters, then sums the parts      # how it works, not how to use it
+    with a loop; added in v2 by the platform team.                   # history, author
+    An empty text gives 0, so "" is the same as "0s".                # an edge case as prose: put it in the example
 
     Returns:
-        The amount in cents (rounded half up, away from zero).       # a note in brackets
+        The duration in seconds (whole seconds, never negative).     # a note in brackets
 
     Raises:
-        TypeError: if amount isn't a str                             # wrong use of the API, not a caller error
+        TypeError: if text isn't a str                               # wrong use of the API, not a caller error
     """
 ```
 

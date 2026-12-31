@@ -42,7 +42,7 @@ How to read it (observed):
 | Next, Queue and Backlog | `skills/handoff/scripts/tasks.mjs` (the only writer of `.shark/tasks.jsonl`), `task-store.mjs` (the reader); `health.mjs handoff --json` | `kit/handoff.ts` runs `handoff --json`. Project block: the Todo tab shows Next, the Backlog tab shows Backlog; `1-9` adds a line, never sends. Code health block: the Queue as known defects | No |
 | Where the kit is | `health.mjs paths --json`: `reviewHook`, `decisionsScript`, `testsFile` (the pane no longer reads it), `operatorDir`; a kit without the command exits 2 | `kit/paths.ts` asks once for each session folder. On exit 2 the header and the Code health block say `unsupported kit version` | No |
 | Tips | `health.mjs tips --json` (8 rules, from `skills/operator/references/tips.json`) | `kit/tips.ts` shows one in turn | No |
-| Secrets guard, wide commits | `hooks/deny-secrets.mjs`, `hooks/wide-commits.mjs` | none | No |
+| Secrets guard, wide commits, background shells | `hooks/deny-secrets.mjs`, `hooks/wide-commits.mjs`, `hooks/background-shells.mjs` | none | No |
 | Tool setup | `doctor.mjs`, `skills/init` (fullscreen offer included) | none | No |
 | Document reader | none | `src/features/reader/`, `src/views/reader/`, `show_document` tool, Typst, diagrams | UI only: drawing, no project facts |
 | Music player (opt-in) | none | `src/features/music/`, `src/kit/player.ts`, `src/views/board/music.tsx`; the player itself is `mods/shark-overdrive/player/` (a daemon that the mod runs through `player.mjs`) | UI and a process: the daemon owns every status field |

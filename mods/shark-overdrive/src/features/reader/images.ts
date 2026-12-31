@@ -1,5 +1,5 @@
 import type { EngineInterface as Engine } from 'claude-code'
-import { fromBase64, pngSize, type ImageSrc, type PngInfo } from '../../model/png'
+import { fromBase64, MAX_DRAWING_BYTES, pngSize, type ImageSrc, type PngInfo } from '../../model/png'
 import type { Block } from '../../model/markdown'
 
 /** Reads a local PNG's pixel size from its header; null when the file is missing, unreadable or not a PNG. */
@@ -15,7 +15,6 @@ export async function pngInfo($: Engine, path: string): Promise<PngInfo> {
   }
 }
 
-const MAX_BYTES_PER_READ = 4 * 1024 * 1024
 const bytesCache = new Map<string, string>()
 
 const fileSource = (path: string): ImageSrc => ({ file: path, format: 'png' })
@@ -25,7 +24,7 @@ async function imageSource($: Engine, path: string): Promise<ImageSrc> {
   if (cached !== undefined) return { png: cached }
   try {
     const { size } = await $.fs.stat(path)
-    if (size <= MAX_BYTES_PER_READ) {
+    if (size <= MAX_DRAWING_BYTES) {
       const read = await $.fs.read(path, { as: 'bytes' })
       bytesCache.set(path, read.base64)
       return { png: read.base64 }

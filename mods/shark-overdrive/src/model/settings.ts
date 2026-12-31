@@ -7,7 +7,7 @@ export type Field = {
   key: string
   label: string
   group: GroupName
-  kind: 'pick' | 'toggle' | 'number'
+  kind: 'pick' | 'toggle' | 'number' | 'text'
   choices: readonly string[]
   fallback: Value
   /** `true`: any string is a valid value, and `choices` only lists the ones that the pane offers. */
@@ -31,6 +31,14 @@ export const FIELDS: readonly Field[] = [
   { key: 'musicPlaylist', label: 'Playlist', group: 'music', kind: 'pick', choices: ['lofijazz:the-whole-night'], fallback: 'lofijazz:the-whole-night', anyText: true },
   { key: 'musicCache', label: 'Cache (MB)', group: 'music', kind: 'pick', choices: ['off', '50', '100', '200'], fallback: '200' },
   { key: 'musicView', label: 'View', group: 'music', kind: 'pick', choices: ['full', 'compact'], fallback: 'full' },
+  { key: 'awayJudgeModel', label: 'Away judge model', group: 'work', kind: 'pick', choices: ['opus', 'sonnet', 'haiku'], fallback: 'opus', anyText: true },
+  { key: 'slack', label: 'Slack channel', group: 'work', kind: 'toggle', choices: ['on', 'off'], fallback: false },
+  { key: 'slackOwner', label: 'Slack owner', group: 'work', kind: 'text', choices: [], fallback: '' },
+  { key: 'slackChannels', label: 'Slack channels', group: 'work', kind: 'text', choices: [], fallback: '' },
+  { key: 'slackAllow', label: 'Slack allow list', group: 'work', kind: 'text', choices: [], fallback: '' },
+  { key: 'slackApprovers', label: 'Slack approvers', group: 'work', kind: 'text', choices: [], fallback: '' },
+  { key: 'slackParallel', label: 'Slack requests at once', group: 'work', kind: 'number', choices: ['1', '2', '3', '4'], fallback: 2 },
+  { key: 'slackTriageSkills', label: 'Slack triage skills', group: 'work', kind: 'text', choices: [], fallback: '' },
 ]
 
 export const asChoice = (field: Field, value: Value) => (field.kind === 'toggle' ? (value ? 'on' : 'off') : String(value))
@@ -49,10 +57,22 @@ export const nextChoice = (field: Field, current: string) => {
   return field.choices[(at + 1) % field.choices.length] ?? current
 }
 
+/**
+ * Reads the limit of Slack requests that one session works on at once.
+ *
+ * @param raw - The option value.
+ * @returns 2 for an absent value; else the whole number, at least 1.
+ *
+ * @example
+ * parallelOf(undefined) // 2
+ * parallelOf(0) // 1
+ */
+export const parallelOf = (raw: unknown): number => (raw === undefined ? 2 : typeof raw === 'number' && raw >= 1 ? Math.floor(raw) : 1)
+
 /** Gives the value of a field from a raw option: the option when its type and choice are valid, else the field's default. */
 export const valueOf = (field: Field, raw: unknown): Value => {
   if (field.kind === 'toggle') return typeof raw === 'boolean' ? raw : field.fallback
   if (field.kind === 'number') return typeof raw === 'number' ? raw : field.fallback
   if (typeof raw !== 'string') return field.fallback
-  return field.anyText === true || field.choices.includes(raw) ? raw : field.fallback
+  return field.kind === 'text' || field.anyText === true || field.choices.includes(raw) ? raw : field.fallback
 }

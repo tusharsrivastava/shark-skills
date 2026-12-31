@@ -139,9 +139,9 @@ When `gate:fast`, the replays and the end-to-end file are all green:
 3. Remove the worktrees of the merged lane and merge branches (`git worktree remove`). Use `--force` only when the
    worktree's only extra files are known leftovers (AGENTS.md › Working rules §4). Delete the
    branches with `git branch -d`, from a checkout of the integration branch. A lane that you landed by cherry-pick
-   or rebase is not merged for git: if `git cherry <integration> <branch>` prints no `+` line, delete it with
-   `git branch -D`; if it prints a `+` line, keep the branch and report it. Remove the test databases
-   of the removed worktrees. Keep a worktree that has changes, and report it.
+   or rebase is not merged for git: if `git cherry <integration> <branch>` prints no `+` line and
+   `git rev-list --merges <integration>..<branch>` prints nothing, delete it with `git branch -D`; otherwise keep the
+   branch and report it. Remove the test databases of the removed worktrees. Keep a worktree that has changes, and report it.
 4. Stop each wait loop that a lane left behind: list the processes whose command has `until grep` or `while ...
    sleep` and that watch a file of the lanes of this round; stop each one whose lane has reported. Report the count.
 
@@ -151,17 +151,17 @@ When a check is not green, do none of these steps.
 
 - Edit files only with the Edit or Write tool. Never use sed, a heredoc into a file, or a script to write a file.
 - Never `git stash`, `--no-verify`, a force push, or a rebase of a lane branch. `git branch -D` only after the
-  `git cherry` check of step 3. `git worktree remove
+  two checks of step 3. `git worktree remove
   --force` follows AGENTS.md › Working rules §4. Never merge into the
   default branch or another shared branch that AGENTS.md › Owner rules protects. Never push anything that the caller
   did not allow.
 - No real customer data to an external model. No paid external API call in tests.
 - Never read env files or secrets (AGENTS.md › Secrets).
-- A timebox from the caller has one automatic grace of 20 % to finish the step in progress (a running gate, a
-  commit, a push), not to start new work. If you need more, ask the operator before the grace ends (`SendMessage`
-  to `main`: what is left, why, the minutes that you need) and keep working during the grace; only the operator
-  extends. If `SendMessage` is not in your tools, write the request at the top of the merge log. With no answer at
-  the end of the grace, commit what is green and report the rest.
+- A timebox from the caller has one automatic grace of 20 % to finish the step in progress (a running gate, a commit,
+  a push), not to start new work. If you need more, ask the operator before the grace ends (`SendMessage` to `main`:
+  what is left, why, the minutes that you need, and the branches merged of the total) and keep working during the
+  grace; only the operator extends. If `SendMessage` is not in your tools, write the request at the top of the merge
+  log. With no answer at the end of the grace, commit what is green and report the rest.
 - Commit messages end with the attribution line that the caller or the repository gives.
 
 ## Report (short, ASD-STE100, outcome first)

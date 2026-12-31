@@ -21,8 +21,13 @@ type ProjectData = {
   onExplain: (i: number, q: Question) => () => void
   onExplainAll: () => void
   onAnswer: () => void
-  onStart: (text: string) => () => void
+  selectedTodo: string | null
+  onStart: (item: TodoItem) => () => void
+  onToBacklog: () => void
 }
+
+/** The key that selects a Todo item: its id, else its text. */
+export const todoKey = (item: TodoItem) => item.id ?? item.text
 
 const KIND_W = 11
 const kindOf = (q: Question) =>
@@ -86,12 +91,14 @@ function questionTable(el: El, I: Icons, d: ProjectData): RenderChildren {
 
 function todoTable(el: El, I: Icons, d: ProjectData, items: TodoItem[], title: string): RenderChildren {
   const { Text } = el
-  const { start, end } = shownRange(items.length, 0, listRoom(d.height))
+  const selected = items.findIndex(item => item.kind !== 'backlog' && todoKey(item) === d.selectedTodo)
+  const { start, end } = shownRange(items.length, Math.max(0, selected), listRoom(d.height))
   const more = items.length - (end - start)
-  const rows = items.slice(start, end).map((item, i) => {
+  const rows = items.slice(start, end).map((item, at) => {
+    const i = start + at
     const kind = TODO_KIND[item.kind]
     return [
-      numbered(el, { key: `todo-${i}`, scope: `todo-r${i}`, number: i + 1, mark: ' ', label: fit(item.text, Math.max(7, d.width - KIND_W - 5)), onPress: d.onStart(item.text) }),
+      numbered(el, { key: `todo-${i}`, scope: `todo-r${i}`, number: i + 1, mark: i === selected ? '▸' : ' ', label: fit(item.text, Math.max(7, d.width - KIND_W - 5)), weight: i === selected ? 'bold' : undefined, onPress: d.onStart(item) }),
       <Text key={`todo-kind-${i}`} color={kind.colour} wrap="truncate-end">{`${I[kind.icon]} ${kind.word}`}</Text>,
     ]
   })
@@ -111,6 +118,17 @@ function questionsFooter(el: El, d: ProjectData): RenderChildren {
         <Text dimColor>1-9 explain one</Text>
         {open > 0 ? <Button key="answer" hotkey="a" plain dimColor label="answer" onPress={d.onAnswer} /> : <Text dimColor>a: answer</Text>}
       </Box>
+    </Box>
+  )
+}
+
+function todoFooter(el: El, d: ProjectData): RenderChildren {
+  const { Box, Button, Text } = el
+  const canMove = d.todo.some(item => item.id !== undefined && todoKey(item) === d.selectedTodo)
+  return (
+    <Box key="footer" flexDirection="row" justifyContent="space-between">
+      <Text dimColor>1-9 select, again to start</Text>
+      {canMove ? <Button key="to-backlog" hotkey="k" plain dimColor label="to backlog" onPress={d.onToBacklog} /> : <Text dimColor>k: to backlog</Text>}
     </Box>
   )
 }
@@ -153,7 +171,7 @@ export function projectPanel(el: El, I: Icons, d: ProjectData): PanelSpec {
     colour: AMBER,
     hasContent: rows.length > 0,
     keys: <Button key="next-tab" hotkey="w" plain dimColor label="tab" onPress={d.onTab(next)} />,
-    footer: d.tab === 'questions' ? questionsFooter(el, d) : <Text key="footer" dimColor>1-9 start one</Text>,
+    footer: d.tab === 'questions' ? questionsFooter(el, d) : d.tab === 'backlog' ? <Text key="footer" dimColor>1-9 move one to Todo</Text> : todoFooter(el, d),
     area: (
       <Box flexDirection="column">
         {projectTabs(el, d)}

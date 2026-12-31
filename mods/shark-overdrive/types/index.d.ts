@@ -4,12 +4,17 @@
 // An open entry of the kit's decisions store (.shark/decisions.jsonl): a question, or a default for the owner to confirm.
 export type Question = { id: string; text: string; isDefault: boolean; recommend?: string }
 
+// An open item of the kit's task store, as `health.mjs handoff --json` gives it (D-20261216-56cc).
+export type TaskItem = { id: string; text: string; started: boolean }
+export type TaskItems = { next: TaskItem[]; queue: TaskItem[]; backlog: TaskItem[] }
+
 export type Board = {
   questions: Question[]
   next: string[]
   queue: number
   queued?: string[] // the Queue items; none in a board stored before 2026-11-30
   backlog?: string[] // the handoff Backlog; none in a board stored before 2026-12-01 or from an older kit
+  items?: TaskItems // the task store items with ids; none from a handoff file, an older kit or a board stored before 2026-12-16
   handoffPath: string | null
   branch: string | null
   changed: number | null
@@ -89,7 +94,7 @@ export type Grades = {
 // The document reader: the files placed in the transcript, by row id, and the
 // one the review band works on.
 export type Reading = {
-  docs: Record<string, { path: string; source: string; file?: string }> // path: as typed; file: absolute (readings before 2026-11-29 have none)
+  docs: Record<string, { path: string; source: string; file?: string; parts?: number }> // path: as typed; file: absolute (readings before 2026-11-29 have none); parts: the transcript rows it takes, absent for one
   active: string | null // the row id of the open document
   selected: number // the section the band points at
 }
@@ -126,6 +131,16 @@ export type MusicStatus = {
   error: { code: MusicErrorCode; text: string } | null
 }
 
+// Away mode, as the kit's `away.mjs` gives it (`status --json`, `context --json`) and takes it (`log`).
+export type AwayVerdict = 'allow' | 'deny' | 'reconsider' | 'escalate' | 'hard-deny'
+export type AwayCounts = Record<AwayVerdict | 'queued', number>
+export type AwayStatus = { on: boolean; since?: string; until?: string; notice?: string; counts: AwayCounts }
+export type AwayContext = { ownerRules: string; invariants: string; places: string[]; allow?: string[] }
+export type AwayLogEntry = { at: string; period: string; agentId?: string; tool: string; input: string; verdict: Exclude<AwayVerdict, 'hard-deny'>; queued: boolean; reason: string; by: 'judge' | 'owner' }
+
+// What the Slack feature keeps: the requests in work, the request of each work agent (so an escalation goes to its thread), and the question text of each escalation that asked one.
+export type SlackState = { requests: string[]; agents: Record<string, string>; questions: Record<string, string> }
+
 declare module 'claude-code' {
   interface PluginState {
     'shark-overdrive': {
@@ -135,6 +150,8 @@ declare module 'claude-code' {
       health: Shaped<Health>
       grades: Shaped<Grades>
       reading: Shaped<Reading>
+      slack: Shaped<SlackState>
+      standby: { standby: boolean; since: string }
     }
   }
 }

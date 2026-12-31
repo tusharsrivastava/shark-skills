@@ -9,7 +9,11 @@
 //                                             compares it with the committed files); --ref: a decision id.
 //   tasks.mjs edit <id> [--title <text>] [--detail <text>] [--path <path>]... [--ref <id>]...
 //   tasks.mjs move <id> --list next|queue|backlog [--top]
-//   tasks.mjs close <id> --reason <text> [--commit <sha>]    the item is done
+//   tasks.mjs start <id>                                     work on the item starts: it goes to the top of Next,
+//                                             marked started. Run it before the work. A second start writes nothing.
+//   tasks.mjs stop <id> --reason <text>                      the work pauses: the item stays in Next, not started
+//   tasks.mjs close <id> --reason <text> [--commit <sha>]    the item is done; an item never started gets a start
+//                                             line first, so the history shows the work
 //   tasks.mjs drop <id> --reason <text>                      the owner dropped it, or it no longer matters
 //   tasks.mjs judge <id> --release blocks|later --reason <text> [--by owner]
 //                                             whether an open Todo or Backlog item is a missing feature of the
@@ -109,9 +113,19 @@ const COMMANDS = {
     append(root, { id, op: "move", list: listOf(opt.list), top: opt.top === true || undefined });
     return id;
   },
+  start(root, [id]) {
+    if (openItem(root, id).started === undefined) append(root, { id, op: "start" });
+    return id;
+  },
+  stop(root, [id], opt) {
+    if (openItem(root, id).started === undefined) throw new UsageError(`${id} is not started`);
+    append(root, { id, op: "stop", reason: need(opt.reason, "reason") });
+    return id;
+  },
   close(root, [id], opt) {
-    openItem(root, id);
-    append(root, { id, op: "close", reason: need(opt.reason, "reason"), commit: opt.commit });
+    const reason = need(opt.reason, "reason");
+    if (openItem(root, id).started === undefined) append(root, { id, op: "start" });
+    append(root, { id, op: "close", reason, commit: opt.commit });
     return id;
   },
   judge(root, [id], opt) {
@@ -130,19 +144,21 @@ const COMMANDS = {
     const { tasks, broken } = readTasks(root);
     if (broken.length) process.stderr.write(`tasks: skipped broken line(s) ${broken.join(", ")} of ${TASKS_STORE}\n`);
     const shown = opt.open ? tasks.filter((t) => t.status === "open") : tasks;
-    return opt.json ? JSON.stringify(shown) : shown.map((t) => `${t.id}  ${t.list.padEnd(7)}  ${t.status.padEnd(7)}  ${t.title}`).join("\n");
+    return opt.json ? JSON.stringify(shown) : shown.map((t) => `${t.id}  ${t.list.padEnd(7)}  ${stateOf(t).padEnd(7)}  ${t.title}`).join("\n");
   },
   render(root) {
     return renderTasks(readTasks(root).tasks);
   },
 };
 
+const stateOf = (t) => (t.status === "open" && t.started ? "started" : t.status);
+
 const TITLES = { next: "Next", queue: "Queue", backlog: "Backlog" };
 
 /** One open item as a Markdown list line. */
 function itemLine(t, i) {
   const paths = t.paths?.length ? ` (${t.paths.map((p) => `\`${p}\``).join(", ")})` : "";
-  return `${i + 1}. **${t.title}**${t.detail ? `: ${t.detail}` : ""}${paths} \`${t.id}\``;
+  return `${i + 1}. **${t.title}**${t.started ? " (started)" : ""}${t.detail ? `: ${t.detail}` : ""}${paths} \`${t.id}\``;
 }
 
 /** The open items as Markdown for people: one section for each list. */
@@ -173,7 +189,7 @@ function parseArgs(argv) {
 export function main(argv, cwd = process.cwd()) {
   const [command, ...rest] = argv;
   const fn = COMMANDS[command];
-  if (fn === undefined) throw new UsageError(`usage: tasks.mjs add|edit|move|close|drop|judge|list|render (see the header of ${import.meta.url})`);
+  if (fn === undefined) throw new UsageError(`usage: tasks.mjs add|edit|move|start|stop|close|drop|judge|list|render (see the header of ${import.meta.url})`);
   const { pos, opt } = parseArgs(rest);
   return fn(rootOf(cwd), pos, opt);
 }

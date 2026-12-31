@@ -4,7 +4,7 @@ import { ACCENT, BASELINE, BRIGHT, HOVER, SEPARATOR } from './palette'
 
 /** The element constructors of the surface, as `$.ui.resolve(e)` gives them. */
 // biome-ignore lint: the table differs per surface, and JSX only needs callables
-export type El = { Box: any; Text: any; Button: any; Raster?: any }
+export type El = { Box: any; Text: any; Button: any; Raster?: any; Input?: any }
 
 /** Gives the drawing width for a viewport: `columns` less `margin`, kept between 40 and `max` (100 columns when the viewport is unknown). */
 export const widthFor = (columns: number | undefined, max: number, margin: number) => Math.max(40, Math.min(max, (columns ?? 100) - margin))

@@ -3,8 +3,10 @@
 // file reads it. One line is one event; the state of an item is the fold of its events.
 //
 // Events: add { list, title, detail?, paths?, refs?, top? }, edit { title?, detail?, paths?, refs? },
-// move { list, top? }, close { reason, commit? }, drop { reason }, judge { release, reason, by }. Each has v, at, id
-// and op. A judge event says whether an open item is a missing feature of the release (D-20261203-e2ee).
+// move { list, top? }, start {}, stop { reason }, close { reason, commit? }, drop { reason }, judge { release, reason, by }.
+// Each has v, at, id and op. A judge event says whether an open item is a missing feature of the release
+// (D-20261203-e2ee). A start event moves the item to the top of Next and marks it started; stop clears the mark
+// (D-20261216-56cc).
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -37,6 +39,8 @@ export function foldTasks(text) {
 const CHANGES = {
   edit: (task, e) => Object.fromEntries(EDITABLE.filter((key) => e[key] !== undefined).map((key) => [key, e[key]])),
   move: (task, e, rankOf) => ({ list: e.list, rank: rankOf(e) }),
+  start: (task, e, rankOf) => ({ list: "next", rank: rankOf({ top: true }), started: { at: e.at } }),
+  stop: () => ({ started: undefined }),
   close: (task, e) => ({ status: "closed", endedAt: e.at, reason: e.reason, ...(e.commit ? { commit: e.commit } : {}) }),
   drop: (task, e) => ({ status: "dropped", endedAt: e.at, reason: e.reason }),
   judge: (task, e) => ({ judged: { ...task.judged, [e.by === "owner" ? "owner" : "model"]: { release: e.release, reason: e.reason, at: e.at } } }),
@@ -59,7 +63,11 @@ function applyEvent(byId, e, next, top) {
     return;
   }
   const task = byId.get(e.id);
-  if (task?.status === "open" && CHANGES[e.op]) Object.assign(task, CHANGES[e.op](task, e, rankOf));
+  if (task?.status !== "open" || !CHANGES[e.op]) return;
+  for (const [key, value] of Object.entries(CHANGES[e.op](task, e, rankOf))) {
+    if (value === undefined) delete task[key];
+    else task[key] = value;
+  }
 }
 
 /** A new item from its `add` event, with only the fields that it has. */
