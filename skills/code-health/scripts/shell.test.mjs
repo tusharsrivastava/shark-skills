@@ -538,6 +538,39 @@ describe("oracle: a known folder is the folder of the shell", { skip: hasBash ? 
   });
 });
 
+// CI run 52978702243 (2026-12-31): the reader stays in a folder with the name of the target, and the cd of bash fails there.
+describe("a cd that fails in a folder with the name of its target", { skip: hasBash ? false : "bash is not installed: the oracle compares the reader with it" }, () => {
+  const compareAll = (commands) => {
+    const base = realpathSync(mkdtempSync(join(tmpdir(), "shell-stay-")));
+    try {
+      return commands.map((command, n) => {
+        const root = sandbox(base, String(n));
+        for (const name of ["a/b", "b"]) mkdirSync(join(root, name), { recursive: true });
+        const { known, wrong } = compareWithBash(command, root);
+        return { command, known, wrong };
+      });
+    } finally {
+      rmSync(base, { recursive: true, force: true });
+    }
+  };
+
+  test("a later cd of the same `&&` chain did not run, so the folder after the chain is not known", () => {
+    const commands = [
+      "cd a/b && cd b/ && cd ..\np 0",
+      "cd a/b && cd b && true && cd ..; p 0",
+      "cd a/b && cd b && { cd ..; }; p 0",
+      "cd a/b && { cd b && cd ..; p 0; }",
+      "cd a/b && if true; then cd b/ && cd ..\np 0; fi",
+      "cd a/b && cd b && mkdir ../new; cd ../new; p 0",
+    ];
+    assert.deepEqual(compareAll(commands), commands.map((command) => ({ command, known: 0, wrong: [] })));
+  });
+  test("a step after the failed cd, or a later cd of another list, keeps its folder", () => {
+    const commands = ["cd a/b && cd b/; p 0", "cd a/b; cd b; cd ..; p 0", "cd a/b && cd . && cd ..; p 0"];
+    assert.deepEqual(compareAll(commands), commands.map((command) => ({ command, known: 1, wrong: [] })));
+  });
+});
+
 describe("stepsOf, a literal assignment in the same command", () => {
   test("a literal assignment resolves a later cd, pushd and git -C target", () => {
     assertDirs([

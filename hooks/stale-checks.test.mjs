@@ -12,6 +12,18 @@ import { decide, kindsOf } from "./stale-checks.mjs";
 // D-20261130-5803: the model may say later at a stop, but not at git commit, git push or gh pr create.
 const HOOK = fileURLToPath(new URL("./stale-checks.mjs", import.meta.url));
 
+// CI run 52978702243 (2026-12-31): the maintenance of a commit removed its lock file while a fixture copied the repository.
+describe("the shared repository", () => {
+  test("a commit and a push start no maintenance, so nothing changes the repository during a copy", () => {
+    const dir = branch(SAFE + "# x\n");
+    for (const args of [["commit", "-q", "--allow-empty", "-m", "x"], ["push", "-q", "origin", "main"]]) {
+      const run = spawnSync("git", args, { cwd: dir, encoding: "utf8", env: { ...process.env, GIT_TRACE: "1" } });
+      assert.equal(run.status, 0, run.stderr);
+      assert.doesNotMatch(run.stderr, /maintenance run/, args[0]);
+    }
+  });
+});
+
 describe("which commands", () => {
   test("git commit, git push and gh pr create, also after other steps and with -C", () => {
     for (const c of ["git push", "git push origin next", "cd x && git push -u origin b", "git -C ../api push", "FOO=1 git push"]) assert.deepEqual(kindsOf(c), ["push"], c);

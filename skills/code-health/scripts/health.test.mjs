@@ -7,6 +7,16 @@ import { describe, test } from "node:test";
 import { SCRIPT, SAST, LIZ, DEPCRUISE, LINT_IMPORTS, dirs, git, agents, NO_BREAKS, rows, repo, write, SAFE, UNSAFE, LEGACY, branches, dimOf } from "./health.fixture.mjs";
 import { DEFAULT_BUDGETS, delta, digest, functionKeys, generatedPaths, loadProject, main, projectOptedIn, readBudgets, readCommands, recordOperatorStart, recordTestRun, testState } from "./health.mjs";
 
+// CI run 52978702243 (2026-12-31): the maintenance of a commit removed its lock file while the fixture copied the repository.
+describe("the shared repository", () => {
+  test("a commit starts no maintenance, so nothing changes the repository during a copy", () => {
+    const dir = repo({ "a.py": SAFE });
+    const run = spawnSync("git", ["commit", "-q", "--allow-empty", "-m", "x"], { cwd: dir, encoding: "utf8", env: { ...process.env, GIT_TRACE: "1" } });
+    assert.equal(run.status, 0, run.stderr);
+    assert.doesNotMatch(run.stderr, /maintenance run/);
+  });
+});
+
 describe("AGENTS.md rows", () => {
   test("several code spans or && make several commands; placeholders and none are missing rows", () => {
     const cmds = readCommands(

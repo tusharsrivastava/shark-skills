@@ -356,6 +356,9 @@ export function folderAfter(dir, target) {
 
 const CHANGES = new Set(["cd", "pushd", "popd"]);
 
+/** Whether `cd target` fails in a folder with the name of the target, where `folderAfter` stays. */
+const isStay = (dir, next, target) => dir !== null && next === dir && resolve(dir, target) !== dir;
+
 /** The folder after a step that changes it; null for each form but `cd <target>`. */
 function folderAfterStep(dir, [name, ...rest]) {
   const targets = rest[0] === "--" ? rest.slice(1) : rest;
@@ -446,7 +449,7 @@ const KEYWORDS = new Map([
 ]);
 
 /** A new list of steps. `pipeStart` and `stageStart`: the step numbers where its pipe and the current stage of that pipe start. */
-const newList = ({ moves, steps }) => ({ moves, isNot: false, before: ";", isOnlyCd: true, isUnsure: false, isGone: false, isMoved: false, isSure: true, passed: undefined, pipeStart: undefined, stageStart: steps?.length ?? 0 });
+const newList = ({ moves, steps }) => ({ moves, isNot: false, before: ";", isOnlyCd: true, isUnsure: false, isGone: false, isStayed: false, isMoved: false, isSure: true, passed: undefined, pipeStart: undefined, stageStart: steps?.length ?? 0 });
 
 /** Walks the tokens of a command, in the order of the text, and gives each step its folder. */
 class Walker {
@@ -610,9 +613,11 @@ class Walker {
     const { before } = this.list;
     this.moves++;
     const isRun = !isPipe(before) && before !== "||" && !this.list.isNot;
-    this.dir = isRun ? folderAfterStep(this.dir, words) : null;
+    const from = this.dir;
+    this.dir = isRun ? folderAfterStep(from, words) : null;
     this.list.isGone ||= this.dir === null ? !isRun : !this.exists(this.dir) && !this.isMade(this.dir);
     this.markChange(this.list);
+    this.list.isStayed ||= isStay(from, this.dir, words.at(-1));
   }
 
   /**
@@ -640,10 +645,10 @@ class Walker {
     return !this.isFunction && this.list.isSure && !(this.frames.at(-1)?.isSkippable ?? false);
   }
 
-  /** Notes in a list that a step of it changed the folder. */
+  /** Notes in a list that a step of it changed the folder. After a `cd` that failed, the later steps of the list did not run. */
   markChange(list) {
     list.isMoved = true;
-    list.isUnsure ||= list.before === "&&" && !list.isOnlyCd;
+    list.isUnsure ||= list.isStayed || (list.before === "&&" && !list.isOnlyCd);
   }
 
   operator(op) {
@@ -669,7 +674,7 @@ class Walker {
   /** Notes whether the steps after an operator surely run: never after `||`; after `&&` only when each step before it is a `cd` to a known folder. */
   noteSure(op) {
     if (op === "||") this.list.isSure = false;
-    if (op === "&&") this.list.isSure &&= this.list.isOnlyCd && !this.list.isGone;
+    if (op === "&&") this.list.isSure &&= this.list.isOnlyCd && !this.list.isGone && !this.list.isStayed;
   }
 
   /** Starts the steps after `||`: they run only when the list before them failed. */
