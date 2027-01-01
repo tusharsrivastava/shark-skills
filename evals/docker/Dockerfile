@@ -1,7 +1,7 @@
 FROM node:22-bookworm
 
 ARG CLAUDE_CODE_VERSION=2.1.326
-ARG MCP_DEBUGGER_VERSION=0.24.2
+ARG MCP_DEBUGGER_VERSION=0.27.2
 # code-health analyzers. Opengrep: the signed release binary (cosign-verified on 2026-11-21), never the PyPI name.
 ARG OPENGREP_VERSION=v1.33.1
 ARG OPENGREP_SHA256_X86=46e8133cc490f9f50518061590ce2f6be5a08afaeda034471c0ceda4b3899808

@@ -28,6 +28,13 @@ Typst (`bin/typst`, a pinned release binary, SHA-256 checked) goes there too, bu
 shark-overdrive add-on (Claude Code), whose document reader typesets with it. The table shows the `overdrive` rows
 (`typst`, `fullscreen TUI`, `overdrive settings`) only when that add-on is there, and they are at most `warn`.
 
+## The version of the debugger server
+
+The plugin option `mcpDebuggerVersion` sets the npm version of the `mcp-debugger` server. Its default is the version
+that shark is tested with. The user changes it with `/plugin configure shark@<marketplace>` and a restart of Claude Code.
+The value of the user stays when an update of shark moves the default, so the table then warns and names both versions.
+Recommend the tested version, unless the user has a reason. Never recommend `latest` or a range.
+
 ## Steps
 
 1. Run the script. Show its table, with one row for each item, also each `ok` item.
