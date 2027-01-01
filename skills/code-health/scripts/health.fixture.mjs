@@ -38,6 +38,7 @@ function build(files, opts) {
   git(dir, "config", "user.email", "t@example.com");
   git(dir, "config", "user.name", "t");
   git(dir, "config", "commit.gpgsign", "false");
+  git(dir, "config", "maintenance.auto", "false");
   write(dir, { "AGENTS.md": agents(opts), ...files });
   git(dir, "add", "-A");
   git(dir, "commit", "-q", "-m", "base");
