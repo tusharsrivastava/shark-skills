@@ -53,6 +53,32 @@ const byItem = (r, name) => r.items.find((i) => i.item === name);
 
 const TESTED = JSON.parse(readFileSync(new URL("../../../.claude-plugin/plugin.json", import.meta.url), "utf8")).userConfig?.mcpDebuggerVersion.default;
 
+describe("a multi-repo workspace", () => {
+  const WORKSPACE = "# AGENTS.md\n\n## Repositories\n\n| Name | Path | Remote | Role |\n| --- | --- | --- | --- |\n| api | `api` | none | Backend |\n";
+  const ROWS = ["analyze:file row", "analyze:full row", "baseline", "arch:check row"];
+  const rows = (files) => {
+    const r = doctor(repo(files), { env: bin({}) });
+    return ROWS.map((name) => byItem(r, name));
+  };
+  test("with no code of its own: the rows that belong to each repository are ok", () => {
+    for (const row of rows({ "AGENTS.md": WORKSPACE, "docs/spec.md": "x\n" })) {
+      assert.equal(row.status, "ok", row.item);
+      assert.match(row.detail, /set in each repository/, row.item);
+      assert.equal(row.fix, undefined, row.item);
+    }
+  });
+  test("with code of its own: the same rows as a repository", () => {
+    assert.deepEqual(rows({ "AGENTS.md": WORKSPACE, "tool.py": "x = 1\n" }).map((r) => r.status), ["missing", "missing", "missing", "warn"]);
+  });
+  test("a repository with no code yet is not a workspace", () => {
+    assert.deepEqual(rows({ "AGENTS.md": "# AGENTS.md\n" }).map((r) => r.status), ["missing", "missing", "missing", "warn"]);
+  });
+  test("a row that the workspace has is shown as it is", () => {
+    const row = rows({ "AGENTS.md": `${WORKSPACE}\n## Commands\n\n| Key | Command | Note |\n| --- | --- | --- |\n| \`arch:check\` | \`true\` | |\n` }).at(-1);
+    assert.equal(row.detail, "true");
+  });
+});
+
 describe("the mcp-debugger version", () => {
   /** The server row and the npx calls, with the options of the user settings and a stub npx. */
   const server = (options, { npx = "exit 0", key = "shark@shark-skills", files = { "a.md": "x\n" }, npmCache = tmp() } = {}) => {

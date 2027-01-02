@@ -395,10 +395,15 @@ const ANALYZE_ROWS = [
   },
 ];
 
-function checkAnalyzeRows(project) {
+/** A multi-repo workspace with no code of its own: each repository has its own analyzer rows, baseline and layer rules. */
+const isWorkspace = (project, langs) => sectionOf(project.text, "Repositories") !== null && Object.keys(langs).length === 0;
+const inEachRepository = (area, name) => item(area, name, "ok", "a workspace with no code: set in each repository");
+
+function checkAnalyzeRows(project, langs) {
   return ANALYZE_ROWS.map(({ key, missing, command }) => {
     const row = project.commands[key];
     if (row) return item("code-health", `${key} row`, "ok", row.join(" and "));
+    if (isWorkspace(project, langs)) return inEachRepository("code-health", `${key} row`);
     return item("code-health", `${key} row`, "missing", missing(project), { kind: "edit", command, scope: "project file" });
   });
 }
@@ -428,8 +433,9 @@ function smokeItem(project, lang, files) {
   return item("code-health", name, "ok", `${file} analyzed in ${ms} ms`);
 }
 
-function checkBaseline(root) {
+function checkBaseline(root, project, langs) {
   if (existsSync(join(root, ".shark/health-baseline.json"))) return item("code-health", "baseline", "ok", ".shark/health-baseline.json");
+  if (isWorkspace(project, langs)) return inEachRepository("code-health", "baseline");
   return item("code-health", "baseline", "missing", "no committed baseline: each session then compares with its start commit", {
     kind: "run", command: `node "${HEALTH_SCRIPT}" baseline record`, scope: "project (commit the file)",
   });
@@ -525,11 +531,11 @@ export function checkCodeHealth(root, langs, { env = process.env, data = dataDir
   return [
     ...checkAnalyzers(root, project, tools),
     ...checkRules(root, langs),
-    ...checkAnalyzeRows(project),
+    ...checkAnalyzeRows(project, langs),
     ...checkSecurityTools(root, files, project, tools),
     ...checkTestSummary(root, project.commands),
     ...smokeItems,
-    checkBaseline(root),
+    checkBaseline(root, project, langs),
     hookReviewItem(project),
   ];
 }
@@ -664,8 +670,10 @@ function findArchConfig(root, files) {
   return null;
 }
 
-function checkArchRow(root, files, rows) {
-  if (rows["arch:check"]) return item("guards", "arch:check row", "ok", rows["arch:check"].join(" and "));
+function checkArchRow(root, files, project) {
+  const row = project.commands["arch:check"];
+  if (row) return item("guards", "arch:check row", "ok", row.join(" and "));
+  if (isWorkspace(project, detectLanguages(files))) return inEachRepository("guards", "arch:check row");
   const found = findArchConfig(root, files);
   if (!found) return item("guards", "arch:check row", "warn", "no architecture tool found: the layer rules are checked only by review");
   return item("guards", "arch:check row", "missing", `${found.f} configures ${found.tool}, but there is no arch:check row`, { kind: "edit", command: `| \`arch:check\` | \`${found.cmd}\` | |`, scope: "project file" });
@@ -676,7 +684,7 @@ export function checkGuards(root, files) {
   return [
     checkSecretsSection(project.text, project.root),
     checkInvariantsSection(project.text),
-    checkArchRow(root, files, project.commands),
+    checkArchRow(root, files, project),
     checkLocalFiles(root),
     checkWorktreesIgnored(root),
     item("guards", "plugin hooks", "ok", "deny-secrets, wide-commits and health-review load with the plugin (see /hooks)"),
