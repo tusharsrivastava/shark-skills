@@ -586,6 +586,8 @@ commit gate. The setting `hook.grade: off` turns off the background grade.
   `.claude/mcp-debugger.log`, so add that to your `.gitignore`. In Claude Code you can change its version: set
   `mcpDebuggerVersion` with `/plugin configure shark@shark-skills`, and restart. `/shark:doctor` warns when it isn't the
   version shark is tested with. In Codex, define your own `mcp-debugger` server in `config.toml`.
+  Codex starts the server with `npx` in your project, so npm refuses a project whose `devEngines` needs another Node
+  version. Claude Code has no such limit.
 - **[shark:asd-ste100](./output-styles/asd-ste100.md)**: An output style in Simplified Technical English. Short
   sentences, outcome first, observed and inferred claims labelled. Your agents' reports stop rambling.
 - **[AGENTS.md](AGENTS.md)**: The project template, with the working rules. `/shark:init` applies it for you.

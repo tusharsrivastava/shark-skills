@@ -55,11 +55,11 @@ const TESTED = JSON.parse(readFileSync(new URL("../../../.claude-plugin/plugin.j
 
 describe("the mcp-debugger version", () => {
   /** The server row and the npx calls, with the options of the user settings and a stub npx. */
-  const server = (options, { npx = "exit 0", key = "shark@shark-skills", files = { "a.md": "x\n" } } = {}) => {
+  const server = (options, { npx = "exit 0", key = "shark@shark-skills", files = { "a.md": "x\n" }, npmCache = tmp() } = {}) => {
     const config = tmp();
     const calls = join(config, "calls");
     write(config, { "settings.json": JSON.stringify({ pluginConfigs: options ? { [key]: { options } } : {} }) });
-    const env = { ...bin({ npx: `echo "$@" >> "${calls}"\n${npx}` }, { data: join(config, "plugins/data/shark-shark-skills") }), CLAUDE_CONFIG_DIR: config };
+    const env = { ...bin({ npx: `echo "$@" >> "${calls}"\n${npx}` }, { links: ["dirname"], data: join(config, "plugins/data/shark-shark-skills") }), CLAUDE_CONFIG_DIR: config, npm_config_cache: npmCache };
     const result = doctor(repo(files), { env });
     const ran = (() => {
       try {
@@ -74,14 +74,14 @@ describe("the mcp-debugger version", () => {
   test("no option: the tested version", () => {
     const { row, ran } = server(null);
     assert.equal(row.status, "ok");
-    assert.match(ran, new RegExp(`@debugmcp/mcp-debugger@${TESTED} --help`));
+    assert.match(ran, new RegExp(`@debugmcp/mcp-debugger@${TESTED} .*mcp-debugger --help`));
   });
   test("another exact version of the user: a warning that names both versions, and that version is checked", () => {
     const { row, ran } = server({ mcpDebuggerVersion: "0.25.1" });
     assert.equal(row.status, "warn");
     assert.match(row.detail, /0\.25\.1.*tested/);
     assert.ok(row.detail.includes(TESTED));
-    assert.match(ran, /mcp-debugger@0\.25\.1 --help/);
+    assert.match(ran, /mcp-debugger@0\.25\.1 .*mcp-debugger --help/);
   });
   test("the tested version as the option is ok", () => {
     assert.equal(server({ mcpDebuggerVersion: TESTED }).row.status, "ok");
@@ -98,6 +98,33 @@ describe("the mcp-debugger version", () => {
     assert.equal(server({ mcpDebuggerVersion: "0.25.1" }, { key: "shark@inline" }).row.status, "ok");
   });
 
+  test("the check never lets npx install the server: an offline install leaves out CodeLLDB for good", () => {
+    const { ran } = server(null, { files: { "src/main.rs": "fn main() {}\n" } });
+    const calls = ran.trim().split("\n");
+    assert.ok(calls.length >= 2);
+    for (const call of calls) assert.match(call, /^--offline --no /);
+  });
+  test("a server that is not installed: the fix is its first online start, never npm cache add", () => {
+    const { row } = server(null, { npx: "exit 1" });
+    assert.equal(row.status, "warn");
+    assert.match(row.detail, /not installed/);
+    assert.match(row.fix.command, new RegExp(`^sh ".*/debugger-server\\.sh" ${TESTED} --help$`));
+  });
+
+  const PLATFORM = `codelldb-${process.platform}-${process.arch}`;
+  /** An npm cache whose npx folder has the server; its CodeLLDB packages are `installed`, and the server names `optional`. */
+  const npmCache = ({ installed = [], optional = [PLATFORM], version = TESTED } = {}) => {
+    const cache = tmp();
+    const folder = join(cache, "_npx/0123456789abcdef");
+    write(folder, {
+      "package.json": JSON.stringify({ _npx: { packages: [`@debugmcp/mcp-debugger@${version}`] } }),
+      "node_modules/@debugmcp/mcp-debugger/package.json": JSON.stringify({ optionalDependencies: Object.fromEntries(optional.map((n) => [`@debugmcp/${n}`, "1.12.3"])) }),
+      ...Object.fromEntries(installed.map((n) => [`node_modules/@debugmcp/${n}/package.json`, "{}"])),
+    });
+    return { cache, folder };
+  };
+  const brokenRust = (cache) => byItem(server(null, { files: { "src/main.rs": "fn main() {}\n" }, npx: report("broken", ["CodeLLDB not found"]), npmCache: cache }).result, "rust: CodeLLDB");
+
   const report = (verdict, errors = []) => `case "$*" in *doctor*) echo '${JSON.stringify({ languages: [{ language: "rust", verdict, errors, backend: verdict === "ok" ? { label: "CodeLLDB", version: "1.12.3" } : undefined }] })}';; esac`;
   const rust = { files: { "src/main.rs": "fn main() {}\n" } };
   const rustRow = (npx, options = null) => byItem(server(options, { ...rust, npx }).result, "rust: CodeLLDB");
@@ -111,6 +138,18 @@ describe("the mcp-debugger version", () => {
     assert.equal(row.status, "missing");
     assert.match(row.detail, /CodeLLDB not found/);
     assert.ok(row.fix.command);
+  });
+  test("rust: npx left out the CodeLLDB package: the fix replaces that one npx folder", () => {
+    const { cache, folder } = npmCache();
+    const row = brokenRust(cache);
+    assert.equal(row.status, "missing");
+    assert.match(row.detail, new RegExp(`without @debugmcp/${PLATFORM}`));
+    assert.ok(row.fix.command.startsWith(`rm -rf "${folder}" && sh "`), row.fix.command);
+  });
+  test("rust: no folder is removed when it is complete, when it has another version, or when the platform has no package", () => {
+    for (const options of [{ installed: [PLATFORM] }, { version: "0.1.0" }, { optional: ["codelldb-other-cpu"] }]) {
+      assert.doesNotMatch(brokenRust(npmCache(options).cache).fix.command, /rm -rf/, JSON.stringify(options));
+    }
   });
   test("rust: a server without its own check, or one that is not in the cache, gives a warning and never ok", () => {
     assert.equal(rustRow('case "$*" in *doctor*) echo "too many arguments" >&2; exit 1;; esac').status, "warn");

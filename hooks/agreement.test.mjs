@@ -52,10 +52,10 @@ describe("pinned versions", () => {
     assert.match(tested, /^\d+\.\d+\.\d+$/);
     assert.deepEqual([version(".mcp.json", /mcp-debugger@([\d.]+)"/), docker("MCP_DEBUGGER_VERSION")], [tested, tested]);
   });
-  test("mcp-debugger: Claude Code gets the version of the option, and the same command as the other tools", () => {
-    const ours = serverArgs(claude.mcpServers);
-    assert.ok(ours.includes("@debugmcp/mcp-debugger@${user_config.mcpDebuggerVersion}"));
-    assert.deepEqual(ours.map((a) => a.replace("${user_config.mcpDebuggerVersion}", claude.userConfig.mcpDebuggerVersion.default)), serverArgs(shared));
+  test("mcp-debugger: Claude Code starts the version of the option through the start script, with the arguments of the other tools", () => {
+    const { command, args: [script, version, ...rest] } = claude.mcpServers["mcp-debugger"];
+    assert.deepEqual([command, script, version], ["sh", "${CLAUDE_PLUGIN_ROOT}/skills/debug-rca/scripts/debugger-server.sh", "${user_config.mcpDebuggerVersion}"]);
+    assert.deepEqual(rest, serverArgs(shared).slice(2));
   });
   test("mcp-debugger: the file of the other tools holds no variable, because Codex gives it to the server as text", () => {
     assert.doesNotMatch(read(".mcp.json"), /\$\{/);

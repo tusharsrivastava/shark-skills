@@ -186,7 +186,7 @@ the same script at any time. Add `--overdrive` when this session has the shark-o
 
 | Area | Items |
 | --- | --- |
-| debugger | The `mcp-debugger` server: its version (a warning when the user set another one than the tested version) and the npm cache; `.claude/mcp-debugger.log` in `.gitignore`; the debug adapter of each language (Python: `debugpy` from the shark tool folder or the project environment; JS/TS: Node 18 or later; Go: Delve; Rust, C and C++: CodeLLDB, from the server's own report) |
+| debugger | The `mcp-debugger` server: its version (a warning when the user set another one than the tested version) and its installation in the npx folder; `.claude/mcp-debugger.log` in `.gitignore`; the debug adapter of each language (Python: `debugpy` from the shark tool folder or the project environment; JS/TS: Node 18 or later; Go: Delve; Rust, C and C++: CodeLLDB, from the server's own report) |
 | tools | `python3` 3.9 or later with `venv`, only when Lizard, debugpy or bandit must be installed (bandit needs 3.10 or later) |
 | code-health | Opengrep (the fixed version or later) and Lizard; the starter rules for each language in `.shark/rules/`; the `analyze:file` and `analyze:full` rows; the security analyzer of each main language (`security: <language>`: gosec for Go, bandit for Python, or "not checked" when shark has tested none); the baseline |
 | overdrive | In Claude Code, when the shark-overdrive add-on is not there: the offer to install it. When it is there: Typst for the reader, the fullscreen TUI (flicker-free mode, `"tui": "fullscreen"`) that the side pane and the reader are made for, and the settings of the add-on (Claude Code reads them from the user settings only) |
