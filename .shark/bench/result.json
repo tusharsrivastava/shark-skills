@@ -1,7 +1,7 @@
 {
- "code": "c51996750d9dc8e8ce52cc28",
+ "code": "7d280da44560efed057c8816",
  "skip": "(\\.test\\.mjs$|/testdata/|^evals/|/rules/cases/|^mods/[^/]+/tests/)",
- "ranAt": "2026-12-31T18:20:11.803Z",
+ "ranAt": "2027-01-02T06:36:10.564Z",
  "passed": true,
  "cases": [
   {
