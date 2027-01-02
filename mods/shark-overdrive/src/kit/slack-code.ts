@@ -3,13 +3,14 @@
  * and the plugin cannot start it again, so after an edit or a plugin update the server keeps the code of the session start.
  */
 import { atom, read, update, type EngineInterface as Engine } from 'claude-code'
+import type { SlackServer } from '../../types'
 
 const BUILD_MS = 5000
 
 /** The notice when the channel build of this copy differs from the build that the server started from. */
 export const SERVER_OLD = 'shark-overdrive: the Slack channel server runs old code. Start a new Claude Code session to load the new code.'
 
-const serverBuild = atom({ plugin: 'shark-overdrive', key: 'slack-server' } as const, { build: null as string | null }, { shape: 'slack-server-1' })
+const serverBuild = atom({ plugin: 'shark-overdrive', key: 'slack-server' } as const, { build: null } as SlackServer, { shape: 'slack-server-1' })
 
 /** Gives the build of the `channel` folder of this copy of the plugin, or null when it cannot be read. A failure is logged. */
 async function channelBuild($: Engine): Promise<string | null> {

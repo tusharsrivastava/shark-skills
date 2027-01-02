@@ -141,6 +141,9 @@ export type AwayLogEntry = { at: string; period: string; agentId?: string; tool:
 // What the Slack feature keeps: the requests in work, the request of each work agent (so an escalation goes to its thread), and the question text of each escalation that asked one.
 export type SlackState = { requests: string[]; agents: Record<string, string>; questions: Record<string, string> }
 
+// The build of the channel folder that the Slack channel server started from; null when it was not read.
+export type SlackServer = { build: string | null }
+
 declare module 'claude-code' {
   interface PluginState {
     'shark-overdrive': {
@@ -151,6 +154,7 @@ declare module 'claude-code' {
       grades: Shaped<Grades>
       reading: Shaped<Reading>
       slack: Shaped<SlackState>
+      'slack-server': Shaped<SlackServer>
       standby: { standby: boolean; since: string }
     }
   }
