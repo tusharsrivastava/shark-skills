@@ -51,6 +51,77 @@ function repo(files) {
 const AGENTS = (rows) => `# AGENTS.md\n\n## Commands\n\n| Key | Command | Note |\n| --- | --- | --- |\n${rows}\n\n## Secrets\n\n- Never read or write: \`.env\`.\n\n## Invariants\n\n| # | Invariant | Check |\n| --- | --- | --- |\n| 1 | Money is integer cents | review |\n`;
 const byItem = (r, name) => r.items.find((i) => i.item === name);
 
+const TESTED = JSON.parse(readFileSync(new URL("../../../.claude-plugin/plugin.json", import.meta.url), "utf8")).userConfig?.mcpDebuggerVersion.default;
+
+describe("the mcp-debugger version", () => {
+  /** The server row and the npx calls, with the options of the user settings and a stub npx. */
+  const server = (options, { npx = "exit 0", key = "shark@shark-skills", files = { "a.md": "x\n" } } = {}) => {
+    const config = tmp();
+    const calls = join(config, "calls");
+    write(config, { "settings.json": JSON.stringify({ pluginConfigs: options ? { [key]: { options } } : {} }) });
+    const env = { ...bin({ npx: `echo "$@" >> "${calls}"\n${npx}` }, { data: join(config, "plugins/data/shark-shark-skills") }), CLAUDE_CONFIG_DIR: config };
+    const result = doctor(repo(files), { env });
+    const ran = (() => {
+      try {
+        return readFileSync(calls, "utf8");
+      } catch {
+        return "";
+      }
+    })();
+    return { row: byItem(result, "mcp-debugger server"), ran, result };
+  };
+
+  test("no option: the tested version", () => {
+    const { row, ran } = server(null);
+    assert.equal(row.status, "ok");
+    assert.match(ran, new RegExp(`@debugmcp/mcp-debugger@${TESTED} --help`));
+  });
+  test("another exact version of the user: a warning that names both versions, and that version is checked", () => {
+    const { row, ran } = server({ mcpDebuggerVersion: "0.25.1" });
+    assert.equal(row.status, "warn");
+    assert.match(row.detail, /0\.25\.1.*tested/);
+    assert.ok(row.detail.includes(TESTED));
+    assert.match(ran, /mcp-debugger@0\.25\.1 --help/);
+  });
+  test("the tested version as the option is ok", () => {
+    assert.equal(server({ mcpDebuggerVersion: TESTED }).row.status, "ok");
+  });
+  test("a value that is no exact version: a warning, and npx never gets it", () => {
+    for (const value of ["latest", "^0.27.2", "npm:other@1.0.0", "", 27]) {
+      const { row, ran } = server({ mcpDebuggerVersion: value });
+      assert.equal(row.status, "warn", String(value));
+      assert.match(row.detail, /not an exact version/, String(value));
+      assert.equal(ran, "", String(value));
+    }
+  });
+  test("the option of another installation of shark does not count", () => {
+    assert.equal(server({ mcpDebuggerVersion: "0.25.1" }, { key: "shark@inline" }).row.status, "ok");
+  });
+
+  const report = (verdict, errors = []) => `case "$*" in *doctor*) echo '${JSON.stringify({ languages: [{ language: "rust", verdict, errors, backend: verdict === "ok" ? { label: "CodeLLDB", version: "1.12.3" } : undefined }] })}';; esac`;
+  const rust = { files: { "src/main.rs": "fn main() {}\n" } };
+  const rustRow = (npx, options = null) => byItem(server(options, { ...rust, npx }).result, "rust: CodeLLDB");
+  test("rust: the adapter that the server finds is ok, with its version", () => {
+    const row = rustRow(report("ok"));
+    assert.equal(row.status, "ok");
+    assert.match(row.detail, /CodeLLDB 1\.12\.3/);
+  });
+  test("rust: no adapter is missing, with the reason of the server and a fix", () => {
+    const row = rustRow(`${report("broken", ["CodeLLDB not found. It normally ships"])}`);
+    assert.equal(row.status, "missing");
+    assert.match(row.detail, /CodeLLDB not found/);
+    assert.ok(row.fix.command);
+  });
+  test("rust: a server without its own check, or one that is not in the cache, gives a warning and never ok", () => {
+    assert.equal(rustRow('case "$*" in *doctor*) echo "too many arguments" >&2; exit 1;; esac').status, "warn");
+    assert.equal(rustRow("exit 1").status, "warn");
+  });
+  test("c and cpp use the same adapter", () => {
+    const { result } = server(null, { files: { "a.c": "int main(){}\n", "b.cpp": "int f(){}\n" }, npx: report("ok").replace('"rust"', '"cpp"') });
+    assert.deepEqual(["c: CodeLLDB", "cpp: CodeLLDB"].map((n) => byItem(result, n)?.status), ["ok", "ok"]);
+  });
+});
+
 describe("versions", () => {
   test("reads and compares versions", () => {
     assert.equal(versionOf("Opengrep v1.33.1"), "1.33.1");

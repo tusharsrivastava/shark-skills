@@ -583,7 +583,9 @@ commit gate. The setting `hook.grade: off` turns off the background grade.
   while one of these tasks still runs, refuses the stop one time with the list. The main session is not checked.
 - **[mcp-debugger](https://github.com/debugmcp/mcp-debugger)**: The MCP server behind `shark:code-debugger`. Real
   breakpoints, stepping and variable reads for Python, JS/TS, Go, Rust, Java, .NET and C/C++. It writes its log to
-  `.claude/mcp-debugger.log`, so add that to your `.gitignore`.
+  `.claude/mcp-debugger.log`, so add that to your `.gitignore`. In Claude Code you can change its version: set
+  `mcpDebuggerVersion` with `/plugin configure shark@shark-skills`, and restart. `/shark:doctor` warns when it isn't the
+  version shark is tested with. In Codex, define your own `mcp-debugger` server in `config.toml`.
 - **[shark:asd-ste100](./output-styles/asd-ste100.md)**: An output style in Simplified Technical English. Short
   sentences, outcome first, observed and inferred claims labelled. Your agents' reports stop rambling.
 - **[AGENTS.md](AGENTS.md)**: The project template, with the working rules. `/shark:init` applies it for you.

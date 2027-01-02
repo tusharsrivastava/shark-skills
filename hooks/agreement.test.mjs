@@ -44,8 +44,22 @@ describe("pinned versions", () => {
     assert.equal(docker("LIZARD_VERSION"), PINS.lizard);
     assert.equal(installer("skills/init/scripts/install-typst.sh"), PINS.typst);
   });
-  test("mcp-debugger: the plugin and the eval image", () => {
-    assert.equal(version(".mcp.json", /mcp-debugger@([\d.]+)/), docker("MCP_DEBUGGER_VERSION"));
+  const claude = JSON.parse(read(".claude-plugin/plugin.json"));
+  const serverArgs = (servers) => servers["mcp-debugger"].args;
+  const shared = JSON.parse(read(".mcp.json")).mcpServers;
+  test("mcp-debugger: the option of the Claude plugin, the file of the other tools and the eval image", () => {
+    const tested = claude.userConfig.mcpDebuggerVersion.default;
+    assert.match(tested, /^\d+\.\d+\.\d+$/);
+    assert.deepEqual([version(".mcp.json", /mcp-debugger@([\d.]+)"/), docker("MCP_DEBUGGER_VERSION")], [tested, tested]);
+  });
+  test("mcp-debugger: Claude Code gets the version of the option, and the same command as the other tools", () => {
+    const ours = serverArgs(claude.mcpServers);
+    assert.ok(ours.includes("@debugmcp/mcp-debugger@${user_config.mcpDebuggerVersion}"));
+    assert.deepEqual(ours.map((a) => a.replace("${user_config.mcpDebuggerVersion}", claude.userConfig.mcpDebuggerVersion.default)), serverArgs(shared));
+  });
+  test("mcp-debugger: the file of the other tools holds no variable, because Codex gives it to the server as text", () => {
+    assert.doesNotMatch(read(".mcp.json"), /\$\{/);
+    assert.equal(JSON.parse(read(".codex-plugin/plugin.json")).mcpServers, "./.mcp.json");
   });
 });
 
@@ -64,6 +78,10 @@ describe("the version", () => {
   test("each plugin of the marketplace has the version of shark", () => {
     const versions = Object.fromEntries(plugins.map((p) => [p.name, manifest(p.source).version]));
     assert.deepEqual(versions, Object.fromEntries(plugins.map((p) => [p.name, manifest(".").version])));
+  });
+  test("the Codex manifest has the name and the version of shark", () => {
+    const { name, version } = JSON.parse(read(".codex-plugin/plugin.json"));
+    assert.deepEqual({ name, version }, { name: manifest(".").name, version: manifest(".").version });
   });
   test("the marketplace names no version of its own", () => {
     assert.deepEqual(plugins.filter((p) => "version" in p), []);

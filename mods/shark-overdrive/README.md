@@ -38,7 +38,7 @@ One state for each session, set with `/shark-presence <away|standby|off>`; with 
 
 | Word | Effect |
 | --- | --- |
-| `away [--until <ISO time>]` | Turns the kit away mode on for the whole repository. A judge answers each permission prompt. The answer tells if the backup push of unapproved work is on (the `backup` row of `## Away mode`). |
+| `away [--until <ISO time>]` | Turns the kit away mode on for this session only. Another session of the repository is not away. A judge answers each permission prompt. The answer tells if the backup push of unapproved work is on (the `backup` row of `## Away mode`). |
 | `standby` | This session judges its own permission prompts and receives the team posts of its repository from Slack. |
 | `off` | Leaves standby, and turns the kit away mode off when it is on. It shows the digest. |
 

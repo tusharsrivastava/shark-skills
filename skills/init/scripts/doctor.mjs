@@ -18,7 +18,7 @@
 
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, readdirSync, realpathSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { basename, join, resolve } from "node:path";
 import { coveredLanguages, LANGS, LOCAL_FILES, cmdFile, loadProject, mainLanguages, projectOptedIn, SECURITY_TOOLS, securityProgram, STARTER_RULES } from "../../code-health/scripts/health.mjs";
 import { readSecretsPolicy, sectionOf } from "../../code-health/scripts/project.mjs";
 import { configDir, dataDir, debugpyEnv, PLUGIN_ROOT, toolEnv } from "../../code-health/scripts/toolenv.mjs";
@@ -149,24 +149,61 @@ function needPython310(checks, env, data) {
 
 const item = (area, name, status, detail, fix = null) => ({ area, item: name, status, detail, ...(fix ? { fix } : {}) });
 
-/** The npm package that the plugin's .mcp.json starts as the mcp-debugger server. */
-function mcpPackage() {
+const DEBUGGER_OPTION = "mcpDebuggerVersion";
+const EXACT_VERSION = /^\d+\.\d+\.\d+(-[\w.]+)?$/;
+const debuggerPackage = (version) => `@debugmcp/mcp-debugger@${version}`;
+
+/**
+ * The versions of the mcp-debugger server: `tested` is the default of the plugin option, `active` the value of the user
+ * or that default. The key of the options is `<plugin>@<marketplace>`, and the data folder has the same name with `-`.
+ */
+function debuggerVersions(env, data) {
+  const tested = readJson(join(PLUGIN_ROOT, ".claude-plugin", "plugin.json"))?.userConfig?.[DEBUGGER_OPTION]?.default;
+  const configs = readJson(join(configDir(env), "settings.json"))?.pluginConfigs ?? {};
+  const key = Object.keys(configs).find((name) => name.replace(/[^\w.-]/g, "-") === basename(data));
+  return { tested, active: configs[key]?.options?.[DEBUGGER_OPTION] ?? tested };
+}
+
+const isExact = (version) => typeof version === "string" && EXACT_VERSION.test(version);
+
+/** Runs the server package from the npm cache, never from the network. */
+const runServer = (version, args, env) => run("npx", ["--offline", "-y", debuggerPackage(version), ...args], { env, timeout: 30000 });
+
+function checkMcpServer(env, { tested, active }) {
+  const name = "mcp-debugger server";
+  if (!which("npx", env)) {
+    return item("debugger", name, "missing", "npx not found: the server starts with npx", { kind: "install", command: "Install Node.js 22 or later (it gives npx)", scope: "machine" });
+  }
+  const reset = { kind: "edit", command: `Set the option ${DEBUGGER_OPTION} of the shark plugin to ${tested}, or remove it`, scope: "user settings" };
+  if (!isExact(active)) return item("debugger", name, "warn", `the option ${DEBUGGER_OPTION} is ${JSON.stringify(active)}, not an exact version: a start can then download and run code that nobody checked`, reset);
+  const pkg = debuggerPackage(active);
+  if (!runServer(active, ["--help"], env).ok) {
+    return item("debugger", name, "warn", `${pkg} is not in the npm cache: the first session downloads it (needs the network)`, { kind: "install", command: `npm cache add ${pkg}`, scope: "user npm cache" });
+  }
+  return active === tested
+    ? item("debugger", name, "ok", `${pkg} is in the npm cache`)
+    : item("debugger", name, "warn", `${pkg} is in the npm cache, from the option ${DEBUGGER_OPTION}; shark is tested with ${tested}`, reset);
+}
+
+/** The report of the server about CodeLLDB, its debug adapter for Rust, C and C++; null when it gives none. */
+function codelldbReport(version, env) {
+  if (!isExact(version)) return null;
   try {
-    const mcp = JSON.parse(readFileSync(join(PLUGIN_ROOT, ".mcp.json"), "utf8")).mcpServers?.["mcp-debugger"];
-    return mcp?.args?.find((a) => a.startsWith("@debugmcp/")) ?? "@debugmcp/mcp-debugger";
+    return JSON.parse(runServer(version, ["doctor", "rust", "cpp", "--json"], env).out).languages;
   } catch {
-    return "@debugmcp/mcp-debugger"; // no .mcp.json
+    return null;
   }
 }
 
-function checkMcpServer(env) {
-  const pkg = mcpPackage();
-  if (!which("npx", env)) {
-    return item("debugger", "mcp-debugger server", "missing", "npx not found: the server starts with npx", { kind: "install", command: "Install Node.js 20 or later (it gives npx)", scope: "machine" });
-  }
-  const cached = run("npx", ["--offline", "-y", pkg, "--help"], { env, timeout: 30000 });
-  if (cached.ok) return item("debugger", "mcp-debugger server", "ok", `${pkg} is in the npm cache`);
-  return item("debugger", "mcp-debugger server", "warn", `${pkg} is not in the npm cache: the first session downloads it (needs the network)`, { kind: "install", command: `npm cache add ${pkg}`, scope: "user npm cache" });
+function codelldbAdapter(lang, { env, versions, reports }) {
+  const name = `${lang}: CodeLLDB`;
+  reports.codelldb ??= { languages: codelldbReport(versions.active, env) };
+  const found = reports.codelldb.languages?.find((l) => l.language === (lang === "c" ? "cpp" : lang));
+  if (!found) return item("debugger", name, "warn", `not checked: mcp-debugger ${versions.active} gave no report about its adapters`);
+  if (found.backend) return item("debugger", name, found.verdict === "ok" ? "ok" : "warn", [`${found.backend.label} ${found.backend.version}, from the server`, ...(found.errors ?? [])].join("; "));
+  return item("debugger", name, "missing", found.errors?.join("; ") || "the server found no CodeLLDB", {
+    kind: "install", command: `Install ${debuggerPackage(versions.active)} with its optional packages (no --omit=optional), or set CODELLDB_PATH to a CodeLLDB adapter`, scope: "machine",
+  });
 }
 
 function checkServerLogIgnored(root) {
@@ -245,12 +282,13 @@ function goAdapter(_lang, { env }) {
 const unknownAdapter = (lang) => item("debugger", `${lang}: adapter`, "warn", "not checked by this script: see debug-rca references/launch-other.md", null);
 
 /** One adapter check for each language that the script knows; the others get the "not checked" warning. */
-const ADAPTERS = { python: pythonAdapter, javascript: nodeAdapter, typescript: nodeAdapter, go: goAdapter };
+const ADAPTERS = { python: pythonAdapter, javascript: nodeAdapter, typescript: nodeAdapter, go: goAdapter, rust: codelldbAdapter, c: codelldbAdapter, cpp: codelldbAdapter };
 
 export function checkDebugger(root, langs, { env = process.env, data = dataDir(env) } = {}) {
-  const ctx = { root, env, data };
+  const versions = debuggerVersions(env, data);
+  const ctx = { root, env, data, versions, reports: {} };
   return [
-    checkMcpServer(env),
+    checkMcpServer(env, versions),
     checkServerLogIgnored(root),
     ...Object.keys(langs).map((lang) => (ADAPTERS[lang] ?? unknownAdapter)(lang, ctx)),
   ];

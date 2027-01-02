@@ -1,6 +1,6 @@
 {
   "name": "shark",
-  "version": "0.7.0",
+  "version": "0.7.1",
   "description": "General-purpose engineering orchestration kit: an operator harness, parallel build/merge/audit workflows, root-cause debugging, system design, docs in ASD-STE100, and the subagents that run them.",
   "author": {
     "name": "Tushar Srivastava",
@@ -16,5 +16,28 @@
     "code-review",
     "system-design",
     "asd-ste100"
-  ]
+  ],
+  "userConfig": {
+    "mcpDebuggerVersion": {
+      "type": "string",
+      "title": "mcp-debugger version",
+      "description": "The npm version of the debugger server: an exact version such as 0.27.2. The default is the version that shark is tested with. /shark:doctor shows the version in use.",
+      "default": "0.27.2"
+    }
+  },
+  "mcpServers": {
+    "mcp-debugger": {
+      "command": "npx",
+      "args": [
+        "-y",
+        "@debugmcp/mcp-debugger@${user_config.mcpDebuggerVersion}",
+        "stdio",
+        "--log-file",
+        ".claude/mcp-debugger.log"
+      ],
+      "env": {
+        "PYTHONPATH": "${CLAUDE_PLUGIN_DATA}/debugpy"
+      }
+    }
+  }
 }

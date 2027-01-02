@@ -140,7 +140,7 @@ Keep a hypotheses table while you work. It goes into the report and the RCA:
 
 ## The golden path of the mcp-debugger tools
 
-The kit declares the mcp-debugger server in its `.mcp.json`. In a plugin, its tools have a long namespaced ID.
+The kit declares the mcp-debugger server in its plugin manifest. In a plugin, its tools have a long namespaced ID.
 Find them by function: the tools are deferred, so load them with ToolSearch (query `mcp-debugger`) before the
 first call. The short tool names below are the names in the server's documentation.
 
@@ -148,7 +148,7 @@ first call. The short tool names below are the names in the server's documentati
 | --- | --- | --- |
 | 1 | Create a debug session (`create_debug_session`) | Give the language. Give the interpreter of the project as `executablePath` |
 | 2 | Set a breakpoint (`set_breakpoint`) | ABSOLUTE file path. Prefer `statement` (the line text) or `function` to a line number |
-| 3 | Start the program (`start_debugging`) | ABSOLUTE `scriptPath`: the entry script of the test runner, not the interpreter binary |
+| 3 | Start the program (`start_debugging`) | ABSOLUTE `scriptPath`: the entry script of the test runner, not the interpreter binary. If the answer says `pending`, call `wait_for_stop` |
 | 4 | Read the stack (`get_stack_trace`) | Each frame has an `id` |
 | 5 | Read the scopes (`get_scopes`) | Give the `frameId` from the stack frame |
 | 6 | Read the values (`get_variables`, `get_local_variables`, `evaluate_expression`) | Expand a value that has a `variablesReference` |
@@ -167,6 +167,9 @@ Other tool functions that help:
 - **Attach:** connect to a process that waits under a listener (a container, a remote host, a pod with a port
   forward). See "Attach to a running process".
 - **Expose:** give a read-only mirror of the session to the human's IDE. Execution control stays with you.
+
+If the launch fails with "the launch request never received a response", close the session and start one more time: the
+first start of an adapter can be slow. If the second start fails too, run `/shark:doctor`.
 
 A breakpoint can stay unverified until its module loads. That is normal. If the response says "requested line N,
 bound to line M", trust the bound line. Pass `expectedContent` with a line number to catch an off-by-one line
