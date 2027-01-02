@@ -166,10 +166,15 @@ function debuggerVersions(env, data) {
 
 const isExact = (version) => typeof version === "string" && EXACT_VERSION.test(version);
 
-/** Runs the server package from the npm cache, never from the network. */
-const runServer = (version, args, env) => run("npx", ["--offline", "-y", debuggerPackage(version), ...args], { env, timeout: 30000 });
+const SERVER_SCRIPT = join(PLUGIN_ROOT, "skills/debug-rca/scripts/debugger-server.sh");
 
-function checkMcpServer(env, { tested, active }) {
+/** Runs the server in the project as a session does, but only when npx has installed it: this check installs nothing. */
+const runServer = (version, args, { root, env }) => run("sh", [SERVER_SCRIPT, "--installed", version, ...args], { cwd: root, env, timeout: 30000 });
+
+/** The command of the first start, which installs the server and its CodeLLDB package from the network. */
+const firstStart = (version) => `sh "${SERVER_SCRIPT}" ${version} --help`;
+
+function checkMcpServer({ root, env, versions: { tested, active } }) {
   const name = "mcp-debugger server";
   if (!which("npx", env)) {
     return item("debugger", name, "missing", "npx not found: the server starts with npx", { kind: "install", command: "Install Node.js 22 or later (it gives npx)", scope: "machine" });
@@ -177,33 +182,63 @@ function checkMcpServer(env, { tested, active }) {
   const reset = { kind: "edit", command: `Set the option ${DEBUGGER_OPTION} of the shark plugin to ${tested}, or remove it`, scope: "user settings" };
   if (!isExact(active)) return item("debugger", name, "warn", `the option ${DEBUGGER_OPTION} is ${JSON.stringify(active)}, not an exact version: a start can then download and run code that nobody checked`, reset);
   const pkg = debuggerPackage(active);
-  if (!runServer(active, ["--help"], env).ok) {
-    return item("debugger", name, "warn", `${pkg} is not in the npm cache: the first session downloads it (needs the network)`, { kind: "install", command: `npm cache add ${pkg}`, scope: "user npm cache" });
+  if (!runServer(active, ["--help"], { root, env }).ok) {
+    return item("debugger", name, "warn", `${pkg} is not installed: the first session downloads it (needs the network)`, { kind: "install", command: firstStart(active), scope: "user npm cache" });
   }
   return active === tested
-    ? item("debugger", name, "ok", `${pkg} is in the npm cache`)
-    : item("debugger", name, "warn", `${pkg} is in the npm cache, from the option ${DEBUGGER_OPTION}; shark is tested with ${tested}`, reset);
+    ? item("debugger", name, "ok", `${pkg} is installed`)
+    : item("debugger", name, "warn", `${pkg} is installed, from the option ${DEBUGGER_OPTION}; shark is tested with ${tested}`, reset);
 }
 
 /** The report of the server about CodeLLDB, its debug adapter for Rust, C and C++; null when it gives none. */
-function codelldbReport(version, env) {
+function codelldbReport(version, place) {
   if (!isExact(version)) return null;
   try {
-    return JSON.parse(runServer(version, ["doctor", "rust", "cpp", "--json"], env).out).languages;
+    return JSON.parse(runServer(version, ["doctor", "rust", "cpp", "--json"], place).out).languages;
   } catch {
     return null;
   }
 }
 
-function codelldbAdapter(lang, { env, versions, reports }) {
+/** The npx folder of this server version, or null: `<npm cache>/_npx/<16 hex digits>`, whose package.json names the package. */
+function npxFolder(version, env) {
+  const cache = env.npm_config_cache ?? run("npm", ["config", "get", "cache"], { cwd: PLUGIN_ROOT, env }).out;
+  const all = join(cache, "_npx");
+  if (!existsSync(all)) return null;
+  const names = readdirSync(all).filter((name) => /^[0-9a-f]{16}$/.test(name));
+  const found = names.find((name) => readJson(join(all, name, "package.json"))?._npx?.packages?.includes(debuggerPackage(version)));
+  return found ? join(all, found) : null;
+}
+
+/** The npx folder that lacks the CodeLLDB package of this platform, and that package; null when nothing is left out. */
+function leftOutCodelldb(version, env) {
+  const folder = npxFolder(version, env);
+  if (!folder) return null;
+  const name = `@debugmcp/codelldb-${process.platform}-${process.arch}`;
+  const modules = join(folder, "node_modules");
+  const optional = readJson(join(modules, "@debugmcp/mcp-debugger/package.json"))?.optionalDependencies ?? {};
+  return name in optional && !existsSync(join(modules, name)) ? { folder, name } : null;
+}
+
+function codelldbMissing(name, version, reason, env) {
+  const left = leftOutCodelldb(version, env);
+  if (left) {
+    return item("debugger", name, "missing", `npx installed the server without ${left.name}, and it does not repair this itself. Restart the sessions that use the debugger after the fix`, {
+      kind: "install", command: `rm -rf "${left.folder}" && ${firstStart(version)}`, scope: "user npm cache",
+    });
+  }
+  return item("debugger", name, "missing", reason, {
+    kind: "install", command: `Install ${debuggerPackage(version)} with its optional packages (no --omit=optional), or set CODELLDB_PATH to a CodeLLDB adapter`, scope: "machine",
+  });
+}
+
+function codelldbAdapter(lang, { root, env, versions, reports }) {
   const name = `${lang}: CodeLLDB`;
-  reports.codelldb ??= { languages: codelldbReport(versions.active, env) };
+  reports.codelldb ??= { languages: codelldbReport(versions.active, { root, env }) };
   const found = reports.codelldb.languages?.find((l) => l.language === (lang === "c" ? "cpp" : lang));
   if (!found) return item("debugger", name, "warn", `not checked: mcp-debugger ${versions.active} gave no report about its adapters`);
   if (found.backend) return item("debugger", name, found.verdict === "ok" ? "ok" : "warn", [`${found.backend.label} ${found.backend.version}, from the server`, ...(found.errors ?? [])].join("; "));
-  return item("debugger", name, "missing", found.errors?.join("; ") || "the server found no CodeLLDB", {
-    kind: "install", command: `Install ${debuggerPackage(versions.active)} with its optional packages (no --omit=optional), or set CODELLDB_PATH to a CodeLLDB adapter`, scope: "machine",
-  });
+  return codelldbMissing(name, versions.active, found.errors?.join("; ") || "the server found no CodeLLDB", env);
 }
 
 function checkServerLogIgnored(root) {
@@ -288,7 +323,7 @@ export function checkDebugger(root, langs, { env = process.env, data = dataDir(e
   const versions = debuggerVersions(env, data);
   const ctx = { root, env, data, versions, reports: {} };
   return [
-    checkMcpServer(env, versions),
+    checkMcpServer(ctx),
     checkServerLogIgnored(root),
     ...Object.keys(langs).map((lang) => (ADAPTERS[lang] ?? unknownAdapter)(lang, ctx)),
   ];
@@ -360,10 +395,15 @@ const ANALYZE_ROWS = [
   },
 ];
 
-function checkAnalyzeRows(project) {
+/** A multi-repo workspace with no code of its own: each repository has its own analyzer rows, baseline and layer rules. */
+const isWorkspace = (project, langs) => sectionOf(project.text, "Repositories") !== null && Object.keys(langs).length === 0;
+const inEachRepository = (area, name) => item(area, name, "ok", "a workspace with no code: set in each repository");
+
+function checkAnalyzeRows(project, langs) {
   return ANALYZE_ROWS.map(({ key, missing, command }) => {
     const row = project.commands[key];
     if (row) return item("code-health", `${key} row`, "ok", row.join(" and "));
+    if (isWorkspace(project, langs)) return inEachRepository("code-health", `${key} row`);
     return item("code-health", `${key} row`, "missing", missing(project), { kind: "edit", command, scope: "project file" });
   });
 }
@@ -393,8 +433,9 @@ function smokeItem(project, lang, files) {
   return item("code-health", name, "ok", `${file} analyzed in ${ms} ms`);
 }
 
-function checkBaseline(root) {
+function checkBaseline(root, project, langs) {
   if (existsSync(join(root, ".shark/health-baseline.json"))) return item("code-health", "baseline", "ok", ".shark/health-baseline.json");
+  if (isWorkspace(project, langs)) return inEachRepository("code-health", "baseline");
   return item("code-health", "baseline", "missing", "no committed baseline: each session then compares with its start commit", {
     kind: "run", command: `node "${HEALTH_SCRIPT}" baseline record`, scope: "project (commit the file)",
   });
@@ -490,11 +531,11 @@ export function checkCodeHealth(root, langs, { env = process.env, data = dataDir
   return [
     ...checkAnalyzers(root, project, tools),
     ...checkRules(root, langs),
-    ...checkAnalyzeRows(project),
+    ...checkAnalyzeRows(project, langs),
     ...checkSecurityTools(root, files, project, tools),
     ...checkTestSummary(root, project.commands),
     ...smokeItems,
-    checkBaseline(root),
+    checkBaseline(root, project, langs),
     hookReviewItem(project),
   ];
 }
@@ -629,8 +670,10 @@ function findArchConfig(root, files) {
   return null;
 }
 
-function checkArchRow(root, files, rows) {
-  if (rows["arch:check"]) return item("guards", "arch:check row", "ok", rows["arch:check"].join(" and "));
+function checkArchRow(root, files, project) {
+  const row = project.commands["arch:check"];
+  if (row) return item("guards", "arch:check row", "ok", row.join(" and "));
+  if (isWorkspace(project, detectLanguages(files))) return inEachRepository("guards", "arch:check row");
   const found = findArchConfig(root, files);
   if (!found) return item("guards", "arch:check row", "warn", "no architecture tool found: the layer rules are checked only by review");
   return item("guards", "arch:check row", "missing", `${found.f} configures ${found.tool}, but there is no arch:check row`, { kind: "edit", command: `| \`arch:check\` | \`${found.cmd}\` | |`, scope: "project file" });
@@ -641,7 +684,7 @@ export function checkGuards(root, files) {
   return [
     checkSecretsSection(project.text, project.root),
     checkInvariantsSection(project.text),
-    checkArchRow(root, files, project.commands),
+    checkArchRow(root, files, project),
     checkLocalFiles(root),
     checkWorktreesIgnored(root),
     item("guards", "plugin hooks", "ok", "deny-secrets, wide-commits and health-review load with the plugin (see /hooks)"),

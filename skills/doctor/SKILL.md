@@ -35,6 +35,14 @@ that shark is tested with. The user changes it with `/plugin configure shark@<ma
 The value of the user stays when an update of shark moves the default, so the table then warns and names both versions.
 Recommend the tested version, unless the user has a reason. Never recommend `latest` or a range.
 
+The fix of a CodeLLDB row can replace the npx folder of the server. The server of an open session runs from that folder:
+tell the user to finish the debug sessions first, and to restart those sessions after the fix.
+
+## A multi-repo workspace
+
+In a workspace with no code of its own, the analyzer rows, the baseline and the `arch:check` row are `ok` with the text
+"set in each repository". Run the doctor in each repository to check them: `--root <folder of the repository>`.
+
 ## Steps
 
 1. Run the script. Show its table, with one row for each item, also each `ok` item.
